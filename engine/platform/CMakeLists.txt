@@ -6,7 +6,7 @@ target_include_directories(nexforge_platform_api INTERFACE include)
 target_link_libraries(nexforge_platform_api INTERFACE nexforge::core)
 
 # platform: the GLFW implementation.
-add_library(nexforge_platform STATIC src/glfw_platform.cpp)
+add_library(nexforge_platform STATIC src/executable.cpp src/glfw_platform.cpp)
 add_library(nexforge::platform ALIAS nexforge_platform)
 target_link_libraries(nexforge_platform
   PUBLIC nexforge::platform_api

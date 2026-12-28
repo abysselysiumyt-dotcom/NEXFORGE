@@ -45,6 +45,10 @@ class HandlePool {
         return contains(handle) ? &*slots_[handle.index].item : nullptr;
     }
 
+    [[nodiscard]] T* find(Handle<Tag> handle) {
+        return const_cast<T*>(std::as_const(*this).find(handle));
+    }
+
     /// Takes the item out, or returns nothing when the handle is not valid.
     [[nodiscard]] std::optional<T> remove(Handle<Tag> handle) {
         if (!contains(handle)) {

@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "nexforge/scene/scene_file.hpp"
+
+#include "nexforge/core/file.hpp"
+#include "nexforge/core/log.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cmath>
+#include <initializer_list>
+
+namespace nf::scene {
+namespace {
+
+using Json = nlohmann::json;
+
+constexpr std::string_view format_name = "nexforge-scene";
+constexpr std::uintmax_t max_file_size = 512ULL * 1024 * 1024;
+
+struct ShapeName {
+    Shape shape;
+    std::string_view name;
+};
+constexpr std::array shape_names{ShapeName{Shape::Cube, "cube"}, ShapeName{Shape::Sphere, "sphere"},
+                                 ShapeName{Shape::Plane, "plane"}};
+
+// --- Writing. Done by hand, because each vector should stay on one line, which
+// --- keeps files short and makes changes easy to compare and merge.
+
+/// The shortest text that reads back as the same number.
+std::string text_of(float number) {
+    // JSON readers treat "-0" as the whole number 0, so do not write it.
+    return number == 0.0F ? "0" : std::format("{}", number);
+}
+std::string text_of(Vec3 v) {
+    return std::format("[{}, {}, {}]", text_of(v.x), text_of(v.y), text_of(v.z));
+}
+std::string text_of(Quat q) {
+    return std::format("[{}, {}, {}, {}]", text_of(q.x), text_of(q.y), text_of(q.z), text_of(q.w));
+}
+
+std::string_view name_of(Shape shape) {
+    for (const ShapeName& entry : shape_names) {
+        if (entry.shape == shape) {
+            return entry.name;
+        }
+    }
+    panic("this shape has no name in scene files");
+}
+
+// --- Reading. `where` is a path such as "entities[3].scale" for messages.
+
+Error problem(const std::string& where, std::string_view what) {
+    return make_error(ErrorCode::InvalidArgument, "{}: {}", where, what);
+}
+
+/// Unknown fields are errors: ignoring them would lose them on the next save.
+Status check_fields(const Json& object, const std::string& where,
+                    std::initializer_list<std::string_view> known) {
+    if (!object.is_object()) {
+        return problem(where, "should be an object");
+    }
+    for (const auto& [key, value] : object.items()) {
+        if (std::ranges::find(known, std::string_view(key)) == known.end()) {
+            return problem(where, std::format("has an unknown field \"{}\"", key));
+        }
+    }
+    return {};
+}
+
+/// Reads `count` numbers into `out`. A missing field leaves the defaults.
+Status read_numbers(const Json& object, const char* field, const std::string& where,
+                    std::initializer_list<float*> out) {
+    const auto found = object.find(field);
+    if (found == object.end()) {
+        return {};
+    }
+    const std::string place = where + "." + field;
+    if (!found->is_array() || found->size() != out.size()) {
+        return problem(place, std::format("should be a list of {} numbers", out.size()));
+    }
+    std::size_t i = 0;
+    for (float* number : out) {
+        const Json& element = (*found)[i++];
+        // Also catches numbers that fit a double but not a float.
+        if (!element.is_number() ||
+            !std::isfinite(*number = static_cast<float>(element.get<double>()))) {
+            return problem(place, std::format("should be a list of {} numbers", out.size()));
+        }
+    }
+    return {};
+}
+
+Result<EntityId> read_id(const Json& object, const char* field, const std::string& where) {
+    const auto found = object.find(field);
+    if (found != object.end() && found->is_string()) {
+        if (const auto id = EntityId::parse(found->get_ref<const std::string&>())) {
+            return *id;
+        }
+    }
+    return problem(where + "." + field, "should be an ID of 32 hexadecimal digits");
+}
+
+struct EntityRecord {
+    EntityId id;
+    EntityId parent; // Not valid for the top level.
+    std::string name;
+    Transform local;
+    std::optional<ShapeComponent> shape;
+    std::string where;
+    std::vector<std::size_t> children;
+};
+
+Result<EntityRecord> read_entity(const Json& object, std::string where) {
+    NF_RETURN_IF_ERROR(check_fields(
+        object, where, {"id", "name", "parent", "position", "rotation", "scale", "shape"}));
+    EntityRecord record;
+    const auto id = read_id(object, "id", where);
+    if (!id) {
+        return id.error();
+    }
+    record.id = id.value();
+    if (object.contains("parent")) {
+        const auto parent = read_id(object, "parent", where);
+        if (!parent) {
+            return parent.error();
+        }
+        record.parent = parent.value();
+    }
+    const auto name = object.find("name");
+    if (name == object.end() || !name->is_string()) {
+        return problem(where + ".name", "should be text");
+    }
+    record.name = name->get<std::string>();
+
+    Transform& t = record.local;
+    NF_RETURN_IF_ERROR(
+        read_numbers(object, "position", where, {&t.position.x, &t.position.y, &t.position.z}));
+    NF_RETURN_IF_ERROR(read_numbers(object, "rotation", where,
+                                    {&t.rotation.x, &t.rotation.y, &t.rotation.z, &t.rotation.w}));
+    NF_RETURN_IF_ERROR(read_numbers(object, "scale", where, {&t.scale.x, &t.scale.y, &t.scale.z}));
+    if (!t.valid()) {
+        return problem(where + ".rotation", "should be a quaternion of length 1");
+    }
+
+    if (const auto shape = object.find("shape"); shape != object.end()) {
+        const std::string place = where + ".shape";
+        NF_RETURN_IF_ERROR(check_fields(*shape, place, {"type", "colour"}));
+        const auto type = shape->find("type");
+        ShapeComponent component;
+        const auto known = std::ranges::find_if(shape_names, [&](const ShapeName& entry) {
+            return type != shape->end() && type->is_string() &&
+                   type->get_ref<const std::string&>() == entry.name;
+        });
+        if (known == shape_names.end()) {
+            return problem(place + ".type", R"(should be "cube", "sphere" or "plane")");
+        }
+        component.shape = known->shape;
+        NF_RETURN_IF_ERROR(
+            read_numbers(*shape, "colour", place,
+                         {&component.colour.x, &component.colour.y, &component.colour.z}));
+        record.shape = component;
+    }
+    record.where = std::move(where);
+    return record;
+}
+
+Status check_header(const Json& root) {
+    // Before the fields, since another version may have other fields.
+    if (!root.is_object() || !root.contains("format") || root["format"] != format_name) {
+        return make_error(ErrorCode::InvalidArgument, "This is not a NEXFORGE scene");
+    }
+    const auto version = root.find("version");
+    if (version == root.end() || !version->is_number_integer() || *version < 1) {
+        return problem("version", "should be a positive whole number");
+    }
+    if (*version > scene_format_version) {
+        return make_error(ErrorCode::Unsupported,
+                          "This scene was made with a newer version of NEXFORGE. It has format {}, "
+                          "and this version reads up to {}",
+                          version->dump(), scene_format_version);
+    }
+    NF_RETURN_IF_ERROR(check_fields(root, "scene", {"format", "version", "entities"}));
+    const auto entities = root.find("entities");
+    if (entities == root.end() || !entities->is_array()) {
+        return problem("entities", "should be a list");
+    }
+    return {};
+}
+
+Result<Scene> build_scene(std::vector<EntityRecord>& records) {
+    // A parent may come after its children in the file, because merging two versions
+    // can change the order.
+    std::unordered_map<EntityId, std::size_t, EntityIdHash> index_of;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        const auto [other, is_new] = index_of.emplace(records[i].id, i);
+        if (!is_new) {
+            return problem(records[i].where + ".id",
+                           std::format("is the same as that of {}", records[other->second].where));
+        }
+    }
+    std::vector<std::size_t> top_level;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (!records[i].parent.valid()) {
+            top_level.push_back(i);
+            continue;
+        }
+        const auto parent = index_of.find(records[i].parent);
+        if (parent == index_of.end()) {
+            return problem(records[i].where + ".parent", "does not exist in this scene");
+        }
+        records[parent->second].children.push_back(i);
+    }
+
+    Scene scene;
+    std::vector<bool> created(records.size(), false);
+    std::vector<std::pair<std::size_t, Entity>> pending;
+    const auto add_pending = [&pending](const std::vector<std::size_t>& items, Entity parent) {
+        for (auto item = items.rbegin(); item != items.rend(); ++item) {
+            pending.emplace_back(*item, parent);
+        }
+    };
+    add_pending(top_level, {});
+    while (!pending.empty()) {
+        const auto [i, parent] = pending.back();
+        pending.pop_back();
+        EntityRecord& record = records[i];
+        const auto entity = scene.create_with_id(record.id, std::move(record.name), parent);
+        if (!entity) {
+            return entity.error();
+        }
+        NF_RETURN_IF_ERROR(scene.set_local(entity.value(), record.local));
+        NF_RETURN_IF_ERROR(scene.set_shape(entity.value(), record.shape));
+        created[i] = true;
+        add_pending(record.children, entity.value());
+    }
+    // Entities that cannot be reached from the top level are below themselves.
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (!created[i]) {
+            return problem(records[i].where + ".parent", "leads back to the entity itself");
+        }
+    }
+    return scene;
+}
+
+/// Without the library's own prefix, such as "[json.exception.parse_error.101] ".
+std::string clean_message(const Json::exception& exception) {
+    const std::string_view message = exception.what();
+    const auto prefix_end = message.find("] ");
+    return std::string(prefix_end == std::string_view::npos ? message
+                                                            : message.substr(prefix_end + 2));
+}
+
+} // namespace
+
+Result<std::string> scene_to_text(const Scene& scene) {
+    std::string text =
+        std::format("{{\n  \"format\": \"{}\",\n  \"version\": {},\n  \"entities\": [", format_name,
+                    scene_format_version);
+    std::optional<Error> error;
+    bool first = true;
+    scene.visit([&](Entity entity, const Mat4&) {
+        std::string name;
+        try {
+            name = Json(scene.name(entity)).dump(); // Quotes and escapes it.
+        } catch (const Json::exception&) {
+            error = make_error(ErrorCode::InvalidArgument,
+                               "The name of entity {} is not valid UTF-8 text",
+                               scene.id(entity).to_string());
+            return;
+        }
+        text += first ? "\n" : ",\n";
+        first = false;
+        text += std::format("    {{\n      \"id\": \"{}\",\n      \"name\": {}",
+                            scene.id(entity).to_string(), name);
+        if (const Entity parent = scene.parent(entity); parent != Entity{}) {
+            text += std::format(",\n      \"parent\": \"{}\"", scene.id(parent).to_string());
+        }
+        const Transform& t = scene.local(entity);
+        text +=
+            std::format(",\n      \"position\": {},\n      \"rotation\": {},\n      \"scale\": {}",
+                        text_of(t.position), text_of(t.rotation), text_of(t.scale));
+        if (const auto& shape = scene.shape(entity)) {
+            text += std::format(",\n      \"shape\": {{ \"type\": \"{}\", \"colour\": {} }}",
+                                name_of(shape->shape), text_of(shape->colour));
+        }
+        text += "\n    }";
+    });
+    if (error) {
+        return *error;
+    }
+    text += first ? "]\n}\n" : "\n  ]\n}\n";
+    return text;
+}
+
+Result<Scene> scene_from_text(std::string_view text) {
+    Json root;
+    // The library reports errors with exceptions. They must not leave this function.
+    try {
+        root = Json::parse(text);
+    } catch (const Json::exception& exception) {
+        return make_error(ErrorCode::InvalidArgument, "The scene file is damaged: {}",
+                          clean_message(exception));
+    }
+    NF_RETURN_IF_ERROR(check_header(root));
+
+    std::vector<EntityRecord> records;
+    const Json& entities = root["entities"];
+    records.reserve(entities.size());
+    for (const Json& object : entities) {
+        auto record = read_entity(object, std::format("entities[{}]", records.size()));
+        if (!record) {
+            return record.error();
+        }
+        records.push_back(std::move(record).value());
+    }
+    return build_scene(records);
+}
+
+Status save_scene(const Scene& scene, const std::filesystem::path& path) {
+    const auto text = scene_to_text(scene);
+    if (!text) {
+        return text.error();
+    }
+    return write_file_atomic(path, text.value());
+}
+
+Result<Scene> load_scene(const std::filesystem::path& path) {
+    const auto text = read_file(path, max_file_size);
+    if (!text) {
+        return text.error();
+    }
+    auto scene = scene_from_text(text.value());
+    if (!scene) {
+        Error error = scene.error();
+        error.message = std::format("{}: {}", display_path(path), error.message);
+        return error;
+    }
+    return scene;
+}
+
+} // namespace nf::scene

@@ -27,6 +27,11 @@ These block a public launch, not development.
 
 - Uploading a mesh waits for the GPU. This is fine while loading, but not during play.
 - The light is a fixed preview light. There are no shadows and no anti-aliasing.
+- World positions are recalculated for the whole scene in every frame. Measure this before
+  scenes become large.
+- Moving an entity to a parent that is both rotated and unevenly scaled can change its
+  shape slightly, since a transform cannot express shear.
+- Scene files with a repeated field are accepted, and the last one counts.
 - Objects are neither culled nor batched. Each one is its own draw call.
 - Resizing waits for the GPU to go idle. After that wait a presentation may in theory
   still use a semaphore that is about to be destroyed. Vulkan offers no way to know

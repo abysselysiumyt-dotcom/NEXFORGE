@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-28. Foundation 0.1, steps 1 and 2 of 9 are done.
+Last updated: 2026-12-28. Foundation 0.1, steps 1 to 3 of 9 are done.
 
 ## What works
 
@@ -11,6 +11,8 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 and 2 of 9 are done.
 - Draws meshes with position, rotation, scale and colour, with a depth buffer and a
   simple fixed light, in a window or offscreen.
 - Makes cubes, spheres and planes.
+- Scenes: entities with permanent IDs, names, transforms and shapes in a hierarchy.
+- Saves scenes as text files and loads them, with clear errors for damaged ones.
 - An orbit camera with orbit, pan and zoom.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
@@ -19,10 +21,14 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 and 2 of 9 are done.
 
 ## What does not exist yet
 
-Everything else. In particular: the editor, scenes, entities, textures, materials, real
+Everything else. In particular: the editor, textures, materials, real
 light sources, asset import, physics, projects, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-28, third.** Step 3: entities, hierarchy, scene files, scene renderer. The round
+trip test found that JSON readers turn "-0" into "0". The ECS was postponed on purpose; see
+ADR-0013.
 
 **2026-12-28, second.** Step 2: math, meshes, GPU memory, depth buffer, mouse and camera.
 The test for freeing meshes safely did not detect the mistake it was written for, because

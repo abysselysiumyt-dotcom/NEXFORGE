@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <optional>
 
 // NEXFORGE conventions, used everywhere:
 //   * World space is right-handed: +X right, +Y up, +Z towards the viewer.
@@ -83,6 +84,33 @@ struct Mat4 {
 /// Counter-clockwise when the axis points at the viewer. The axis need not have
 /// length 1 but must not have length 0.
 [[nodiscard]] Mat4 rotation(Vec3 axis, float angle);
+
+/// A rotation. The default does nothing. Rotations have length 1.
+struct Quat {
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float w = 1.0F;
+
+    friend constexpr bool operator==(const Quat&, const Quat&) = default;
+};
+
+/// Applies b first, like matrices.
+[[nodiscard]] Quat operator*(Quat a, Quat b);
+[[nodiscard]] float length(Quat q);
+/// The quaternion must not have length zero.
+[[nodiscard]] Quat normalise(Quat q);
+/// Counter-clockwise when the axis, which must not have length 0, points at the viewer.
+[[nodiscard]] Quat axis_angle(Vec3 axis, float angle);
+/// The rotation that turns X, Y and Z into these directions, which must be
+/// perpendicular, right-handed and of length 1.
+[[nodiscard]] Quat quat_from_axes(Vec3 x, Vec3 y, Vec3 z);
+/// Tolerates a quaternion whose length is not exactly 1.
+[[nodiscard]] Mat4 rotation(Quat q);
+
+/// Inverse of a matrix made of translation, rotation, scale and shear. Returns
+/// nothing when there is none, because an axis is scaled to zero.
+[[nodiscard]] std::optional<Mat4> affine_inverse(const Mat4& m);
 
 /// Determinant of the upper left 3x3 part. Negative when the matrix mirrors.
 [[nodiscard]] float determinant3(const Mat4& m);

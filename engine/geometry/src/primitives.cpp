@@ -59,8 +59,8 @@ MeshData make_sphere(float radius, std::uint32_t segments, std::uint32_t rings) 
             const float around =
                 2.0F * pi * static_cast<float>(segment) / static_cast<float>(segments);
             // Rounding would otherwise leave the length slightly off 1.
-            add_vertex(normalise({std::sin(polar) * std::sin(around), std::cos(polar),
-                                  std::sin(polar) * std::cos(around)}));
+            add_vertex(normalise(Vec3{std::sin(polar) * std::sin(around), std::cos(polar),
+                                      std::sin(polar) * std::cos(around)}));
         }
     }
     add_vertex({0.0F, -1.0F, 0.0F});

@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
 - Mouse input and an orbit camera.
+- Scenes: entities with permanent IDs, names, transforms and shapes in a hierarchy, saved
+  as versioned text files.
 - NEXFORGE Ray: meshes with per-object transform and colour, reversed-Z depth buffer,
   back-face culling, a fixed preview light.
 - NEXFORGE Ray: Vulkan 1.3 device selection, swapchain, frame loop, offscreen

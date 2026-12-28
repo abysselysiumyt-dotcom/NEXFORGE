@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "nexforge/scene/scene.hpp"
+
+#include <algorithm>
+#include <ranges>
+
+namespace nf::scene {
+
+const Scene::Data& Scene::get(Entity entity) const {
+    const Data* data = entities_.find(entity);
+    NF_VERIFY(data != nullptr, "the entity does not exist (any more)");
+    return *data;
+}
+
+Scene::Data& Scene::get(Entity entity) {
+    return const_cast<Data&>(std::as_const(*this).get(entity));
+}
+
+std::vector<Entity>& Scene::siblings(Entity parent) {
+    return parent == Entity{} ? top_level_ : get(parent).children;
+}
+
+std::span<const Entity> Scene::children(Entity entity) const {
+    return entity == Entity{} ? top_level_ : get(entity).children;
+}
+
+Entity Scene::create(std::string name, Entity parent) {
+    // Running into a used ID is practically impossible, and would be an error here.
+    return create_with_id(EntityId::generate(), std::move(name), parent).value();
+}
+
+Result<Entity> Scene::create_with_id(EntityId id, std::string name, Entity parent) {
+    if (!id.valid()) {
+        return make_error(ErrorCode::InvalidArgument, "The entity ID is not valid");
+    }
+    if (by_id_.contains(id)) {
+        return make_error(ErrorCode::InvalidArgument, "The entity ID {} is already used",
+                          id.to_string());
+    }
+    NF_VERIFY(parent == Entity{} || exists(parent), "the parent does not exist");
+    const Entity entity = entities_.insert({id, std::move(name), {}, {}, parent, {}});
+    by_id_.emplace(id, entity);
+    siblings(parent).push_back(entity);
+    return entity;
+}
+
+void Scene::destroy(Entity entity) {
+    std::erase(siblings(get(entity).parent), entity);
+    // A list instead of recursion, so that deep trees cannot overflow the stack.
+    std::vector<Entity> pending{entity};
+    while (!pending.empty()) {
+        const Entity current = pending.back();
+        pending.pop_back();
+        const auto data = entities_.remove(current);
+        pending.insert(pending.end(), data->children.begin(), data->children.end());
+        by_id_.erase(data->id);
+    }
+}
+
+Entity Scene::find(EntityId id) const {
+    const auto found = by_id_.find(id);
+    return found == by_id_.end() ? Entity{} : found->second;
+}
+
+Status Scene::set_local(Entity entity, const Transform& transform) {
+    Data& data = get(entity);
+    if (!transform.valid()) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The transform for '{}' has numbers that are not finite, or a rotation "
+                          "whose length is not 1",
+                          data.name);
+    }
+    data.local = transform;
+    return {};
+}
+
+Status Scene::set_shape(Entity entity, std::optional<ShapeComponent> shape) {
+    Data& data = get(entity);
+    if (shape && !is_finite(shape->colour)) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The colour for '{}' has numbers that are not finite", data.name);
+    }
+    data.shape = shape;
+    return {};
+}
+
+Mat4 Scene::world_matrix(Entity entity) const {
+    Mat4 world = get(entity).local.matrix();
+    for (Entity p = get(entity).parent; p != Entity{}; p = get(p).parent) {
+        world = get(p).local.matrix() * world;
+    }
+    return world;
+}
+
+bool Scene::is_ancestor(Entity ancestor, Entity entity) const {
+    for (Entity p = get(entity).parent; p != Entity{}; p = get(p).parent) {
+        if (p == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Status Scene::set_parent(Entity entity, Entity new_parent, ReparentMode mode) {
+    Data& data = get(entity);
+    if (new_parent != Entity{} && (new_parent == entity || is_ancestor(entity, new_parent))) {
+        return make_error(ErrorCode::InvalidArgument, "'{}' cannot be moved below itself",
+                          data.name);
+    }
+    if (mode == ReparentMode::KeepWorld && new_parent != data.parent) {
+        const Mat4 parent_world = new_parent == Entity{} ? Mat4{} : world_matrix(new_parent);
+        const auto to_parent = affine_inverse(parent_world);
+        const auto local = to_parent ? decompose(*to_parent * world_matrix(entity)) : std::nullopt;
+        if (!local) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "'{}' cannot keep its place in the world, because it or one of its "
+                              "parents is scaled to zero",
+                              data.name);
+        }
+        data.local = *local;
+    }
+    std::erase(siblings(data.parent), entity);
+    siblings(new_parent).push_back(entity);
+    data.parent = new_parent;
+    return {};
+}
+
+void Scene::visit(const std::function<void(Entity, const Mat4& world)>& visitor) const {
+    std::vector<std::pair<Entity, Mat4>> pending;
+    // Added in reverse, because the last one added is visited first.
+    for (const Entity entity : std::views::reverse(top_level_)) {
+        pending.emplace_back(entity, Mat4{});
+    }
+    while (!pending.empty()) {
+        const auto [entity, parent_world] = pending.back();
+        pending.pop_back();
+        const Data& data = get(entity);
+        const Mat4 world = parent_world * data.local.matrix();
+        visitor(entity, world);
+        for (const Entity child : std::views::reverse(data.children)) {
+            pending.emplace_back(child, world);
+        }
+    }
+}
+
+} // namespace nf::scene

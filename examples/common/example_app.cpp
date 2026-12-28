@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -54,6 +55,7 @@ struct Options {
     std::optional<std::uint32_t> gpu;
     std::optional<std::uint32_t> frames;
     std::optional<std::filesystem::path> capture;
+    std::optional<std::filesystem::path> file;
     ray::Extent size{1280, 720};
     ray::Validation validation = default_validation;
 };
@@ -133,6 +135,8 @@ Result<Options> parse_options(std::span<char*> arguments) {
             } else {
                 return invalid();
             }
+        } else if (!name.starts_with('-') && !options.file) {
+            options.file = name;
         } else {
             return make_error(ErrorCode::InvalidArgument, "Unknown option {}. Try --help", name);
         }
@@ -249,6 +253,10 @@ Status run(const Options& options, Example& example) {
         return print_gpus();
     }
 
+    if (options.file) {
+        NF_RETURN_IF_ERROR(example.set_file(*options.file));
+    }
+
     // Declared in this order so that the renderer is destroyed before the window.
     std::unique_ptr<platform::Platform> platform;
     std::unique_ptr<platform::Window> window;
@@ -277,6 +285,9 @@ Status run(const Options& options, Example& example) {
         return renderer.error();
     }
 
+    // Runs on every way out of this function, before the renderer is destroyed.
+    const std::unique_ptr<Example, void (*)(Example*)> teardown(&example,
+                                                                [](Example* e) { e->teardown(); });
     NF_RETURN_IF_ERROR(example.setup(*renderer.value()));
 
     const auto start = Clock::now();

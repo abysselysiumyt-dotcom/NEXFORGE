@@ -54,8 +54,8 @@ TEST_CASE("Transformed normals stay perpendicular to their surface") {
     for (const Vec3 factors :
          {Vec3{1.0F, 5.0F, 0.2F}, Vec3{-1.0F, 1.0F, 1.0F}, Vec3{-2.0F, -3.0F, -0.5F}}) {
         const Mat4 m = rotation({1.0F, 2.0F, 3.0F}, 0.7F) * scaling(factors);
-        const Vec3 edge_a = normalise({1.0F, -1.0F, 0.0F});
-        const Vec3 edge_b = normalise({0.0F, 1.0F, -1.0F});
+        const Vec3 edge_a = normalise(Vec3{1.0F, -1.0F, 0.0F});
+        const Vec3 edge_b = normalise(Vec3{0.0F, 1.0F, -1.0F});
         const Vec3 normal = normalise(cross(edge_a, edge_b));
         const auto columns = normal_matrix(m);
         const Vec3 result =
@@ -92,4 +92,41 @@ TEST_CASE("perspective follows Vulkan's clip space with reversed depth") {
     CHECK(transform_point(projection, {0.0F, 0.0F, -1e6F}).z == doctest::Approx(0.0));
     CHECK(transform_point(projection, {0.0F, 0.0F, -2.0F}).z >
           transform_point(projection, {0.0F, 0.0F, -3.0F}).z);
+}
+
+TEST_CASE("Quaternions rotate like the matrices they stand for") {
+    const Vec3 axis{0.2F, -0.7F, 0.4F};
+    const Vec3 point{1.0F, 2.0F, 3.0F};
+    for (const float angle : {0.0F, 0.5F, 3.0F, -2.0F}) {
+        check_near(transform_point(rotation(axis_angle(axis, angle)), point),
+                   transform_point(rotation(axis, angle), point));
+    }
+    const Quat a = axis_angle(x, 0.8F);
+    const Quat b = axis_angle(axis, 1.9F);
+    check_near(transform_point(rotation(a * b), point),
+               transform_point(rotation(a) * rotation(b), point));
+}
+
+TEST_CASE("quat_from_axes undoes rotation for every kind of rotation") {
+    // Half turns matter, because each uses a different branch.
+    for (const Vec3 axis : {x, y, z, Vec3{1.0F, 1.0F, 1.0F}, Vec3{-0.1F, 0.9F, 0.3F}}) {
+        for (const float degrees : {0.0F, 45.0F, 179.0F, 180.0F, 270.0F}) {
+            const Mat4 m = rotation(axis_angle(axis, radians(degrees)));
+            const Quat q = quat_from_axes(transform_direction(m, x), transform_direction(m, y),
+                                          transform_direction(m, z));
+            CHECK(length(q) == doctest::Approx(1.0));
+            const Vec3 point{1.0F, 2.0F, 3.0F};
+            check_near(transform_point(rotation(q), point), transform_point(m, point));
+        }
+    }
+}
+
+TEST_CASE("affine_inverse undoes a transform, or says that it cannot") {
+    const Mat4 m = translation({3.0F, -1.0F, 2.0F}) * rotation({1.0F, 2.0F, 0.5F}, 0.9F) *
+                   scaling({2.0F, -0.5F, 3.0F}) * rotation(z, 0.4F);
+    const auto inverse = affine_inverse(m);
+    REQUIRE(inverse.has_value());
+    const Vec3 point{5.0F, 6.0F, 7.0F};
+    check_near(transform_point(*inverse * m, point), point, 1e-4F);
+    CHECK_FALSE(affine_inverse(scaling({1.0F, 0.0F, 1.0F})).has_value());
 }

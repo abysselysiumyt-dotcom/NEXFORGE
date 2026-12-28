@@ -94,3 +94,21 @@ A transform, a normal matrix and a colour fit exactly in the 128 bytes that ever
 device offers. This needs no descriptor sets or per-frame buffers. It leaves no room for
 materials and is not suited to very many objects, so it will be replaced when textures
 arrive in step 7.
+
+## ADR-0013: The edited scene is a tree of our own, not yet an ECS
+
+The plan asks for an entity-component system. An ECS pays off when thousands of entities
+are updated every frame. Editing needs other things first: a strict tree with order,
+permanent IDs, and exact saving and undo. EnTT (MIT) provides none of these, so they would
+have to be built on top of it either way.
+
+So `Scene` stores entities with optional components in a simple way. How it stores them is
+hidden, and can change. The ECS for running games is decided in step 8, together with the
+isolated Play world, which is a separate copy anyway. By then we can measure with physics.
+
+## ADR-0014: Scenes are JSON text
+
+It can be read, compared and merged, and tools exist everywhere. It is larger and slower
+than a binary format, which matters for published games, so those will get a packed format
+of their own. nlohmann/json (MIT) reads it, in one file. We write it ourselves to control
+the layout.

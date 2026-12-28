@@ -6,8 +6,8 @@ NEXFORGE is an open-source game engine and 3D creation platform, developed in
 India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
-> **Status: very early.** NEXFORGE opens a window and draws simple shapes with Vulkan,
-> seen through a camera you can move. There is no editor, no scene and no import yet. You cannot make
+> **Status: very early.** NEXFORGE opens a window and draws a scene of simple shapes
+> with Vulkan, loaded from a text file. There is no editor and no asset import yet. You cannot make
 > a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
@@ -41,7 +41,7 @@ cmake --build --preset debug
 Run the tests with `ctest --preset debug` (or `vs2022-debug`).
 
 Drag with the left mouse button to orbit and with the right one to pan. The wheel
-zooms. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
+zooms. Name a [scene file](docs/scene-format.md) to open it instead of the default. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
 ## Where things are
@@ -50,13 +50,14 @@ and why any of them cannot be used.
 | --- | --- |
 | `engine/core` | Logging, errors, math, images. Standard library only. |
 | `engine/geometry` | Mesh data and shape generators |
-| `engine/scene` | Cameras; later entities and the scene |
+| `engine/scene` | Entities, hierarchy, scene files, cameras |
 | `engine/platform` | Windows and input |
 | `modules/ray` | NEXFORGE Ray, the renderer |
+| `modules/scene_renderer` | Draws a scene with Ray |
 | `editor` | NEXFORGE Studio. Not started. |
 | `examples` | Small programs that use the engine |
 | `tests` | Unit, GPU and window tests |
-| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md) |
+| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md) |
 
 ## Contributing
 

@@ -1,0 +1,30 @@
+{
+  "format": "nexforge-scene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "7d1f0c5e9a3b4486b2c81e6f05d794a1",
+      "name": "Ground",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [8, 1, 8],
+      "shape": { "type": "plane", "colour": [0.32, 0.34, 0.38] }
+    },
+    {
+      "id": "2b94e7d1c0683f5a8e17b3d62f4ca905",
+      "name": "Cube",
+      "position": [-0.9, 0.5, 0],
+      "rotation": [0, 0.21643962, 0, 0.976296],
+      "scale": [1, 1, 1],
+      "shape": { "type": "cube", "colour": [0.9, 0.28, 0.05] }
+    },
+    {
+      "id": "c6a35f082e9d4b71935e0a7c8d1b62f4",
+      "name": "Sphere",
+      "position": [0.9, 0.6, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1.2, 1.2, 1.2],
+      "shape": { "type": "sphere", "colour": [0.05, 0.38, 0.65] }
+    }
+  ]
+}

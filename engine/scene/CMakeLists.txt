@@ -1,7 +1,14 @@
-# Cameras. Entities and the scene hierarchy will be added here.
+# Entities, their hierarchy, scene files and cameras. No GPU code.
 
-add_library(nexforge_scene STATIC src/orbit_camera.cpp)
+add_library(nexforge_scene STATIC
+  src/entity_id.cpp
+  src/orbit_camera.cpp
+  src/scene.cpp
+  src/scene_file.cpp
+  src/transform.cpp)
 add_library(nexforge::scene ALIAS nexforge_scene)
 target_include_directories(nexforge_scene PUBLIC include)
-target_link_libraries(nexforge_scene PUBLIC nexforge::core)
+target_link_libraries(nexforge_scene
+  PUBLIC nexforge::core
+  PRIVATE nlohmann_json::nlohmann_json)
 nexforge_configure_target(nexforge_scene)

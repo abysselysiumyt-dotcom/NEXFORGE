@@ -75,6 +75,81 @@ Mat4 rotation(Vec3 axis, float angle) {
     return m;
 }
 
+Quat operator*(Quat a, Quat b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+
+float length(Quat q) { return std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w); }
+
+Quat normalise(Quat q) {
+    const float s = 1.0F / length(q);
+    return {q.x * s, q.y * s, q.z * s, q.w * s};
+}
+
+Quat axis_angle(Vec3 axis, float angle) {
+    const Vec3 v = normalise(axis) * std::sin(angle * 0.5F);
+    return {v.x, v.y, v.z, std::cos(angle * 0.5F)};
+}
+
+Quat quat_from_axes(Vec3 x, Vec3 y, Vec3 z) {
+    // Start from the largest component, so that nothing is divided by almost zero.
+    const float trace = x.x + y.y + z.z;
+    Quat q;
+    if (trace > 0.0F) {
+        q = {y.z - z.y, z.x - x.z, x.y - y.x, 1.0F + trace};
+    } else if (x.x > y.y && x.x > z.z) {
+        q = {1.0F + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y};
+    } else if (y.y > z.z) {
+        q = {y.x + x.y, 1.0F - x.x + y.y - z.z, z.y + y.z, z.x - x.z};
+    } else {
+        q = {z.x + x.z, z.y + y.z, 1.0F - x.x - y.y + z.z, x.y - y.x};
+    }
+    return normalise(q);
+}
+
+Mat4 rotation(Quat q) {
+    const float s = 2.0F / (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    Mat4 m;
+    m.at(0, 0) = 1.0F - s * (q.y * q.y + q.z * q.z);
+    m.at(0, 1) = s * (q.x * q.y - q.z * q.w);
+    m.at(0, 2) = s * (q.x * q.z + q.y * q.w);
+    m.at(1, 0) = s * (q.x * q.y + q.z * q.w);
+    m.at(1, 1) = 1.0F - s * (q.x * q.x + q.z * q.z);
+    m.at(1, 2) = s * (q.y * q.z - q.x * q.w);
+    m.at(2, 0) = s * (q.x * q.z - q.y * q.w);
+    m.at(2, 1) = s * (q.y * q.z + q.x * q.w);
+    m.at(2, 2) = 1.0F - s * (q.x * q.x + q.y * q.y);
+    return m;
+}
+
+std::optional<Mat4> affine_inverse(const Mat4& m) {
+    const float scale = 1.0F / determinant3(m);
+    if (!std::isfinite(scale)) {
+        return std::nullopt;
+    }
+    const Vec3 x = column3(m, 0);
+    const Vec3 y = column3(m, 1);
+    const Vec3 z = column3(m, 2);
+    const Vec3 offset = column3(m, 3);
+    Mat4 inverse;
+    std::size_t row = 0;
+    for (const Vec3 r : {cross(y, z) * scale, cross(z, x) * scale, cross(x, y) * scale}) {
+        const float moved = -dot(r, offset);
+        if (!is_finite(r) || !std::isfinite(moved)) {
+            return std::nullopt;
+        }
+        inverse.at(row, 0) = r.x;
+        inverse.at(row, 1) = r.y;
+        inverse.at(row, 2) = r.z;
+        inverse.at(row, 3) = moved;
+        ++row;
+    }
+    return inverse;
+}
+
 float determinant3(const Mat4& m) {
     return dot(column3(m, 0), cross(column3(m, 1), column3(m, 2)));
 }

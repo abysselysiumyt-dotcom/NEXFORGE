@@ -4,6 +4,7 @@
 #include "nexforge/platform/window.hpp"
 #include "nexforge/ray/renderer.hpp"
 
+#include <filesystem>
 #include <string>
 
 namespace nf::examples {
@@ -20,8 +21,15 @@ class Example {
     /// Shown by --help. Should mention the controls.
     [[nodiscard]] virtual std::string description() const = 0;
 
+    /// Called before setup() when a file is named on the command line.
+    [[nodiscard]] virtual Status set_file(const std::filesystem::path& /*file*/) {
+        return make_error(ErrorCode::InvalidArgument, "This program does not open files");
+    }
     /// Called once, before the first frame.
     [[nodiscard]] virtual Status setup(ray::Renderer& renderer) = 0;
+    /// Called after the last frame, also after an error. Release everything that uses
+    /// the renderer here.
+    virtual void teardown() {}
     /// `extent` is the current output size in pixels.
     virtual void on_event(const platform::Event& /*event*/, ray::Extent /*extent*/) {}
     /// Describes the next frame. The draw list must stay valid until the next call.

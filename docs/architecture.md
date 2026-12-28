@@ -6,23 +6,28 @@ behind choices are in [TECHNICAL_DECISIONS.md](project/TECHNICAL_DECISIONS.md).
 ## Layers
 
 ```
-examples/        editor/ (not started)
-     |                |
-     v                v
-modules/ray ----> engine/platform (interface only)
-     |                |
-     v                |
-engine/geometry       |     engine/scene
-     |                |          |
-     v                v          v
-               engine/core
+examples/, editor/ (not started)
+        |
+        v
+modules/scene_renderer
+        |          \
+        v           v
+   modules/ray    engine/scene
+        |
+        v
+engine/geometry, engine/platform (interface only)
+        |
+        v
+engine/core (everything uses it)
 ```
 
 An arrow means "may use". Nothing may use something above it.
 
 - **engine/core** uses the standard library only.
 - **engine/geometry** has mesh data and shape generators, without any GPU code.
-- **engine/scene** has the orbit camera. Entities and the hierarchy will go here.
+- **engine/scene** has entities, their hierarchy, scene files and the orbit camera. It
+  knows nothing about drawing.
+- **modules/scene_renderer** turns a scene into a list of things to draw.
 - **engine/platform** has two CMake targets. `nexforge::platform_api` holds just the
   interfaces. `nexforge::platform` is the GLFW implementation.
 - **modules/ray** uses `platform_api`, so rendering works without a window library.
@@ -57,6 +62,17 @@ thread, which operating systems require.
 `VulkanSurfaceProvider` is the only link between windows and the renderer. It
 passes Vulkan handles as plain integers and pointers, so neither side has to
 include the other's headers.
+
+## Scene
+
+An entity has two names. `EntityId` is 128 random bits and permanent: files, undo and
+references between entities use it. `Entity` is a handle that is fast but only valid in one
+`Scene` in memory.
+
+`Scene` is what the author edits. Its functions refuse anything that would make it invalid,
+such as an entity below itself or a position that is not a number, so whatever is in a
+`Scene` can be saved and loaded again. Files may come from anywhere and are checked
+completely. The format is described in [scene-format.md](scene-format.md).
 
 ## Ray
 

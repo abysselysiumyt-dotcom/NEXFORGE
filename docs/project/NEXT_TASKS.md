@@ -10,28 +10,24 @@ Only the founder can do these:
    build has never been run.
 3. Deal with the "Founder decisions" in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-## Next: Foundation 0.1, step 3 (scene)
+## Next: Foundation 0.1, step 4 (NEXFORGE Studio, first window)
 
-In this order, all in `engine/scene`. Each item is one pull request with its tests.
+In `editor/`, with Dear ImGui (docking branch, MIT). Each item is one pull request.
 
-1. **Decide how entities are stored** and record it as ADR-0013: EnTT (MIT) or our own.
-   Also decide the file format for scenes: a readable text format that merges well in Git.
-2. **Entities with stable IDs.** An ID that stays the same when a scene is saved, loaded
-   or moved to another computer, separate from the fast handle used in memory.
-   *Test:* IDs survive a round trip and never repeat in a million creations.
-3. **Components:** name, transform (position, rotation, scale), mesh, colour. This needs
-   quaternions in `math.hpp`.
-4. **Hierarchy.** Parents and children; world transforms; moving a child to another
-   parent.
-   *Test:* an entity cannot become its own ancestor; destroying a parent destroys its
-   children; changing the parent can keep the world position.
-5. **Saving and loading**, with a format version from the first day.
-   *Test:* save, load and save again gives identical bytes; damaged files give an error
-   that says where, and never a crash.
-6. **Drawing a scene.** Turn entities into draw items, and make the shapes example load
-   its scene from a file.
-   *Test:* the picture is identical to today's.
+1. **Drawing the interface.** Ray needs a way for the editor to add its own drawing after
+   the scene, without exposing Vulkan in public headers. Record it as ADR-0015.
+   *Test:* validation stays silent while the window is resized.
+2. **Viewport panel.** Ray draws the scene into an image that the interface shows.
+   *Test:* the image equals an offscreen capture of the same size.
+3. **Layout.** Menu, hierarchy on the left, inspector on the right, console at the bottom.
+   Panels can be moved, and the layout is remembered.
+4. **Commands with undo**, before any panel can change something. Every change to a scene
+   goes through a command.
+   *Test:* random commands, all undone, give the identical scene file; so does redo.
+5. **Hierarchy panel:** select, rename, create, delete, drag to another parent.
+6. **Inspector panel:** name, transform (rotation in degrees), shape, colour.
+7. **Console panel** that shows the log with filters, using `MemorySink`.
+8. **New, open, save, save as**, with a question before unsaved changes are lost.
 
-Step 3 is done when the shapes example shows a scene from a file, on Windows and Linux.
-
-Then comes step 4, the first Studio window with Dear ImGui.
+Step 4 is done when somebody who has never seen NEXFORGE can build a scene of ten objects,
+save it, and open it again, without help.

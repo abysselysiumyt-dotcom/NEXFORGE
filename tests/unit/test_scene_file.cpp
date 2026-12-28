@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "nexforge/core/file.hpp"
+#include "nexforge/scene/scene_file.hpp"
+
+#include <doctest/doctest.h>
+
+#include <bit>
+#include <cmath>
+#include <filesystem>
+#include <limits>
+#include <random>
+#include <string>
+
+using namespace nf;
+using namespace nf::scene;
+
+namespace {
+
+Scene sample_scene() {
+    Scene scene;
+    const Entity table = scene.create("Table \"round\"\n\\ \u092E\u0947\u091C");
+    const Entity lamp = scene.create("Lamp", table);
+    (void)scene.create("Bulb", lamp);
+    const Entity floor = scene.create("");
+    REQUIRE(scene.set_shape(table, ShapeComponent{Shape::Cube, {0.1F, 1.0F / 3.0F, 1e-7F}}).ok());
+    REQUIRE(scene.set_shape(floor, ShapeComponent{Shape::Plane, {1.0F, 1.0F, 1.0F}}).ok());
+    REQUIRE(scene.set_shape(lamp, ShapeComponent{Shape::Sphere, {0.0F, 0.0F, 0.0F}}).ok());
+    CHECK(scene
+              .set_local(lamp, {{-0.0F, 16777217.0F, std::numeric_limits<float>::max()},
+                                axis_angle({1.0F, 2.0F, 3.0F}, 1.234F),
+                                {std::numeric_limits<float>::denorm_min(), -1.0F, 0.0F}})
+              .ok());
+    return scene;
+}
+
+/// A file with one entity that has these additional fields.
+std::string file_with(const std::string& fields) {
+    return R"({"format": "nexforge-scene", "version": 1, "entities": [)"
+           R"({"id": "000000000000000000000000000000aa", "name": "A")" +
+           fields + "}]}";
+}
+
+std::string error_of(const std::string& text) {
+    const auto scene = scene_from_text(text);
+    return scene.ok() ? "no error" : scene.error().message;
+}
+
+bool contains(const std::string& text, const char* part) {
+    return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("Saving, loading and saving again gives identical text") {
+    const Scene scene = sample_scene();
+    const auto first = scene_to_text(scene);
+    REQUIRE(first.ok());
+    const auto loaded = scene_from_text(first.value());
+    REQUIRE(loaded.ok());
+    CHECK(scene_to_text(loaded.value()).value() == first.value());
+
+    CHECK(loaded.value().size() == scene.size());
+    scene.visit([&](Entity entity, const Mat4&) {
+        const Entity other = loaded.value().find(scene.id(entity));
+        REQUIRE(other != Entity{});
+        CHECK(loaded.value().name(other) == scene.name(entity));
+        CHECK(loaded.value().local(other) == scene.local(entity));
+        CHECK(loaded.value().shape(other) == scene.shape(entity));
+    });
+}
+
+TEST_CASE("Every number survives exactly") {
+    Scene scene;
+    std::mt19937 random(2); // NOLINT: repeatable on purpose
+    const auto number = [&random] {
+        float value = std::numeric_limits<float>::infinity();
+        while (!std::isfinite(value)) {
+            value = std::bit_cast<float>(static_cast<std::uint32_t>(random()));
+        }
+        return value;
+    };
+    for (int i = 0; i < 20000; ++i) {
+        const Entity entity = scene.create("n");
+        REQUIRE(scene.set_local(entity, {{number(), number(), number()}, {}, {1, 1, 1}}).ok());
+    }
+    const auto loaded = scene_from_text(scene_to_text(scene).value());
+    REQUIRE(loaded.ok());
+    std::size_t different = 0;
+    scene.visit([&](Entity entity, const Mat4&) {
+        const Entity other = loaded.value().find(scene.id(entity));
+        different += loaded.value().local(other) == scene.local(entity) ? 0U : 1U;
+    });
+    CHECK(different == 0);
+}
+
+TEST_CASE("An empty scene can be saved and loaded") {
+    const auto text = scene_to_text(Scene{});
+    REQUIRE(text.ok());
+    const auto loaded = scene_from_text(text.value());
+    REQUIRE(loaded.ok());
+    CHECK(loaded.value().size() == 0);
+    CHECK(scene_to_text(loaded.value()).value() == text.value());
+}
+
+TEST_CASE("Format version 1 stays readable") {
+    // This file must never be edited: it stands for the files that users have.
+    const auto scene =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_1.nfscene");
+    REQUIRE(scene.ok());
+    const Entity child = scene.value().find(*EntityId::parse("00000000000000020000000000000002"));
+    REQUIRE(child != Entity{});
+    CHECK(scene.value().name(child) == "Child");
+    CHECK(scene.value().name(scene.value().parent(child)) == "Parent");
+    CHECK(scene.value().local(child).position == Vec3{1.5F, -2.0F, 0.25F});
+    CHECK(scene.value().shape(child)->shape == Shape::Sphere);
+}
+
+TEST_CASE("Fields with default values may be left out, and parents may come later") {
+    const auto scene = scene_from_text(R"({"format": "nexforge-scene", "version": 1, "entities": [
+        {"id": "000000000000000000000000000000bb", "name": "Child",
+         "parent": "000000000000000000000000000000aa"},
+        {"id": "000000000000000000000000000000aa", "name": "Parent"}]})");
+    REQUIRE(scene.ok());
+    const Entity child = scene.value().find({0, 0xBB});
+    CHECK(scene.value().local(child) == Transform{});
+    CHECK(scene.value().name(scene.value().parent(child)) == "Parent");
+}
+
+TEST_CASE("Errors say what is wrong and where") {
+    CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
+    CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 2})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
+
+    CHECK(error_of(file_with("")) == "no error");
+    CHECK(contains(error_of(file_with(R"(, "colour": 1)")), "unknown field \"colour\""));
+    CHECK(contains(error_of(file_with(R"(, "scale": [1, 2])")), "entities[0].scale"));
+    CHECK(contains(error_of(file_with(R"(, "scale": [1, 2, "3"])")), "entities[0].scale"));
+    CHECK(contains(error_of(file_with(R"(, "position": [1, 2, 1e39])")), "entities[0].position"));
+    CHECK(contains(error_of(file_with(R"(, "rotation": [0, 0, 0, 0])")), "entities[0].rotation"));
+    CHECK(contains(error_of(file_with(R"(, "shape": {"type": "cat"})")), "entities[0].shape.type"));
+    CHECK(contains(error_of(file_with(R"(, "parent": "aa")")), "entities[0].parent"));
+    CHECK(contains(error_of(file_with(R"(, "parent": "000000000000000000000000000000cc")")),
+                   "does not exist"));
+    CHECK(contains(error_of(file_with(R"(, "parent": "000000000000000000000000000000aa")")),
+                   "leads back"));
+    CHECK(contains(
+        error_of(file_with(R"(}, {"id": "000000000000000000000000000000aa", "name": "B")")),
+        "entities[1].id: is the same as that of entities[0]"));
+    CHECK(contains(
+        error_of(file_with(
+            R"(, "parent": "000000000000000000000000000000bb"}, {"id": "000000000000000000000000000000bb", "name": "B", "parent": "000000000000000000000000000000aa")")),
+        "leads back"));
+}
+
+TEST_CASE("Damaged files never crash, and what does load can be saved") {
+    const std::string good = scene_to_text(sample_scene()).value();
+    const auto check = [](const std::string& text) {
+        if (const auto scene = scene_from_text(text); scene.ok()) {
+            const auto again = scene_to_text(scene.value());
+            REQUIRE(again.ok());
+            REQUIRE(scene_from_text(again.value()).ok());
+        } else {
+            REQUIRE_FALSE(scene.error().message.empty());
+        }
+    };
+    // Cut off at every length, as after a full disk. Only a missing final line
+    // break is harmless.
+    for (std::size_t size = 0; size + 1 < good.size(); ++size) {
+        REQUIRE_FALSE(scene_from_text(good.substr(0, size)).ok());
+    }
+    // Random damage, the same on every run.
+    std::mt19937 random(1); // NOLINT: repeatable on purpose
+    const std::string interesting = "{}[]\",:0123456789-.eE\\untrue \n\xff\x01";
+    for (int i = 0; i < 5000; ++i) {
+        std::string text = good;
+        const auto changes = 1 + random() % 4;
+        for (unsigned c = 0; c < changes; ++c) {
+            text[random() % text.size()] = interesting[random() % interesting.size()];
+        }
+        check(text);
+    }
+    check(std::string(1'000'000, '['));
+    check(std::string("\0\0", 2));
+}
+
+TEST_CASE("Names that are not valid text are refused when saving") {
+    Scene scene;
+    (void)scene.create("bad \xff name");
+    CHECK_FALSE(scene_to_text(scene).ok());
+}
+
+TEST_CASE("Scenes are saved to files, and a failed save keeps the old file") {
+    const auto folder =
+        std::filesystem::temp_directory_path() / u8"nexforge_\u0926\u0943\u0936\u094D\u092F";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directory(folder);
+    const auto path = folder / "test.nfscene";
+
+    Scene scene = sample_scene();
+    REQUIRE(save_scene(scene, path).ok());
+    (void)scene.create("More");
+    REQUIRE(save_scene(scene, path).ok()); // Replaces the first one.
+    const auto loaded = load_scene(path);
+    REQUIRE(loaded.ok());
+    CHECK(loaded.value().size() == scene.size());
+
+    (void)scene.create("bad \xff name");
+    CHECK_FALSE(save_scene(scene, path).ok());
+    CHECK(load_scene(path).value().size() == loaded.value().size());
+    // Nothing else is left behind.
+    CHECK(std::distance(std::filesystem::directory_iterator(folder), {}) == 1);
+
+    CHECK_FALSE(save_scene(Scene{}, folder / "missing" / "a.nfscene").ok());
+    CHECK(load_scene(folder / "missing.nfscene").error().code == ErrorCode::NotFound);
+    CHECK_FALSE(load_scene(folder).ok());
+    std::filesystem::remove_all(folder);
+}

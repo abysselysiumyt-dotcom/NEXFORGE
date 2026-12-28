@@ -5,6 +5,7 @@ find_package(Threads REQUIRED)
 add_library(nexforge_core STATIC
   src/assert.cpp
   src/error.cpp
+  src/file.cpp
   src/image.cpp
   src/log.cpp
   src/math.cpp)
