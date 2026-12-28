@@ -395,11 +395,19 @@ TEST_CASE("WASD moves the camera, but not while typing or with Ctrl") {
     const Vec3 right = hold(Key::D, 30, 1.0F / 60.0F);
     CHECK(right.y == doctest::Approx(0.0));
     CHECK(std::abs(dot(right, forward)) < 0.01F);
+    CHECK(dot(right, cross(forward, Vec3{0.0F, 1.0F, 0.0F})) > 0.0F); // Not to the left.
     CHECK(length(right + hold(Key::A, 30, 1.0F / 60.0F)) < 0.01F);
     CHECK(hold(Key::E, 10, 1.0F / 60.0F).y > 0.5F);
     CHECK(hold(Key::Q, 10, 1.0F / 60.0F).y < -0.5F);
     // Slow computers fly just as fast.
     CHECK(length(hold(Key::W, 15, 1.0F / 30.0F)) == doctest::Approx(length(forward)).epsilon(0.1));
+
+    key(Key::LeftShift, true);
+    REQUIRE(session.studio->frame(session.extent, 0.0F).ok());
+    const Vec3 fast = hold(Key::S, 15, 1.0F / 60.0F);
+    key(Key::LeftShift, false);
+    REQUIRE(session.studio->frame(session.extent, 0.0F).ok());
+    CHECK(length(fast) == doctest::Approx(2.0F * length(forward)).epsilon(0.1));
 
     REQUIRE(session.document().create("Extra", std::nullopt).ok());
     const Vec3 before = eye();
