@@ -156,6 +156,19 @@ TEST_CASE("Keeping the world place under a flattened parent fails and changes no
     CHECK(scene.set_parent(child, flat, ReparentMode::KeepLocal).ok());
 }
 
+TEST_CASE("Entities can change places with their siblings") {
+    Scene scene;
+    const Entity a = scene.create("a");
+    (void)scene.create("b");
+    const Entity c = scene.create("c");
+    CHECK(scene.sibling_index(c) == 2);
+    scene.set_sibling_index(c, 0);
+    CHECK(outline(scene) == "c a b ");
+    scene.set_sibling_index(a, 99);
+    CHECK(outline(scene) == "c b a ");
+    CHECK(scene.sibling_index(a) == 2);
+}
+
 TEST_CASE("Invalid transforms are refused") {
     Scene scene;
     const Entity entity = scene.create("entity");

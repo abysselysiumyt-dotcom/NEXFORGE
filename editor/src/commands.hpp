@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include "nexforge/scene/scene.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace nf::editor {
+
+/// One change to a scene. Document guarantees that apply() and revert() alternate and
+/// that the scene is always in the state that the command expects. So neither can fail.
+class Command {
+  public:
+    explicit Command(std::string label) : label_(std::move(label)) {}
+    Command(const Command&) = delete;
+    Command& operator=(const Command&) = delete;
+    virtual ~Command() = default;
+
+    [[nodiscard]] const std::string& label() const { return label_; }
+
+    virtual void apply(scene::Scene& scene) = 0;
+    virtual void revert(scene::Scene& scene) = 0;
+    /// The entity to select afterwards, if it exists then.
+    [[nodiscard]] virtual scene::EntityId subject() const = 0;
+    /// Takes over the result of a newer command, which was applied already, if both can
+    /// be undone together. Returns whether it did.
+    [[nodiscard]] virtual bool absorb(const Command& /*newer*/) { return false; }
+
+  private:
+    std::string label_;
+};
+
+/// An entity with everything below it, detached from any scene.
+class Subtree {
+  public:
+    [[nodiscard]] static Subtree copy_from(const scene::Scene& scene, scene::Entity root);
+    [[nodiscard]] static Subtree single(std::string name,
+                                        std::optional<scene::ShapeComponent> shape,
+                                        scene::EntityId parent, std::size_t index);
+    /// Gives every entity a new ID, so that it can be added as a copy.
+    void renew_ids();
+    void set_index(std::size_t index) { index_ = index; }
+
+    [[nodiscard]] scene::EntityId root() const { return entities_.front().id; }
+    void add_to(scene::Scene& scene) const;
+    void remove_from(scene::Scene& scene) const;
+
+  private:
+    struct Data {
+        scene::EntityId id;
+        scene::EntityId parent;
+        std::string name;
+        scene::Transform local;
+        std::optional<scene::ShapeComponent> shape;
+    };
+    std::vector<Data> entities_; ///< Parents come before their children.
+    std::size_t index_ = 0;      ///< Of the root among its siblings.
+};
+
+[[nodiscard]] std::unique_ptr<Command> make_create_command(std::string label, Subtree subtree);
+[[nodiscard]] std::unique_ptr<Command> make_destroy_command(std::string label, Subtree subtree);
+[[nodiscard]] std::unique_ptr<Command> make_rename_command(std::string label, scene::EntityId id,
+                                                           std::string before, std::string after);
+[[nodiscard]] std::unique_ptr<Command> make_transform_command(std::string label, scene::EntityId id,
+                                                              const scene::Transform& before,
+                                                              const scene::Transform& after);
+[[nodiscard]] std::unique_ptr<Command>
+make_shape_command(std::string label, scene::EntityId id,
+                   const std::optional<scene::ShapeComponent>& before,
+                   const std::optional<scene::ShapeComponent>& after);
+
+/// Where an entity is in the hierarchy.
+struct Placement {
+    scene::EntityId parent;
+    std::size_t index = 0;
+    scene::Transform local;
+};
+[[nodiscard]] std::unique_ptr<Command> make_reparent_command(std::string label, scene::EntityId id,
+                                                             Placement before, Placement after);
+
+} // namespace nf::editor

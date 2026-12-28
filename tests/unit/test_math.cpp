@@ -130,3 +130,27 @@ TEST_CASE("affine_inverse undoes a transform, or says that it cannot") {
     check_near(transform_point(*inverse * m, point), point, 1e-4F);
     CHECK_FALSE(affine_inverse(scaling({1.0F, 0.0F, 1.0F})).has_value());
 }
+
+TEST_CASE("Euler angles describe the same rotation, also straight up and down") {
+    check_near(transform_point(rotation(quat_from_euler({0.0F, radians(90.0F), 0.0F})), z), x);
+    const Vec3 point{1.0F, 2.0F, 3.0F};
+    for (const float a : {-180.0F, -90.0F, -30.0F, 0.0F, 45.0F, 90.0F, 170.0F}) {
+        for (const float b : {-120.0F, 0.0F, 60.0F}) {
+            for (const float c : {-75.0F, 0.0F, 20.0F}) {
+                const Quat q = quat_from_euler({radians(a), radians(b), radians(c)});
+                const Vec3 angles = euler_from_quat(q);
+                CHECK(std::abs(angles.x) <= radians(90.001F));
+                check_near(transform_point(rotation(quat_from_euler(angles)), point),
+                           transform_point(rotation(q), point), 5e-3F);
+            }
+        }
+    }
+    // Within the normal range the angles themselves come back.
+    check_near(euler_from_quat(quat_from_euler({0.5F, -1.2F, 2.0F})), {0.5F, -1.2F, 2.0F});
+}
+
+TEST_CASE("sRGB conversion has the known middle value and is reversible") {
+    CHECK(srgb_from_linear({0.5F, 0.0F, 1.0F}).x * 255.0F == doctest::Approx(187.5).epsilon(0.002));
+    const Vec3 colour{0.001F, 0.2F, 0.9F};
+    check_near(linear_from_srgb(srgb_from_linear(colour)), colour);
+}

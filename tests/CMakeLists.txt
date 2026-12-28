@@ -4,6 +4,7 @@
 
 add_executable(nexforge_unit_tests
   unit/main.cpp
+  unit/test_document.cpp
   unit/test_geometry.cpp
   unit/test_gpu_selection.cpp
   unit/test_handle_pool.cpp
@@ -16,7 +17,7 @@ add_executable(nexforge_unit_tests
   unit/test_scene_file.cpp
   unit/test_swapchain_policy.cpp)
 target_link_libraries(nexforge_unit_tests
-  PRIVATE nexforge::geometry nexforge::ray nexforge::scene volk doctest::doctest)
+  PRIVATE nexforge::editor_document nexforge::geometry nexforge::ray nexforge::scene volk doctest::doctest)
 target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
 target_compile_definitions(nexforge_unit_tests PRIVATE
   NEXFORGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

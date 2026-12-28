@@ -101,6 +101,17 @@ bool Scene::is_ancestor(Entity ancestor, Entity entity) const {
     return false;
 }
 
+std::size_t Scene::sibling_index(Entity entity) const {
+    const auto all = children(get(entity).parent);
+    return static_cast<std::size_t>(std::ranges::find(all, entity) - all.begin());
+}
+
+void Scene::set_sibling_index(Entity entity, std::size_t index) {
+    std::vector<Entity>& all = siblings(get(entity).parent);
+    std::erase(all, entity);
+    all.insert(all.begin() + static_cast<std::ptrdiff_t>(std::min(index, all.size())), entity);
+}
+
 Status Scene::set_parent(Entity entity, Entity new_parent, ReparentMode mode) {
     Data& data = get(entity);
     if (new_parent != Entity{} && (new_parent == entity || is_ancestor(entity, new_parent))) {

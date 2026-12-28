@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include "nexforge/scene/scene.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace nf::editor {
+
+class Command;
+
+/// An open scene file: the scene, what is selected, and everything that can be undone.
+///
+/// Panels change the scene only through this class, so that every change can be undone.
+/// Entities are named by their permanent IDs, because undoing a deletion brings back the
+/// same entity under a new handle.
+class Document {
+  public:
+    /// A new scene with a ground and a cube.
+    Document();
+    [[nodiscard]] static Result<Document> open(const std::filesystem::path& path);
+
+    Document(Document&&) noexcept;
+    Document& operator=(Document&&) noexcept;
+    ~Document();
+
+    [[nodiscard]] const scene::Scene& scene() const { return scene_; }
+
+    /// Empty until the scene was saved for the first time.
+    [[nodiscard]] const std::filesystem::path& path() const { return path_; }
+    [[nodiscard]] Status save(const std::filesystem::path& path);
+    /// False again when changes since the last save were undone.
+    [[nodiscard]] bool has_unsaved_changes() const { return revision() != saved_revision_; }
+
+    /// Not valid when nothing is selected. Never names an entity that is gone.
+    [[nodiscard]] scene::EntityId selection() const { return selection_; }
+    void select(scene::EntityId id);
+
+    // --- Changes. Ones that would change nothing are not recorded. Ones that name an
+    // --- entity which does not exist fail.
+
+    /// Adds an entity and selects it. A parent that is not valid means the top level.
+    [[nodiscard]] Result<scene::EntityId> create(std::string name,
+                                                 std::optional<scene::ShapeComponent> shape,
+                                                 scene::EntityId parent = {});
+    /// Copies an entity with everything below it, next to the original, and selects it.
+    [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
+    [[nodiscard]] Status destroy(scene::EntityId id);
+    [[nodiscard]] Status rename(scene::EntityId id, std::string name);
+    [[nodiscard]] Status set_transform(scene::EntityId id, const scene::Transform& transform);
+    [[nodiscard]] Status set_shape(scene::EntityId id,
+                                   const std::optional<scene::ShapeComponent>& shape);
+    /// Keeps the place in the world. A parent that is not valid means the top level.
+    [[nodiscard]] Status reparent(scene::EntityId id, scene::EntityId parent);
+
+    /// Changes of the same kind to the same entity are undone in one step until this is
+    /// called. Call it when the user lets go of the mouse.
+    void end_gesture() { ++gesture_; }
+
+    [[nodiscard]] bool can_undo() const { return position_ > 0; }
+    [[nodiscard]] bool can_redo() const { return position_ < history_.size(); }
+    /// What would be undone or redone, for example "Move Cube". Empty if nothing.
+    [[nodiscard]] std::string undo_label() const;
+    [[nodiscard]] std::string redo_label() const;
+    void undo();
+    void redo();
+
+  private:
+    struct Entry {
+        std::unique_ptr<Command> command;
+        std::uint64_t revision; ///< Of the scene after the command.
+        std::uint64_t gesture;
+    };
+
+    [[nodiscard]] Result<scene::Entity> find(scene::EntityId id) const;
+    /// Applies a command and records it.
+    void execute(std::unique_ptr<Command> command);
+    /// Identifies the state of the scene.
+    [[nodiscard]] std::uint64_t revision() const {
+        return position_ == 0 ? first_revision_ : history_[position_ - 1].revision;
+    }
+
+    scene::Scene scene_;
+    std::filesystem::path path_;
+    scene::EntityId selection_;
+    std::vector<Entry> history_;
+    std::size_t position_ = 0; ///< How many entries are applied; the rest can be redone.
+    std::uint64_t next_revision_ = 1;
+    std::uint64_t first_revision_ = 0;
+    std::uint64_t saved_revision_ = 0;
+    std::uint64_t gesture_ = 0;
+};
+
+} // namespace nf::editor

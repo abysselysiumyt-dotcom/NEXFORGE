@@ -30,6 +30,8 @@ class OrbitCamera {
     /// proportion, so it feels equal for small and large scenes.
     void zoom(float steps);
 
+    void set_target(Vec3 target) { target_ = target; }
+
     [[nodiscard]] Vec3 target() const { return target_; }
     [[nodiscard]] float distance() const { return distance_; }
     [[nodiscard]] Vec3 position() const;

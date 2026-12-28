@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/core/math.hpp"
 
+#include <algorithm>
+
 namespace nf {
 namespace {
 
@@ -123,6 +125,37 @@ Mat4 rotation(Quat q) {
     m.at(2, 1) = s * (q.y * q.z + q.x * q.w);
     m.at(2, 2) = 1.0F - s * (q.x * q.x + q.y * q.y);
     return m;
+}
+
+Quat quat_from_euler(Vec3 angles) {
+    return axis_angle({0.0F, 1.0F, 0.0F}, angles.y) * axis_angle({1.0F, 0.0F, 0.0F}, angles.x) *
+           axis_angle({0.0F, 0.0F, 1.0F}, angles.z);
+}
+
+Vec3 euler_from_quat(Quat q) {
+    const Mat4 m = rotation(q);
+    const float sin_x = std::clamp(-m.at(1, 2), -1.0F, 1.0F);
+    const float x = std::asin(sin_x);
+    if (std::abs(sin_x) > 0.99999F) {
+        // Looking straight up or down, Y and Z turn around the same axis. Give all of
+        // it to Y.
+        return {x, std::atan2(-m.at(2, 0), m.at(0, 0)), 0.0F};
+    }
+    return {x, std::atan2(m.at(0, 2), m.at(2, 2)), std::atan2(m.at(1, 0), m.at(1, 1))};
+}
+
+Vec3 srgb_from_linear(Vec3 colour) {
+    const auto convert = [](float c) {
+        return c <= 0.0031308F ? c * 12.92F : 1.055F * std::pow(c, 1.0F / 2.4F) - 0.055F;
+    };
+    return {convert(colour.x), convert(colour.y), convert(colour.z)};
+}
+
+Vec3 linear_from_srgb(Vec3 colour) {
+    const auto convert = [](float c) {
+        return c <= 0.04045F ? c / 12.92F : std::pow((c + 0.055F) / 1.055F, 2.4F);
+    };
+    return {convert(colour.x), convert(colour.y), convert(colour.z)};
 }
 
 std::optional<Mat4> affine_inverse(const Mat4& m) {

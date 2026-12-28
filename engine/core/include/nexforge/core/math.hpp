@@ -115,6 +115,17 @@ struct Quat {
 /// Tolerates a quaternion whose length is not exactly 1.
 [[nodiscard]] Mat4 rotation(Quat q);
 
+/// Turns by z around the Z axis, then by x around X, then by y around Y. For a camera
+/// or a person these are roll, pitch and yaw.
+[[nodiscard]] Quat quat_from_euler(Vec3 angles);
+/// Undoes quat_from_euler(). Many angles give the same rotation; this returns X from
+/// -90 to 90 degrees and the others from -180 to 180.
+[[nodiscard]] Vec3 euler_from_quat(Quat q);
+
+/// Conversions between linear light and the sRGB values that people pick colours with.
+[[nodiscard]] Vec3 srgb_from_linear(Vec3 colour);
+[[nodiscard]] Vec3 linear_from_srgb(Vec3 colour);
+
 /// Inverse of a matrix made of translation, rotation, scale and shear. Returns
 /// nothing when there is none, because an axis is scaled to zero.
 [[nodiscard]] std::optional<Mat4> affine_inverse(const Mat4& m);

@@ -19,9 +19,19 @@ struct Size {
     friend bool operator==(const Size&, const Size&) = default;
 };
 
-/// Only the keys something uses. Extend this together with the feature that
-/// needs a new key.
-enum class Key { Unknown, Escape, F12 };
+/// Letters and digits are in order, so Key::A + 2 is Key::C. They name positions on a
+/// US keyboard; use TextEntered for text.
+enum class Key {
+    // clang-format off
+    Unknown,
+    Escape, Enter, KeypadEnter, Tab, Backspace, Insert, Delete, Space,
+    Left, Right, Up, Down, Home, End, PageUp, PageDown,
+    LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper,
+    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    // clang-format on
+};
 
 enum class MouseButton { Left, Right, Middle, Other };
 
@@ -34,6 +44,13 @@ struct KeyPressed {
     bool repeated = false;
 };
 
+struct KeyReleased {
+    Key key = Key::Unknown;
+};
+/// One character, after the keyboard layout and input method had their say.
+struct TextEntered {
+    char32_t character = 0;
+};
 struct MouseButtonChanged {
     MouseButton button = MouseButton::Other;
     bool pressed = false;
@@ -49,8 +66,20 @@ struct MouseScrolled {
     float steps = 0.0F;
 };
 
-using Event = std::variant<CloseRequested, FramebufferResized, KeyPressed, MouseButtonChanged,
-                           MouseMoved, MouseScrolled>;
+using Event = std::variant<CloseRequested, FramebufferResized, KeyPressed, KeyReleased, TextEntered,
+                           MouseButtonChanged, MouseMoved, MouseScrolled>;
+
+enum class CursorShape {
+    Arrow,
+    Text,
+    Hand,
+    ResizeHorizontal,
+    ResizeVertical,
+    ResizeDiagonalDown, ///< From the top left to the bottom right.
+    ResizeDiagonalUp,
+    ResizeAll,
+    NotAllowed,
+};
 
 struct WindowDesc {
     std::string title = "NEXFORGE";
@@ -66,6 +95,12 @@ class Window : public VulkanSurfaceProvider {
     [[nodiscard]] virtual Size framebuffer_size() const = 0;
     virtual void set_title(const std::string& title) = 0;
     virtual void set_size(Size size) = 0;
+    /// How much larger than normal the user wants things to be: 1.5 means 150%.
+    [[nodiscard]] virtual float content_scale() const = 0;
+    virtual void set_cursor(CursorShape shape) = 0;
+    /// UTF-8. Empty when the clipboard holds no text.
+    [[nodiscard]] virtual std::string clipboard_text() const = 0;
+    virtual void set_clipboard_text(const std::string& text) = 0;
     /// Returns the events since the last call, oldest first.
     [[nodiscard]] virtual std::vector<Event> take_events() = 0;
 };

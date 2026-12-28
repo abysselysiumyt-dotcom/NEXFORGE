@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -87,11 +88,15 @@ class MemorySink final : public LogSink {
     void write(const LogRecord& record) override;
     /// Safe to call from any thread.
     [[nodiscard]] std::vector<LogRecord> snapshot() const;
+    void clear();
+    /// Changes whenever the contents do. Cheap, so call it before snapshot().
+    [[nodiscard]] std::uint64_t revision() const { return revision_.load(); }
 
   private:
     mutable std::mutex mutex_;
     std::deque<LogRecord> records_;
     std::size_t capacity_;
+    std::atomic<std::uint64_t> revision_{0};
 };
 
 /// Thread-safe. Records below the minimum level are dropped before formatting.

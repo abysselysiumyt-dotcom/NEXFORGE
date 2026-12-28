@@ -5,7 +5,7 @@
 #include "example_app.hpp"
 
 #include "nexforge/core/log.hpp"
-#include "nexforge/platform/executable.hpp"
+#include "nexforge/platform/system.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
 #include "nexforge/scene/scene_file.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"

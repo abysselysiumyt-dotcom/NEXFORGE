@@ -20,14 +20,74 @@ std::string take_glfw_error() {
 }
 
 Key to_key(int glfw_key) {
-    switch (glfw_key) {
-    case GLFW_KEY_ESCAPE:
-        return Key::Escape;
-    case GLFW_KEY_F12:
-        return Key::F12;
-    default:
-        return Key::Unknown;
+    const auto in_range = [glfw_key](int first, int last, Key first_key) {
+        return glfw_key >= first && glfw_key <= last
+                   ? static_cast<Key>(static_cast<int>(first_key) + glfw_key - first)
+                   : Key::Unknown;
+    };
+    for (const Key key :
+         {in_range(GLFW_KEY_A, GLFW_KEY_Z, Key::A), in_range(GLFW_KEY_0, GLFW_KEY_9, Key::Digit0),
+          in_range(GLFW_KEY_F1, GLFW_KEY_F12, Key::F1)}) {
+        if (key != Key::Unknown) {
+            return key;
+        }
     }
+    static constexpr std::pair<int, Key> others[] = {
+        {GLFW_KEY_ESCAPE, Key::Escape},
+        {GLFW_KEY_ENTER, Key::Enter},
+        {GLFW_KEY_KP_ENTER, Key::KeypadEnter},
+        {GLFW_KEY_TAB, Key::Tab},
+        {GLFW_KEY_BACKSPACE, Key::Backspace},
+        {GLFW_KEY_INSERT, Key::Insert},
+        {GLFW_KEY_DELETE, Key::Delete},
+        {GLFW_KEY_SPACE, Key::Space},
+        {GLFW_KEY_LEFT, Key::Left},
+        {GLFW_KEY_RIGHT, Key::Right},
+        {GLFW_KEY_UP, Key::Up},
+        {GLFW_KEY_DOWN, Key::Down},
+        {GLFW_KEY_HOME, Key::Home},
+        {GLFW_KEY_END, Key::End},
+        {GLFW_KEY_PAGE_UP, Key::PageUp},
+        {GLFW_KEY_PAGE_DOWN, Key::PageDown},
+        {GLFW_KEY_LEFT_SHIFT, Key::LeftShift},
+        {GLFW_KEY_RIGHT_SHIFT, Key::RightShift},
+        {GLFW_KEY_LEFT_CONTROL, Key::LeftControl},
+        {GLFW_KEY_RIGHT_CONTROL, Key::RightControl},
+        {GLFW_KEY_LEFT_ALT, Key::LeftAlt},
+        {GLFW_KEY_RIGHT_ALT, Key::RightAlt},
+        {GLFW_KEY_LEFT_SUPER, Key::LeftSuper},
+        {GLFW_KEY_RIGHT_SUPER, Key::RightSuper},
+    };
+    for (const auto& [from, to] : others) {
+        if (glfw_key == from) {
+            return to;
+        }
+    }
+    return Key::Unknown;
+}
+
+int to_glfw_cursor(CursorShape shape) {
+    switch (shape) {
+    case CursorShape::Arrow:
+        return GLFW_ARROW_CURSOR;
+    case CursorShape::Text:
+        return GLFW_IBEAM_CURSOR;
+    case CursorShape::Hand:
+        return GLFW_POINTING_HAND_CURSOR;
+    case CursorShape::ResizeHorizontal:
+        return GLFW_RESIZE_EW_CURSOR;
+    case CursorShape::ResizeVertical:
+        return GLFW_RESIZE_NS_CURSOR;
+    case CursorShape::ResizeDiagonalDown:
+        return GLFW_RESIZE_NWSE_CURSOR;
+    case CursorShape::ResizeDiagonalUp:
+        return GLFW_RESIZE_NESW_CURSOR;
+    case CursorShape::ResizeAll:
+        return GLFW_RESIZE_ALL_CURSOR;
+    case CursorShape::NotAllowed:
+        return GLFW_NOT_ALLOWED_CURSOR;
+    }
+    return GLFW_ARROW_CURSOR;
 }
 
 MouseButton to_mouse_button(int glfw_button) {
@@ -72,13 +132,21 @@ class GlfwWindow final : public Window {
             from(window).events_.emplace_back(MouseScrolled{static_cast<float>(steps)});
         });
         glfwSetKeyCallback(handle_, [](GLFWwindow* window, int key, int, int action, int) {
-            if (action != GLFW_RELEASE) {
+            if (action == GLFW_RELEASE) {
+                from(window).events_.emplace_back(KeyReleased{to_key(key)});
+            } else {
                 from(window).events_.emplace_back(KeyPressed{to_key(key), action == GLFW_REPEAT});
             }
         });
+        glfwSetCharCallback(handle_, [](GLFWwindow* window, unsigned int character) {
+            from(window).events_.emplace_back(TextEntered{character});
+        });
     }
 
-    ~GlfwWindow() override { glfwDestroyWindow(handle_); }
+    ~GlfwWindow() override {
+        glfwDestroyWindow(handle_);
+        glfwDestroyCursor(cursor_);
+    }
 
     Size framebuffer_size() const override {
         int width = 0;
@@ -93,6 +161,35 @@ class GlfwWindow final : public Window {
 
     void set_size(Size size) override {
         glfwSetWindowSize(handle_, static_cast<int>(size.width), static_cast<int>(size.height));
+    }
+
+    float content_scale() const override {
+        float x = 1.0F;
+        float y = 1.0F;
+        glfwGetWindowContentScale(handle_, &x, &y);
+        return x > 0.0F ? x : 1.0F;
+    }
+
+    void set_cursor(CursorShape shape) override {
+        if (shape == cursor_shape_) {
+            return;
+        }
+        // Null, if the system has no such cursor, means the arrow.
+        GLFWcursor* cursor =
+            shape == CursorShape::Arrow ? nullptr : glfwCreateStandardCursor(to_glfw_cursor(shape));
+        glfwSetCursor(handle_, cursor);
+        glfwDestroyCursor(cursor_);
+        cursor_ = cursor;
+        cursor_shape_ = shape;
+    }
+
+    std::string clipboard_text() const override {
+        const char* text = glfwGetClipboardString(handle_);
+        return text != nullptr ? text : "";
+    }
+
+    void set_clipboard_text(const std::string& text) override {
+        glfwSetClipboardString(handle_, text.c_str());
     }
 
     std::vector<Event> take_events() override { return std::exchange(events_, {}); }
@@ -138,6 +235,8 @@ class GlfwWindow final : public Window {
 
     std::shared_ptr<void> library_; // Keeps GLFW initialised until the window is gone.
     GLFWwindow* handle_;
+    GLFWcursor* cursor_ = nullptr;
+    CursorShape cursor_shape_ = CursorShape::Arrow;
     std::vector<Event> events_;
 };
 

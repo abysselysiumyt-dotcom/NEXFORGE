@@ -27,6 +27,7 @@ add_subdirectory(third_party)
 
 add_subdirectory(engine)
 add_subdirectory(modules)
+add_subdirectory(editor)
 
 if(NEXFORGE_BUILD_EXAMPLES)
   add_subdirectory(examples)

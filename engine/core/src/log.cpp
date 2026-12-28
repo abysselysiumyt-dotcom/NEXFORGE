@@ -133,6 +133,13 @@ void MemorySink::write(const LogRecord& record) {
         records_.pop_front();
     }
     records_.push_back(record);
+    ++revision_;
+}
+
+void MemorySink::clear() {
+    const std::scoped_lock lock(mutex_);
+    records_.clear();
+    ++revision_;
 }
 
 std::vector<LogRecord> MemorySink::snapshot() const {

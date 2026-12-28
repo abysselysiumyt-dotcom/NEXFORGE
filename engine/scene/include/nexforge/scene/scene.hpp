@@ -78,6 +78,10 @@ class Scene {
     [[nodiscard]] Entity parent(Entity entity) const { return get(entity).parent; }
     /// Valid until the hierarchy changes. The default handle gives the top level.
     [[nodiscard]] std::span<const Entity> children(Entity entity) const;
+    /// The place among its siblings, counted from 0.
+    [[nodiscard]] std::size_t sibling_index(Entity entity) const;
+    /// Moves an entity among its siblings. Too large an index means the end.
+    void set_sibling_index(Entity entity, std::size_t index);
     /// Whether `ancestor` is above `entity`. An entity is not its own ancestor.
     [[nodiscard]] bool is_ancestor(Entity ancestor, Entity entity) const;
 
