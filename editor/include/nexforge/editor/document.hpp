@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nf::editor {
@@ -36,9 +37,20 @@ class Document {
     /// False again when changes since the last save were undone.
     [[nodiscard]] bool has_unsaved_changes() const { return revision() != saved_revision_; }
 
-    /// Not valid when nothing is selected. Never names an entity that is gone.
-    [[nodiscard]] scene::EntityId selection() const { return selection_; }
+    /// In the order in which they were selected. Never names an entity that is gone.
+    [[nodiscard]] const std::vector<scene::EntityId>& selected() const { return selected_; }
+    /// The one that was selected last. Not valid when nothing is selected.
+    [[nodiscard]] scene::EntityId selection() const {
+        return selected_.empty() ? scene::EntityId{} : selected_.back();
+    }
+    [[nodiscard]] bool is_selected(scene::EntityId id) const;
+    /// Selects only this one, or nothing if the ID is not valid.
     void select(scene::EntityId id);
+    /// Adds to the selection, or removes from it.
+    void toggle_selected(scene::EntityId id);
+    /// The selected entities without those below another selected one. Changing these
+    /// changes the others along with them.
+    [[nodiscard]] std::vector<scene::EntityId> selected_roots() const;
 
     // --- Changes. Ones that would change nothing are not recorded. Ones that name an
     // --- entity which does not exist fail.
@@ -55,12 +67,21 @@ class Document {
     [[nodiscard]] Status set_transform(scene::EntityId id, const scene::Transform& transform);
     [[nodiscard]] Status set_shape(scene::EntityId id,
                                    const std::optional<scene::ShapeComponent>& shape);
+    /// Several at once, as one step. The verb is for the undo menu, for example "Rotate".
+    [[nodiscard]] Status
+    set_transforms(const std::vector<std::pair<scene::EntityId, scene::Transform>>& changes,
+                   const std::string& verb = "Move");
+    [[nodiscard]] Status destroy_selected();
+    /// Selects the copies.
+    [[nodiscard]] Status duplicate_selected();
     /// Keeps the place in the world. A parent that is not valid means the top level.
     [[nodiscard]] Status reparent(scene::EntityId id, scene::EntityId parent);
 
     /// Changes of the same kind to the same entity are undone in one step until this is
     /// called. Call it when the user lets go of the mouse.
     void end_gesture() { ++gesture_; }
+    /// Takes back what was changed since the last end_gesture(), as if it never happened.
+    void cancel_gesture();
 
     [[nodiscard]] bool can_undo() const { return position_ > 0; }
     [[nodiscard]] bool can_redo() const { return position_ < history_.size(); }
@@ -80,6 +101,7 @@ class Document {
     [[nodiscard]] Result<scene::Entity> find(scene::EntityId id) const;
     /// Applies a command and records it.
     void execute(std::unique_ptr<Command> command);
+    void select_all(const std::vector<scene::EntityId>& ids);
     /// Identifies the state of the scene.
     [[nodiscard]] std::uint64_t revision() const {
         return position_ == 0 ? first_revision_ : history_[position_ - 1].revision;
@@ -87,7 +109,7 @@ class Document {
 
     scene::Scene scene_;
     std::filesystem::path path_;
-    scene::EntityId selection_;
+    std::vector<scene::EntityId> selected_;
     std::vector<Entry> history_;
     std::size_t position_ = 0; ///< How many entries are applied; the rest can be redone.
     std::uint64_t next_revision_ = 1;

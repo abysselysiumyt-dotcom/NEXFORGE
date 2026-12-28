@@ -31,7 +31,10 @@ These block a public launch, not development.
   also does not join letters as these scripts need, so this takes more than another font.
 - Keyboard shortcuts follow key positions of a US keyboard.
 - The hierarchy panel draws every open entry and will be slow with many thousands.
-- Objects cannot be selected by clicking in the viewport yet (step 5).
+- Outlines and handles are drawn over everything, also when something is in front. The part
+  of an outline that reaches behind the camera is left out.
+- With several objects selected, the inspector shows and changes only the last one.
+- Entities without a shape can only be selected in the hierarchy.
 - Uploading a mesh waits for the GPU. This is fine while loading, but not during play.
 - The light is a fixed preview light. There are no shadows and no anti-aliasing.
 - World positions are recalculated for the whole scene in every frame. Measure this before

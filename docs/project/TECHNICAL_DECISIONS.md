@@ -133,3 +133,20 @@ checks that undoing and redoing them gives identical files.
 Native dialogs need a separate implementation or library per system. A small one of our own
 works everywhere and in tests. Users will miss the native one, so this should be replaced
 later.
+
+## ADR-0018: Picking and outlines on the CPU
+
+A click tests the ray against the triangles of each object whose bounding sphere it meets.
+Outlines are the edges between triangles that face the viewer and ones that do not. Both are
+exact, need no GPU round trip, and can be tested without one. They will be too slow for
+detailed imported models. Then picking needs a tree of bounding boxes, and outlines should
+be drawn by the GPU.
+
+## ADR-0019: Our own move, rotate and scale handles
+
+ImGuizmo (MIT) is a common library for this. We need undo per drag, several objects, mirrored
+parents and automatic tests, all of which would mean working around it. `Gizmo` contains only
+math, so the tests drag every handle from dozens of directions.
+
+Scaling always follows the object's own axes. Along other axes it would shear the object,
+which a transform cannot express.

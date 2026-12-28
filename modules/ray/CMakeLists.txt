@@ -8,6 +8,7 @@ add_library(nexforge_ray STATIC
   src/vulkan/device.cpp
   src/vulkan/readback.cpp
   src/vulkan/gpu_selection.cpp
+  src/vulkan/grid_pass.cpp
   src/vulkan/instance.cpp
   src/vulkan/mesh_pass.cpp
   src/vulkan/mesh_store.cpp
@@ -26,4 +27,4 @@ target_link_libraries(nexforge_ray
   PRIVATE volk GPUOpen::VulkanMemoryAllocator)
 nexforge_configure_target(nexforge_ray)
 nexforge_embed_shaders(nexforge_ray 
-  shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)
+  shaders/grid.vert shaders/grid.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)

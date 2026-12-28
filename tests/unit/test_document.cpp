@@ -47,7 +47,33 @@ TEST_CASE("Random changes can all be undone and redone exactly") {
         const auto number = [&] { return static_cast<float>(random() % 2000) / 100.0F - 10.0F; };
         for (int step = 0; step < 200; ++step) {
             // Many of these fail, for example without an entity. That must be harmless.
-            switch (random() % 8) {
+            switch (random() % 12) {
+            case 8:
+                document.toggle_selected(pick());
+                document.toggle_selected(pick());
+                document.toggle_selected(pick());
+                (void)document.destroy_selected();
+                break;
+            case 9:
+                document.select(pick());
+                document.toggle_selected(pick());
+                document.toggle_selected(pick());
+                (void)document.duplicate_selected();
+                break;
+            case 10: {
+                document.toggle_selected(pick());
+                document.toggle_selected(pick());
+                std::vector<std::pair<EntityId, Transform>> changes;
+                for (const EntityId id : document.selected_roots()) {
+                    changes.emplace_back(id, moved(number()));
+                }
+                (void)document.set_transforms(changes);
+                break;
+            }
+            case 11:
+                (void)document.rename(pick(), "cancelled");
+                document.cancel_gesture();
+                break;
             case 0:
             case 1:
                 (void)document.create("e" + std::to_string(step),
@@ -238,4 +264,62 @@ TEST_CASE("Very long sessions forget the oldest steps") {
     CHECK(steps == 1000);
     CHECK(document.scene().local(document.scene().find(cube)).position.x == 500.0F);
     CHECK(document.has_unsaved_changes()); // The saved state is out of reach.
+}
+
+TEST_CASE("Several objects are changed, deleted and copied in one step") {
+    Document document;
+    const EntityId cube = find_by_name(document, "Cube");
+    const EntityId ground = find_by_name(document, "Ground");
+    const EntityId child = document.create("Child", std::nullopt, cube).value();
+    const std::string before = text(document);
+
+    document.select(cube);
+    document.toggle_selected(child);
+    document.toggle_selected(ground);
+    CHECK(document.selected() == std::vector{cube, child, ground});
+    CHECK(document.selection() == ground);
+    CHECK(document.selected_roots() == std::vector{cube, ground}); // The child goes along.
+
+    // One drag, in two moves.
+    document.end_gesture();
+    REQUIRE(document.set_transforms({{cube, moved(1)}, {ground, moved(2)}}).ok());
+    REQUIRE(document.set_transforms({{cube, moved(3)}, {ground, moved(4)}}).ok());
+    CHECK(document.undo_label() == "Move 2 objects");
+    CHECK(document.selected().size() == 3);
+    document.undo();
+    CHECK(text(document) == before);
+
+    document.select(cube);
+    document.toggle_selected(ground);
+    REQUIRE(document.duplicate_selected().ok());
+    CHECK(document.scene().size() == 6);
+    CHECK(document.selected().size() == 2);
+    CHECK_FALSE(document.is_selected(cube));
+    document.undo();
+    CHECK(text(document) == before);
+
+    document.select(ground);
+    document.toggle_selected(cube);
+    REQUIRE(document.destroy_selected().ok());
+    CHECK(document.scene().size() == 0);
+    document.undo();
+    CHECK(text(document) == before);
+    document.toggle_selected(cube);
+    CHECK_FALSE(document.is_selected(cube));
+}
+
+TEST_CASE("A cancelled drag leaves no trace") {
+    Document document;
+    const EntityId cube = find_by_name(document, "Cube");
+    REQUIRE(document.rename(cube, "Box").ok());
+    document.end_gesture();
+    const std::string before = text(document);
+    REQUIRE(document.set_transforms({{cube, moved(1)}}).ok());
+    REQUIRE(document.set_transforms({{cube, moved(2)}}).ok());
+    document.cancel_gesture();
+    CHECK(text(document) == before);
+    CHECK(document.undo_label() == "Rename Cube");
+    CHECK_FALSE(document.can_redo());
+    document.cancel_gesture(); // Nothing to cancel any more.
+    CHECK(text(document) == before);
 }

@@ -83,6 +83,9 @@ struct OffscreenView {
     Colour clear_colour;
     Mat4 view_projection;
     std::span<const DrawItem> draws;
+    /// Draws a grid of one metre squares on the ground, with the X axis in red and the Z
+    /// axis in blue. Needs the position of the camera.
+    std::optional<Vec3> grid_eye = {};
 };
 
 struct UiVertex {

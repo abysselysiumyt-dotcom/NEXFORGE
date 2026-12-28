@@ -3,7 +3,9 @@
 
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
+#include "nexforge/editor/gizmo.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
+#include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 
 #include <functional>
@@ -79,7 +81,13 @@ class ViewportPanel {
     ViewportPanel& operator=(const ViewportPanel&) = delete;
     ~ViewportPanel();
 
-    [[nodiscard]] Status draw();
+    [[nodiscard]] Status draw(Document& document);
+    void set_tool(Tool tool) {
+        if (!gizmo_.dragging()) {
+            gizmo_.tool = tool;
+        }
+    }
+    bool show_grid = true;
     /// Points the camera at an entity.
     void focus_on(const Document& document, scene::EntityId id);
     [[nodiscard]] bool focused() const { return focused_; }
@@ -91,12 +99,20 @@ class ViewportPanel {
 
   private:
     void move_camera(float height);
+    [[nodiscard]] ViewportMapping mapping() const;
+    [[nodiscard]] Pointer pointer() const;
+    void use_mouse(Document& document);
+    void draw_overlay(const Document& document) const;
+    void draw_toolbar();
 
     ray::Renderer& renderer_;
     ray::TextureHandle texture_;
     ray::Extent extent_;
     bool shown_ = false;
     bool focused_ = false;
+    Vec2 corner_; ///< Top left of the picture on the screen.
+    ScenePicker picker_;
+    Gizmo gizmo_;
     scene::OrbitCamera camera_{{0.0F, 0.5F, 0.0F}, 6.0F, radians(30.0F), radians(25.0F)};
 };
 

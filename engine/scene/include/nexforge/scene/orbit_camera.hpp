@@ -39,6 +39,10 @@ class OrbitCamera {
     /// World to clip space. `aspect` is width divided by height.
     [[nodiscard]] Mat4 view_projection(float aspect) const;
 
+    /// The direction from position() to a point on the screen, given in clip space: from -1
+    /// to 1, with +Y down.
+    [[nodiscard]] Vec3 ray_direction(float x, float y, float aspect) const;
+
   private:
     /// Unit vector from the target to the camera.
     [[nodiscard]] Vec3 back() const;

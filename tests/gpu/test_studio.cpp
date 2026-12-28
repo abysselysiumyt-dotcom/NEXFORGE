@@ -260,6 +260,73 @@ TEST_CASE("Saving from the question goes on with what was asked for") {
     std::filesystem::remove(path);
 }
 
+TEST_CASE("Objects are selected and moved with the mouse in the viewport") {
+    Session session;
+    const auto move = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(1);
+    };
+    const auto button = [&](bool pressed) {
+        session.studio->on_event(
+            platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+        session.frames(1);
+    };
+    // Find the cube by its colour, since the layout decides where it is.
+    const auto input = session.studio->frame(session.extent, 0.016F);
+    const auto image = session.renderer->render_and_capture(input.value());
+    Vec2 sum{};
+    float count = 0;
+    // Below the toolbar, whose active button is orange too.
+    for (std::uint32_t y = 120; y < session.extent.height; ++y) {
+        for (std::uint32_t x = 0; x < session.extent.width; ++x) {
+            const auto p = image.value()->at(x, y);
+            if (p[0] > 150 && p[1] > 60 && p[1] < 170 && p[2] < 90) {
+                sum = {sum.x + static_cast<float>(x), sum.y + static_cast<float>(y)};
+                count += 1;
+            }
+        }
+    }
+    REQUIRE(count > 100);
+    const Vec2 cube{sum.x / count, sum.y / count};
+
+    move(cube.x, cube.y);
+    button(true);
+    button(false);
+    const auto id = session.document().selection();
+    REQUIRE(id.valid());
+    const auto& scene = session.document().scene();
+    CHECK(scene.name(scene.find(id)) == "Cube");
+    CHECK_FALSE(session.document().can_undo()); // Selecting is not a change.
+
+    // The green handle for Y goes straight up from the centre of the cube.
+    const auto height = [&] { return scene.local(scene.find(id)).position.y; };
+    const auto drag_up = [&] {
+        move(cube.x, cube.y - 60);
+        button(true);
+        for (float up = 70; up <= 120; up += 10) {
+            move(cube.x, cube.y - up);
+        }
+    };
+    drag_up();
+    button(false);
+    CHECK(height() > 0.7F);
+    CHECK(session.document().undo_label() == "Move Cube");
+    session.press({Key::LeftControl, Key::Z});
+    CHECK(height() == 0.5F);
+    CHECK_FALSE(session.document().can_undo());
+
+    // Escape in the middle of a drag takes it back, and moving on does nothing.
+    drag_up();
+    CHECK(height() > 0.7F);
+    session.press({Key::Escape});
+    CHECK(height() == 0.5F);
+    move(cube.x, cube.y - 200);
+    CHECK(height() == 0.5F);
+    button(false);
+    CHECK_FALSE(session.document().can_undo());
+    check_no_validation_messages(*session.renderer);
+}
+
 TEST_CASE("The panel layout is kept, and a damaged layout file does no harm") {
     const auto path = std::filesystem::temp_directory_path() / "nexforge_studio_layout.ini";
     std::filesystem::remove(path);

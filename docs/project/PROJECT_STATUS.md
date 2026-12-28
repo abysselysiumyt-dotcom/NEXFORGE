@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-28. Foundation 0.1, steps 1 to 4 of 9 are done.
+Last updated: 2026-12-28. Foundation 0.1, steps 1 to 5 of 9 are done.
 
 ## What works
 
@@ -16,6 +16,8 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 4 of 9 are done.
 - An orbit camera with orbit, pan and zoom.
 - NEXFORGE Studio: viewport, hierarchy, inspector, console; create, rename, duplicate, delete
   and reparent entities; edit transform, shape and colour; undo and redo; new, open, save.
+- Selecting one or several objects by clicking; moving, rotating and scaling them with
+  handles, along world or local axes, with snapping; a ground grid.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
 
@@ -23,11 +25,13 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 4 of 9 are done.
 
 ## What does not exist yet
 
-Everything else. In particular: selecting and moving objects in the
-viewport, projects, textures, materials, real
+Everything else. In particular: projects, textures, materials, real
 light sources, asset import, physics, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-28, fifth.** Step 5: picking, outline, grid, several selected objects, and the move,
+rotate and scale tools.
 
 **2026-12-28, fourth.** Step 4: NEXFORGE Studio. Ctrl shortcuts were lost at random when
 frames took long, because ImGui saw the letter and the release of Ctrl at once. Automated

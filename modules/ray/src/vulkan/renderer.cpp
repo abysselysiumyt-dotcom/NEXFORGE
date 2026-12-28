@@ -4,6 +4,7 @@
 #include "nexforge/core/log.hpp"
 #include "vulkan/allocator.hpp"
 #include "vulkan/device.hpp"
+#include "vulkan/grid_pass.hpp"
 #include "vulkan/image_use.hpp"
 #include "vulkan/instance.hpp"
 #include "vulkan/mesh_pass.hpp"
@@ -51,6 +52,7 @@ struct Picture {
     Colour clear_colour;
     const Mat4* view_projection = nullptr;
     std::vector<ResolvedDraw> draws;
+    std::optional<Vec3> grid_eye;
     const UiDrawData* ui = nullptr;
 };
 
@@ -117,6 +119,7 @@ class Renderer::Impl {
     std::optional<GpuImage> offscreen_;    // Only without one.
     std::optional<GpuImage> depth_;
     std::vector<std::unique_ptr<MeshPass>> mesh_passes_; // One per image format.
+    std::unique_ptr<GridPass> grid_pass_;                // For offscreen views only.
     std::unique_ptr<UiPass> ui_pass_;
 
     std::array<Frame, frames_in_flight> frames_{};
@@ -174,6 +177,11 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
     textures_ = std::move(textures).value();
     // For offscreen views. Windows may need another one for their own format.
     NF_RETURN_IF_ERROR(prepare_mesh_pass(texture_format));
+    auto grid = GridPass::create(*device_, texture_format);
+    if (!grid) {
+        return grid.error();
+    }
+    grid_pass_ = std::move(grid).value();
     return create_frames();
 }
 
@@ -368,6 +376,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.clear_colour = view.clear_colour;
         picture.view_projection = &view.view_projection;
         picture.draws = std::move(draws).value();
+        picture.grid_eye = view.grid_eye;
     }
     return pictures;
 }
@@ -429,6 +438,9 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
         if (pass->colour_format() == picture.target.format) {
             pass->record(commands, picture.target.extent, *picture.view_projection, picture.draws);
         }
+    }
+    if (picture.grid_eye) {
+        grid_pass_->record(commands, *picture.view_projection, *picture.grid_eye);
     }
     if (picture.ui != nullptr) {
         ui_pass_->record(commands, picture.target.extent, *picture.ui, frame_index_);

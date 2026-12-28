@@ -22,11 +22,13 @@ class Command {
 
     virtual void apply(scene::Scene& scene) = 0;
     virtual void revert(scene::Scene& scene) = 0;
-    /// The entity to select afterwards, if it exists then.
-    [[nodiscard]] virtual scene::EntityId subject() const = 0;
+    /// The entities to select afterwards, if they exist then.
+    [[nodiscard]] virtual std::vector<scene::EntityId> subjects() const = 0;
     /// Takes over the result of a newer command, which was applied already, if both can
     /// be undone together. Returns whether it did.
     [[nodiscard]] virtual bool absorb(const Command& /*newer*/) { return false; }
+    /// Whether absorb() would succeed.
+    [[nodiscard]] virtual bool can_absorb(const Command& /*newer*/) const { return false; }
 
   private:
     std::string label_;
@@ -70,6 +72,10 @@ class Subtree {
 make_shape_command(std::string label, scene::EntityId id,
                    const std::optional<scene::ShapeComponent>& before,
                    const std::optional<scene::ShapeComponent>& after);
+
+/// Does several things as one step. Reverts them in the opposite order.
+[[nodiscard]] std::unique_ptr<Command>
+make_group_command(std::string label, std::vector<std::unique_ptr<Command>> commands);
 
 /// Where an entity is in the hierarchy.
 struct Placement {

@@ -127,7 +127,7 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf;
     }
-    if (document.selection() == id) {
+    if (document.is_selected(id)) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
     // Open the parents of an entity that was just selected somewhere else.
@@ -145,7 +145,11 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
         draw_name_editor(id);
     } else {
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-            document.select(id);
+            if (ImGui::GetIO().KeyCtrl) {
+                document.toggle_selected(id);
+            } else {
+                document.select(id);
+            }
         }
         if (ImGui::BeginDragDropSource()) {
             ImGui::SetDragDropPayload(payload_type, &id, sizeof(id));
@@ -154,7 +158,9 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
         }
         accept_drop(id);
         if (ImGui::BeginPopupContextItem()) {
-            document.select(id);
+            if (!document.is_selected(id)) {
+                document.select(id);
+            }
             if (ImGui::BeginMenu("Create inside")) {
                 // Not right away: the tree must not change while it is drawn.
                 for (const auto& [text, shape] :
@@ -181,14 +187,10 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
                 start_renaming(document);
             }
             if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
-                change_ = [id](Document& d) {
-                    if (const auto copy = d.duplicate(id); !copy) {
-                        report(copy.error());
-                    }
-                };
+                change_ = [](Document& d) { report(d.duplicate_selected()); };
             }
             if (ImGui::MenuItem("Delete", "Del")) {
-                change_ = [id](Document& d) { report(d.destroy(id)); };
+                change_ = [](Document& d) { report(d.destroy_selected()); };
             }
             ImGui::EndPopup();
         }

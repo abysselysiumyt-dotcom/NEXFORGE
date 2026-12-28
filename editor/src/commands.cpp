@@ -21,7 +21,7 @@ class SubtreeCommand final : public Command {
 
     void apply(Scene& scene) override { change(scene, creates_); }
     void revert(Scene& scene) override { change(scene, !creates_); }
-    EntityId subject() const override { return subtree_.root(); }
+    std::vector<EntityId> subjects() const override { return {subtree_.root()}; }
 
   private:
     void change(Scene& scene, bool add) const {
@@ -46,14 +46,17 @@ class PropertyCommand final : public Command {
 
     void apply(Scene& scene) override { Set(scene, scene.find(id_), after_); }
     void revert(Scene& scene) override { Set(scene, scene.find(id_), before_); }
-    EntityId subject() const override { return id_; }
+    std::vector<EntityId> subjects() const override { return {id_}; }
 
-    bool absorb(const Command& newer) override {
+    bool can_absorb(const Command& newer) const override {
         const auto* other = dynamic_cast<const PropertyCommand*>(&newer);
-        if (other == nullptr || other->id_ != id_) {
+        return other != nullptr && other->id_ == id_;
+    }
+    bool absorb(const Command& newer) override {
+        if (!can_absorb(newer)) {
             return false;
         }
-        after_ = other->after_;
+        after_ = dynamic_cast<const PropertyCommand&>(newer).after_;
         return true;
     }
 
@@ -61,6 +64,49 @@ class PropertyCommand final : public Command {
     EntityId id_;
     T before_;
     T after_;
+};
+
+class GroupCommand final : public Command {
+  public:
+    GroupCommand(std::string label, std::vector<std::unique_ptr<Command>> commands)
+        : Command(std::move(label)), commands_(std::move(commands)) {}
+
+    void apply(Scene& scene) override {
+        for (const auto& command : commands_) {
+            command->apply(scene);
+        }
+    }
+    void revert(Scene& scene) override {
+        for (auto command = commands_.rbegin(); command != commands_.rend(); ++command) {
+            (*command)->revert(scene);
+        }
+    }
+    std::vector<EntityId> subjects() const override {
+        std::vector<EntityId> result;
+        for (const auto& command : commands_) {
+            for (const EntityId id : command->subjects()) {
+                result.push_back(id);
+            }
+        }
+        return result;
+    }
+
+    bool absorb(const Command& newer) override {
+        const auto* other = dynamic_cast<const GroupCommand*>(&newer);
+        if (other == nullptr || other->subjects() != subjects() ||
+            !commands_.front()->can_absorb(*other->commands_.front())) {
+            return false;
+        }
+        for (std::size_t i = 0; i < commands_.size(); ++i) {
+            NF_VERIFY(commands_[i]->absorb(*other->commands_[i]),
+                      "all commands in a group are of one kind");
+        }
+        return true;
+    }
+    bool can_absorb(const Command& /*newer*/) const override { return false; }
+
+  private:
+    std::vector<std::unique_ptr<Command>> commands_; ///< Never empty, all of one kind.
 };
 
 using Shape = std::optional<scene::ShapeComponent>;
@@ -158,6 +204,12 @@ std::unique_ptr<Command> make_transform_command(std::string label, EntityId id,
 std::unique_ptr<Command> make_shape_command(std::string label, EntityId id, const Shape& before,
                                             const Shape& after) {
     return std::make_unique<PropertyCommand<Shape, set_shape>>(std::move(label), id, before, after);
+}
+
+std::unique_ptr<Command> make_group_command(std::string label,
+                                            std::vector<std::unique_ptr<Command>> commands) {
+    NF_VERIFY(!commands.empty(), "a group needs something to do");
+    return std::make_unique<GroupCommand>(std::move(label), std::move(commands));
 }
 
 std::unique_ptr<Command> make_reparent_command(std::string label, EntityId id, Placement before,

@@ -36,6 +36,10 @@ void InspectorPanel::draw(Document& document) {
             // is not applied to the next selected entity.
             ImGui::PushID(document.selection().to_string().c_str());
             edited_ = document.selection();
+            if (document.selected().size() > 1) {
+                ImGui::TextDisabled("%zu selected. Shown and changed here: the last one",
+                                    document.selected().size());
+            }
             row("Name");
             if (!ImGui::IsAnyItemActive()) {
                 name_ = scene.name(entity);

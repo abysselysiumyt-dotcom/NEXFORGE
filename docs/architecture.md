@@ -27,7 +27,8 @@ An arrow means "may use". Nothing may use something above it.
 - **engine/geometry** has mesh data and shape generators, without any GPU code.
 - **engine/scene** has entities, their hierarchy, scene files and the orbit camera. It
   knows nothing about drawing.
-- **modules/scene_renderer** turns a scene into a list of things to draw.
+- **modules/scene_renderer** turns a scene into a list of things to draw, and finds out
+  what is under the mouse.
 - **engine/platform** has two CMake targets. `nexforge::platform_api` holds just the
   interfaces. `nexforge::platform` is the GLFW implementation.
 - **modules/ray** uses `platform_api`, so rendering works without a window library.
@@ -88,6 +89,7 @@ completely. The format is described in [scene-format.md](scene-format.md).
 | `allocator` | Buffers and images; the only user of the memory library |
 | `mesh_store` | Uploading, finding and safely freeing meshes |
 | `texture_store` | Textures, including ones that views are drawn into |
+| `grid_pass` | The ground grid |
 | `ui_pass` | Draws interface triangles over the picture |
 | `uploader` | Runs short GPU copies and waits for them |
 | `image_use` | Barriers between the ways an image is used |
@@ -122,6 +124,7 @@ Colours are linear in shaders. The render target is sRGB, so the GPU encodes the
 | --- | --- |
 | `Document` | The open scene, the selection, undo and redo, unsaved changes. No interface. |
 | `commands` | Each kind of change, with how to apply and revert it |
+| `Gizmo` | The handles for moving, rotating and scaling, as pure math. No interface. |
 | `ImGuiLayer` | Connects Dear ImGui to Ray and to the platform layer |
 | `panels/` | One class per panel |
 | `FileBrowser` | The open and save dialogs |

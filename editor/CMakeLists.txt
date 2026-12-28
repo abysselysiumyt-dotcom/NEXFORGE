@@ -1,10 +1,11 @@
 # NEXFORGE Studio. Nothing outside this folder may use it.
 
-# The scene being edited, with undo. No interface, so it can be tested on its own.
-add_library(nexforge_editor_document STATIC src/commands.cpp src/document.cpp)
+# The scene being edited, with undo, and the tools to change it. No interface, so it can be tested on its own.
+add_library(nexforge_editor_document STATIC
+  src/commands.cpp src/document.cpp src/gizmo.cpp)
 add_library(nexforge::editor_document ALIAS nexforge_editor_document)
 target_include_directories(nexforge_editor_document PUBLIC include)
-target_link_libraries(nexforge_editor_document PUBLIC nexforge::scene)
+target_link_libraries(nexforge_editor_document PUBLIC nexforge::geometry nexforge::scene)
 nexforge_configure_target(nexforge_editor_document)
 
 # The interface.

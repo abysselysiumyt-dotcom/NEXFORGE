@@ -45,4 +45,11 @@ Mat4 OrbitCamera::view_projection(float aspect) const {
     return perspective(vertical_fov, aspect, near_plane) * view();
 }
 
+Vec3 OrbitCamera::ray_direction(float x, float y, float aspect) const {
+    const float half_height = std::tan(vertical_fov * 0.5F);
+    const Vec3 right = normalise(cross(world_up, back()));
+    const Vec3 up = cross(back(), right);
+    return normalise(right * (x * half_height * aspect) - up * (y * half_height) - back());
+}
+
 } // namespace nf::scene

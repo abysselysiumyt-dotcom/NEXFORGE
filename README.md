@@ -6,8 +6,8 @@ NEXFORGE is an open-source game engine and 3D creation platform, developed in
 India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
-> **Status: very early.** NEXFORGE Studio can build scenes of cubes, spheres and planes,
-> undo, save and open them. There are no models from other programs, textures, real
+> **Status: very early.** NEXFORGE Studio can build scenes of cubes, spheres and planes
+> with the mouse, undo, save and open them. There are no models from other programs, textures, real
 > lights, physics or scripts yet. You cannot make
 > a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.

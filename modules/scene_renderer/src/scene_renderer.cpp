@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 
-#include "nexforge/geometry/primitives.hpp"
+#include "nexforge/scene_renderer/scene_picker.hpp"
 
 namespace nf {
 namespace {
@@ -12,10 +12,8 @@ std::size_t index_of(scene::Shape shape) { return static_cast<std::size_t>(shape
 
 Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(ray::Renderer& renderer) {
     std::unique_ptr<SceneRenderer> result(new SceneRenderer(renderer));
-    for (const auto& [shape, data] : {std::pair{scene::Shape::Cube, geometry::make_cube()},
-                                      std::pair{scene::Shape::Sphere, geometry::make_sphere()},
-                                      std::pair{scene::Shape::Plane, geometry::make_plane()}}) {
-        const auto mesh = renderer.create_mesh(data);
+    for (const auto shape : {scene::Shape::Cube, scene::Shape::Sphere, scene::Shape::Plane}) {
+        const auto mesh = renderer.create_mesh(make_shape(shape));
         if (!mesh) {
             return mesh.error();
         }

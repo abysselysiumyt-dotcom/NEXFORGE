@@ -55,18 +55,8 @@ class Studio::Impl {
     void draw_layout();
     void draw_unsaved_dialog();
     void draw_file_browser();
-    void delete_selected() {
-        if (document_.selection().valid()) {
-            report(document_.destroy(document_.selection()));
-        }
-    }
-    void duplicate_selected() {
-        if (document_.selection().valid()) {
-            if (const auto copy = document_.duplicate(document_.selection()); !copy) {
-                report(copy.error());
-            }
-        }
-    }
+    void delete_selected() { report(document_.destroy_selected()); }
+    void duplicate_selected() { report(document_.duplicate_selected()); }
 
     ImGuiLayer imgui_;
     std::unique_ptr<SceneRenderer> scene_renderer_;
@@ -92,7 +82,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     hierarchy_.draw(document_);
     inspector_.draw(document_);
     console_.draw();
-    const Status viewport = viewport_.draw();
+    const Status viewport = viewport_.draw(document_);
     draw_unsaved_dialog();
     draw_file_browser();
     if (!ImGui::IsAnyItemActive()) {
@@ -227,6 +217,13 @@ void Studio::Impl::handle_shortcuts() {
         if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
             hierarchy_.start_renaming(document_);
         }
+        for (const auto& [key, tool] :
+             {std::pair{ImGuiKey_Q, Tool::Select}, std::pair{ImGuiKey_W, Tool::Move},
+              std::pair{ImGuiKey_E, Tool::Rotate}, std::pair{ImGuiKey_R, Tool::Scale}}) {
+            if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(key, false)) {
+                viewport_.set_tool(tool);
+            }
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
             viewport_.focus_on(document_, document_.selection());
         }
@@ -292,6 +289,7 @@ void Studio::Impl::draw_menu() {
         if (ImGui::MenuItem("Focus on selection", "F", false, document_.selection().valid())) {
             viewport_.focus_on(document_, document_.selection());
         }
+        ImGui::MenuItem("Ground grid", nullptr, &viewport_.show_grid);
         if (ImGui::MenuItem("Reset panel layout")) {
             reset_layout_ = true;
         }

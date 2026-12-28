@@ -8,24 +8,29 @@
    build has never been run.
 3. Deal with the "Founder decisions" in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-Step 4 also has an acceptance test that needs people: somebody who has never seen NEXFORGE
-builds a scene of ten objects, saves it and opens it again, without help. Note where they
-hesitate.
+Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a scene of ten
+objects, saves it and opens it again, without help (step 4), and arranges it without typing a
+number (step 5). Note where they hesitate.
 
-## Next: Foundation 0.1, step 5 (working in the viewport)
+## Next: Foundation 0.1, step 6 (projects)
 
-Each item is one pull request with its tests.
+A project is a folder with everything that belongs to a game. Each item is one pull request.
 
-1. **Selecting by clicking.** Rays against bounding boxes first, then triangles, on the CPU.
-   *Test:* known rays; the nearest object wins; mirrored and flattened objects work.
-2. **Showing the selection** with an outline, and a **ground grid** with axes.
-3. **Move tool** along axes and planes, in world or local directions.
-   *Test:* dragging an axis changes only that coordinate, from any camera angle.
-4. **Rotate and scale tools**, with W, E and R to switch.
-5. **Snapping** to steps while Ctrl is held.
-6. **Selecting several objects** and changing them together. `Document` needs a selection of
-   many and commands that group others.
+1. **Project format.** A `project.nexforge` text file with a format version, a name and the
+   scene to open first; `scenes/` and `assets/` folders. Record it as ADR-0020.
+   *Test:* round trip; damaged files give errors that say where.
+2. **Paths inside a project** are relative and use `/`, so that a project can be moved,
+   shared through Git and used on Windows and Linux. They cannot point outside.
+   *Test:* moving the folder; names in Hindi; `..` is refused.
+3. **Start screen:** new project, open project, recent projects.
+4. **Asset browser panel** that shows the project's files, creates folders and scenes, and
+   opens scenes by double-click.
+5. **Recovery after a crash.** Save unsaved scenes aside every few minutes, and offer them at
+   the next start.
+   *Test:* killing Studio loses at most that time.
+6. **Settings of Studio** in one file: recent projects, layout, interface scale.
 
-Step 5 is done when a scene can be arranged without typing a number.
+Step 6 is done when a project made on Windows opens unchanged on Linux, and the other way
+round.
 
-Then comes step 6: projects.
+Then comes step 7: importing models, textures, materials and lights.

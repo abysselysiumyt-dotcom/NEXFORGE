@@ -4,6 +4,10 @@
 #include "commands.hpp"
 #include "nexforge/scene/scene_file.hpp"
 
+#include <algorithm>
+#include <format>
+#include <limits>
+
 namespace nf::editor {
 namespace {
 
@@ -52,7 +56,40 @@ Status Document::save(const std::filesystem::path& path) {
     return {};
 }
 
-void Document::select(EntityId id) { selection_ = scene_.find(id) == Entity{} ? EntityId{} : id; }
+bool Document::is_selected(EntityId id) const {
+    return std::ranges::find(selected_, id) != selected_.end();
+}
+
+void Document::select(EntityId id) { select_all({id}); }
+
+void Document::select_all(const std::vector<EntityId>& ids) {
+    selected_.clear();
+    for (const EntityId id : ids) {
+        if (scene_.find(id) != Entity{}) {
+            selected_.push_back(id);
+        }
+    }
+}
+
+void Document::toggle_selected(EntityId id) {
+    if (std::erase(selected_, id) == 0 && scene_.find(id) != Entity{}) {
+        selected_.push_back(id);
+    }
+}
+
+std::vector<EntityId> Document::selected_roots() const {
+    std::vector<EntityId> roots;
+    for (const EntityId id : selected_) {
+        const Entity entity = scene_.find(id);
+        const bool below_another = std::ranges::any_of(selected_, [&](EntityId other) {
+            return scene_.is_ancestor(scene_.find(other), entity);
+        });
+        if (!below_another) {
+            roots.push_back(id);
+        }
+    }
+    return roots;
+}
 
 Result<Entity> Document::find(EntityId id) const {
     const Entity entity = scene_.find(id);
@@ -64,7 +101,7 @@ Result<Entity> Document::find(EntityId id) const {
 
 void Document::execute(std::unique_ptr<Command> command) {
     command->apply(scene_);
-    const EntityId subject = command->subject();
+    const std::vector<EntityId> subjects = command->subjects();
 
     // Whatever was undone cannot be redone after a new change.
     const bool had_redo = can_redo();
@@ -82,7 +119,7 @@ void Document::execute(std::unique_ptr<Command> command) {
         history_.erase(history_.begin());
         --position_;
     }
-    select(subject);
+    select_all(subjects);
 }
 
 Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeComponent> shape,
@@ -162,6 +199,92 @@ Status Document::set_transform(EntityId id, const scene::Transform& transform) {
     return {};
 }
 
+Status Document::set_transforms(const std::vector<std::pair<EntityId, scene::Transform>>& changes,
+                                const std::string& verb) {
+    std::vector<std::unique_ptr<Command>> commands;
+    bool changed = false;
+    std::string name;
+    for (const auto& [id, transform] : changes) {
+        const auto entity = find(id);
+        if (!entity) {
+            return entity.error();
+        }
+        if (!transform.valid()) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "The position, rotation or scale is not valid");
+        }
+        const scene::Transform before = scene_.local(entity.value());
+        changed |= transform != before;
+        name = scene_.name(entity.value());
+        commands.push_back(make_transform_command("", id, before, transform));
+    }
+    if (changed) {
+        const std::string label = commands.size() == 1
+                                      ? verb + " " + name
+                                      : std::format("{} {} objects", verb, commands.size());
+        // Moving a selection must not change what is selected, for example when a parent
+        // and its child are both selected but only the parent is moved.
+        const std::vector<EntityId> selected = selected_;
+        execute(make_group_command(label, std::move(commands)));
+        select_all(selected);
+    }
+    return {};
+}
+
+Status Document::destroy_selected() {
+    std::vector<std::unique_ptr<Command>> commands;
+    std::string name;
+    // Each subtree remembers its place among its siblings. So they have to be copied one
+    // after the other, each from the scene without the ones before.
+    for (const EntityId id : selected_roots()) {
+        const Entity entity = scene_.find(id);
+        name = scene_.name(entity);
+        commands.push_back(make_destroy_command("", Subtree::copy_from(scene_, entity)));
+        commands.back()->apply(scene_);
+    }
+    if (commands.empty()) {
+        return {};
+    }
+    for (auto command = commands.rbegin(); command != commands.rend(); ++command) {
+        (*command)->revert(scene_);
+    }
+    const std::string label =
+        commands.size() == 1 ? "Delete " + name : std::format("Delete {} objects", commands.size());
+    execute(make_group_command(label, std::move(commands)));
+    return {};
+}
+
+Status Document::duplicate_selected() {
+    if (const auto roots = selected_roots(); roots.size() == 1) {
+        const auto copy = duplicate(roots.front()); // This puts it next to the original.
+        return copy ? Status() : copy.error();
+    }
+    std::vector<std::unique_ptr<Command>> commands;
+    for (const EntityId id : selected_roots()) {
+        const Entity entity = scene_.find(id);
+        Subtree subtree = Subtree::copy_from(scene_, entity);
+        subtree.renew_ids();
+        // At the end, so that it does not matter in which order the copies are added.
+        subtree.set_index(std::numeric_limits<std::size_t>::max());
+        commands.push_back(make_create_command("", std::move(subtree)));
+    }
+    if (commands.empty()) {
+        return {};
+    }
+    const std::string label = std::format("Duplicate {} objects", commands.size());
+    execute(make_group_command(label, std::move(commands)));
+    return {};
+}
+
+void Document::cancel_gesture() {
+    if (!can_redo() && can_undo() && history_.back().gesture == gesture_) {
+        const std::vector<EntityId> selected = selected_;
+        undo();
+        history_.pop_back();
+        select_all(selected);
+    }
+}
+
 Status Document::set_shape(EntityId id, const std::optional<scene::ShapeComponent>& shape) {
     const auto entity = find(id);
     if (!entity) {
@@ -222,7 +345,7 @@ void Document::undo() {
     if (can_undo()) {
         Command& command = *history_[--position_].command;
         command.revert(scene_);
-        select(command.subject());
+        select_all(command.subjects());
         end_gesture();
     }
 }
@@ -231,7 +354,7 @@ void Document::redo() {
     if (can_redo()) {
         Command& command = *history_[position_++].command;
         command.apply(scene_);
-        select(command.subject());
+        select_all(command.subjects());
         end_gesture();
     }
 }

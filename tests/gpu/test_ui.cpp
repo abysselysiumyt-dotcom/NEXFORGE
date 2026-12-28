@@ -90,6 +90,51 @@ TEST_CASE("A view in a texture looks exactly like the same view drawn directly")
     check_no_validation_messages(*renderer);
 }
 
+TEST_CASE("The ground grid shows on an empty ground and on a floor, but not through things") {
+    const auto renderer = make_renderer();
+    const auto plane = renderer->create_mesh(geometry::make_plane(20, 20)).value();
+    const auto cube = renderer->create_mesh(geometry::make_cube(2)).value();
+    const scene::OrbitCamera camera({0.5F, 0, 0.5F}, 6.0F, 0.0F, 1.2F);
+    const ray::Extent extent{200, 200};
+    const auto texture = renderer->create_render_texture(extent).value();
+    const Rectangle rectangle(texture, {0, 0}, {200, 200});
+    const auto picture = [&](std::span<const ray::DrawItem> draws, bool grid) {
+        ray::OffscreenView view{texture, {}, camera.view_projection(1.0F), draws};
+        if (grid) {
+            view.grid_eye = camera.position();
+        }
+        const std::array views{view};
+        return *renderer->render_and_capture({extent, {}, {}, {}, views, rectangle.data()}).value();
+    };
+    const auto changed = [](const Image& a, const Image& b) {
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < a.pixels.size(); i += 4) {
+            count += a.pixels[i] != b.pixels[i] || a.pixels[i + 2] != b.pixels[i + 2] ? 1U : 0U;
+        }
+        return count;
+    };
+    CHECK(changed(picture({}, false), picture({}, true)) > 1000);
+    const std::array floor{ray::DrawItem{plane, {}, {0.2F, 0.2F, 0.2F}, false}};
+    const Image with_floor = picture(floor, true);
+    CHECK(changed(picture(floor, false), with_floor) > 1000);
+    // The red axis runs through the picture without gaps, so the floor never wins.
+    const Vec3 axis = transform_point(camera.view_projection(1.0F), {0.5F, 0, 0});
+    const auto row = static_cast<std::uint32_t>((axis.y + 1.0F) * 100.0F);
+    const float blue_axis =
+        (transform_point(camera.view_projection(1.0F), {0, 0, 0}).x + 1.0F) * 100.0F;
+    const auto is_red = [](const Pixel& p) { return p[0] > p[1] + 40 && p[0] > p[2] + 40; };
+    for (std::uint32_t x = 5; x < 195; ++x) {
+        if (std::abs(static_cast<float>(x) - blue_axis) > 3.0F) {
+            CHECK((is_red(with_floor.at(x, row)) || is_red(with_floor.at(x, row - 1))));
+        }
+    }
+    // A cube around the camera's target covers the grid there completely.
+    const std::array box{
+        ray::DrawItem{cube, translation({0.5F, 0, 0.5F}), {0.2F, 0.2F, 0.2F}, false}};
+    CHECK(picture(box, true).at(100, 100) == picture(box, false).at(100, 100));
+    check_no_validation_messages(*renderer);
+}
+
 TEST_CASE("Textures can be replaced while frames use them") {
     const auto renderer = make_renderer();
     for (int i = 0; i < 10; ++i) {

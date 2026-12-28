@@ -4,6 +4,13 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 
 | Action | How |
 | --- | --- |
+| Select | Click in the viewport or in the hierarchy |
+| Select several | Ctrl + click |
+| Select nothing | Click an empty place |
+| Move, rotate, scale | W, E, R, then drag a coloured handle. Q hides the handles. |
+| In steps | Hold Ctrl while dragging: 0.5 m, 15 degrees, 10% |
+| Cancel a drag | Escape |
+| Follow the object's own axes | The "World axes" button |
 | Look around | Right drag in the viewport |
 | Move sideways | Shift + right drag, or middle drag |
 | Zoom | Mouse wheel |
