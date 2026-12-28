@@ -26,6 +26,13 @@ class OrbitCamera {
     /// fractions of the viewport's height, positive to the right and down.
     void pan(float right, float down);
 
+    /// Moves the camera and its target together, in metres along the directions that the
+    /// camera sees as right, up and forward. Up is always the world's up.
+    void fly(float right, float up, float forward);
+
+    /// Turns the head: like orbit(), but the camera stays in place and the target moves.
+    void look(float yaw_change, float pitch_change);
+
     /// Positive steps move closer. Each step changes the distance by the same
     /// proportion, so it feels equal for small and large scenes.
     void zoom(float steps);

@@ -48,6 +48,16 @@ Result<Document> Document::open(const std::filesystem::path& path) {
     return document;
 }
 
+Result<Document> Document::recover(const std::filesystem::path& copy,
+                                   const std::filesystem::path& original) {
+    auto document = open(copy);
+    if (document) {
+        document.value().path_ = original;
+        document.value().first_revision_ = document.value().next_revision_++;
+    }
+    return document;
+}
+
 Status Document::save(const std::filesystem::path& path) {
     NF_RETURN_IF_ERROR(scene::save_scene(scene_, path));
     path_ = path;

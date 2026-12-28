@@ -8,6 +8,10 @@
 
 namespace nf {
 
+std::filesystem::path path_from_utf8(std::string_view text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
 Result<std::string> read_file(const std::filesystem::path& path, std::uintmax_t max_size) {
     std::error_code error;
     if (!std::filesystem::exists(path, error)) {

@@ -12,25 +12,28 @@ Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a 
 objects, saves it and opens it again, without help (step 4), and arranges it without typing a
 number (step 5). Note where they hesitate.
 
-## Next: Foundation 0.1, step 6 (projects)
+## Next: Foundation 0.1, step 7 (models, textures, materials and lights)
 
-A project is a folder with everything that belongs to a game. Each item is one pull request.
+The largest step so far. Each item is one pull request with its tests.
 
-1. **Project format.** A `project.nexforge` text file with a format version, a name and the
-   scene to open first; `scenes/` and `assets/` folders. Record it as ADR-0020.
-   *Test:* round trip; damaged files give errors that say where.
-2. **Paths inside a project** are relative and use `/`, so that a project can be moved,
-   shared through Git and used on Windows and Linux. They cannot point outside.
-   *Test:* moving the folder; names in Hindi; `..` is refused.
-3. **Start screen:** new project, open project, recent projects.
-4. **Asset browser panel** that shows the project's files, creates folders and scenes, and
-   opens scenes by double-click.
-5. **Recovery after a crash.** Save unsaved scenes aside every few minutes, and offer them at
-   the next start.
-   *Test:* killing Studio loses at most that time.
-6. **Settings of Studio** in one file: recent projects, layout, interface scale.
+1. **Choose a glTF loader:** fastgltf (MIT) or cgltf (MIT). Record it as ADR-0022. Files come
+   from strangers, so feed it damaged ones under the sanitizers.
+2. **Images:** read PNG and JPEG with stb_image, make mipmaps, and choose sRGB or linear by
+   use. This replaces our own PNG code where reading is needed.
+3. **Materials in Ray:** base colour, metallic, roughness, normal map, occlusion, emission.
+   Per-object data no longer fits in push constants (ADR-0012), so this needs buffers and
+   descriptor sets.
+4. **Lights:** directional and point lights as components; physically based shading; tone
+   mapping. Remove the fixed preview light.
+   *Test:* a white furnace test; the reference spheres of the glTF sample models.
+5. **Import** a GLB into `assets/` and use it in scenes through a stable asset ID. Scene format
+   version 2, which still reads version 1.
+   *Test:* moving or renaming the source file does not break scenes.
+6. **Studio:** drag a model from the files panel into the viewport; edit materials and lights
+   in the inspector.
+7. **Picking and outlines** for detailed models (see ADR-0018).
 
-Step 6 is done when a project made on Windows opens unchanged on Linux, and the other way
-round.
+Step 7 is done when a Khronos sample model looks like its reference picture, on Windows and
+Linux.
 
-Then comes step 7: importing models, textures, materials and lights.
+Then comes step 8: physics, and Play and Stop.

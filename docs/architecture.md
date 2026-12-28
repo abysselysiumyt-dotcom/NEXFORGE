@@ -25,6 +25,8 @@ An arrow means "may use". Nothing may use something above it.
 
 - **engine/core** uses the standard library only.
 - **engine/geometry** has mesh data and shape generators, without any GPU code.
+- **engine/project** has project folders and the paths inside them. It does not know what
+  is in the files.
 - **engine/scene** has entities, their hierarchy, scene files and the orbit camera. It
   knows nothing about drawing.
 - **modules/scene_renderer** turns a scene into a list of things to draw, and finds out
@@ -125,6 +127,9 @@ Colours are linear in shaders. The render target is sRGB, so the GPU encodes the
 | `Document` | The open scene, the selection, undo and redo, unsaved changes. No interface. |
 | `commands` | Each kind of change, with how to apply and revert it |
 | `Gizmo` | The handles for moving, rotating and scaling, as pure math. No interface. |
+| `Recovery` | Copies of unsaved scenes, and finding those that a crash left behind |
+| `Settings` | What Studio remembers about its user |
+| `StartScreen` | New, open and recent projects |
 | `ImGuiLayer` | Connects Dear ImGui to Ray and to the platform layer |
 | `panels/` | One class per panel |
 | `FileBrowser` | The open and save dialogs |

@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Window layer: windows, resizing, and close and key events.
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
+- Studio: projects with a start screen, recent projects and a files panel; recovery of
+  unsaved changes after a crash; moving the camera with W, A, S, D, Q and E.
 - Studio: selecting by clicking, several objects at once, an outline around the selection,
   a ground grid, and tools to move, rotate and scale with the mouse, with snapping.
 - NEXFORGE Studio: viewport, hierarchy, inspector and console panels, undo and redo, and

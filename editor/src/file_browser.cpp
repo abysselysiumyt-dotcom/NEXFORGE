@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "file_browser.hpp"
 
+#include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
 #include "nexforge/platform/system.hpp"
 
@@ -14,7 +15,23 @@
 namespace nf::editor {
 namespace {
 
-constexpr const char* extension = ".nfscene";
+const char* extension_for(FileBrowser::Mode mode) {
+    return mode == FileBrowser::Mode::Project ? ".nexforge" : ".nfscene";
+}
+
+const char* title_for(FileBrowser::Mode mode) {
+    switch (mode) {
+    case FileBrowser::Mode::Open:
+        return "Open scene";
+    case FileBrowser::Mode::Save:
+        return "Save scene as";
+    case FileBrowser::Mode::Project:
+        return "Open project";
+    case FileBrowser::Mode::Folder:
+        return "Choose a folder";
+    }
+    return "";
+}
 
 } // namespace
 
@@ -47,7 +64,9 @@ void FileBrowser::enter(const std::filesystem::path& folder) {
         std::error_code ignored;
         const bool is_folder = it->is_directory(ignored);
         std::string name = display_path(it->path().filename());
-        if (!name.starts_with('.') && (is_folder || it->path().extension() == extension)) {
+        if (!name.starts_with('.') &&
+            (is_folder ||
+             (mode_ != Mode::Folder && it->path().extension() == extension_for(mode_)))) {
             items.push_back({it->path(), std::move(name), is_folder});
         }
     }
@@ -66,22 +85,25 @@ void FileBrowser::enter(const std::filesystem::path& folder) {
 }
 
 std::optional<std::filesystem::path> FileBrowser::confirm() {
+    if (mode_ == Mode::Folder) {
+        return folder_;
+    }
     if (name_.empty()) {
         problem_ = "Choose a file or type a name";
         return std::nullopt;
     }
-    std::filesystem::path file = folder_ / platform::path_from_utf8(name_);
+    std::filesystem::path file = folder_ / path_from_utf8(name_);
     std::error_code error;
     if (std::filesystem::is_directory(file, error)) {
         name_.clear();
         enter(file);
         return std::nullopt;
     }
-    if (file.extension() != extension) {
-        file += extension;
+    if (file.extension() != extension_for(mode_)) {
+        file += extension_for(mode_);
     }
     const bool exists = std::filesystem::exists(file, error);
-    if (mode_ == Mode::Open && !exists) {
+    if (mode_ != Mode::Save && !exists) {
         problem_ = "This file does not exist";
         return std::nullopt;
     }
@@ -97,7 +119,7 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     if (!visible_) {
         return std::nullopt;
     }
-    const char* title = mode_ == Mode::Open ? "Open scene" : "Save scene as";
+    const char* title = title_for(mode_);
     if (open_popup_) {
         ImGui::OpenPopup(title);
         open_popup_ = false;
@@ -125,7 +147,7 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1.0F);
     if (ImGui::InputText("##folder", &folder_text_, ImGuiInputTextFlags_EnterReturnsTrue)) {
-        enter(platform::path_from_utf8(folder_text_));
+        enter(path_from_utf8(folder_text_));
     }
 
     const float footer = ImGui::GetFrameHeightWithSpacing() * 2.0F +
@@ -152,7 +174,9 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
             }
         }
         if (items_.empty()) {
-            ImGui::TextDisabled("No scenes in this folder");
+            ImGui::TextDisabled(mode_ == Mode::Folder    ? "No folders in here"
+                                : mode_ == Mode::Project ? "No project in this folder"
+                                                         : "No scenes in this folder");
         }
     }
     ImGui::EndChild();
@@ -160,18 +184,20 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
         enter(*enter_folder);
     }
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Name");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1.0F);
-    if (ImGui::IsWindowAppearing()) {
-        ImGui::SetKeyboardFocusHere();
-    }
-    if (ImGui::InputText("##name", &name_, ImGuiInputTextFlags_EnterReturnsTrue)) {
-        result = confirm();
-    }
-    if (ImGui::IsItemEdited()) {
-        ask_replace_ = false;
+    if (mode_ != Mode::Folder) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Name");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1.0F);
+        if (ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+        }
+        if (ImGui::InputText("##name", &name_, ImGuiInputTextFlags_EnterReturnsTrue)) {
+            result = confirm();
+        }
+        if (ImGui::IsItemEdited()) {
+            ask_replace_ = false;
+        }
     }
 
     if (ask_replace_) {
@@ -179,7 +205,10 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     } else {
         ImGui::TextUnformatted(problem_.c_str());
     }
-    const char* action = mode_ == Mode::Open ? "Open" : ask_replace_ ? "Replace" : "Save";
+    const char* action = mode_ == Mode::Folder ? "Choose"
+                         : mode_ != Mode::Save ? "Open"
+                         : ask_replace_        ? "Replace"
+                                               : "Save";
     if (std::exchange(focus_action_, false)) {
         ImGui::SetKeyboardFocusHere();
     }

@@ -33,6 +33,8 @@ These block a public launch, not development.
 - The hierarchy panel draws every open entry and will be slow with many thousands.
 - Outlines and handles are drawn over everything, also when something is in front. The part
   of an outline that reaches behind the camera is left out.
+- After a crash, up to a minute of work is missing. The history for undo is not recovered.
+- The files panel cannot rename or delete yet. Use the system's file manager.
 - With several objects selected, the inspector shows and changes only the last one.
 - Entities without a shape can only be selected in the hierarchy.
 - Uploading a mesh waits for the GPU. This is fine while loading, but not during play.

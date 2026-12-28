@@ -2,10 +2,12 @@
 
 # The scene being edited, with undo, and the tools to change it. No interface, so it can be tested on its own.
 add_library(nexforge_editor_document STATIC
-  src/commands.cpp src/document.cpp src/gizmo.cpp)
+  src/commands.cpp src/document.cpp src/gizmo.cpp src/recovery.cpp src/settings.cpp)
 add_library(nexforge::editor_document ALIAS nexforge_editor_document)
 target_include_directories(nexforge_editor_document PUBLIC include)
-target_link_libraries(nexforge_editor_document PUBLIC nexforge::geometry nexforge::scene)
+target_link_libraries(nexforge_editor_document
+  PUBLIC nexforge::geometry nexforge::scene
+  PRIVATE nlohmann_json::nlohmann_json)
 nexforge_configure_target(nexforge_editor_document)
 
 # The interface.
@@ -14,14 +16,17 @@ add_library(nexforge_studio_ui STATIC
   src/file_browser.cpp
   src/imgui_layer.cpp
   src/panels/console_panel.cpp
+  src/panels/files_panel.cpp
   src/panels/hierarchy_panel.cpp
   src/panels/inspector_panel.cpp
   src/panels/viewport_panel.cpp
+  src/start_screen.cpp
   src/studio.cpp)
 add_library(nexforge::studio ALIAS nexforge_studio_ui)
 target_include_directories(nexforge_studio_ui PUBLIC include PRIVATE src)
 target_link_libraries(nexforge_studio_ui
-  PUBLIC nexforge::editor_document nexforge::platform nexforge::scene_renderer
+  PUBLIC nexforge::editor_document nexforge::platform nexforge::project
+         nexforge::scene_renderer
   PRIVATE nexforge_imgui)
 nexforge_configure_target(nexforge_studio_ui)
 nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_UI_FONT} roboto_medium)

@@ -4,10 +4,12 @@
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
+#include "nexforge/project/project.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
 #include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -74,6 +76,41 @@ class ConsolePanel {
     std::string search_;
 };
 
+/// Shows the files of the project.
+class FilesPanel {
+  public:
+    /// What the user wants done with a file.
+    struct Request {
+        enum class Kind { OpenScene, SetStartScene } kind;
+        std::filesystem::path file;
+    };
+
+    /// `project` is null when none is open.
+    [[nodiscard]] std::optional<Request> draw(const project::Project* project);
+    /// Shows new files right away instead of within a second.
+    void refresh() { seconds_until_scan_ = 0.0F; }
+
+  private:
+    struct Item {
+        std::filesystem::path path;
+        std::string name;
+        std::string inner_path; ///< Empty if the project cannot refer to it.
+        bool is_folder = false;
+        bool is_scene = false;
+    };
+    void scan(const project::Project& project);
+    void draw_new_dialog(const project::Project& project);
+
+    std::filesystem::path root_;
+    std::filesystem::path folder_;
+    std::vector<Item> items_;
+    float seconds_until_scan_ = 0.0F;
+    bool new_is_scene_ = false;
+    bool open_new_dialog_ = false;
+    std::string new_name_;
+    std::string problem_;
+};
+
 class ViewportPanel {
   public:
     explicit ViewportPanel(ray::Renderer& renderer) : renderer_(renderer) {}
@@ -88,6 +125,11 @@ class ViewportPanel {
         }
     }
     bool show_grid = true;
+    /// Moves the camera while W, A, S, D, Q or E are held. Call it in every frame.
+    /// `allowed` is false when the keys mean something else, for example while typing.
+    void fly(bool allowed);
+    /// The camera is moving, so frames should follow each other without pauses.
+    [[nodiscard]] bool flying() const { return flying_; }
     /// Points the camera at an entity.
     void focus_on(const Document& document, scene::EntityId id);
     [[nodiscard]] bool focused() const { return focused_; }
@@ -110,6 +152,7 @@ class ViewportPanel {
     ray::Extent extent_;
     bool shown_ = false;
     bool focused_ = false;
+    bool flying_ = false;
     Vec2 corner_; ///< Top left of the picture on the screen.
     ScenePicker picker_;
     Gizmo gizmo_;

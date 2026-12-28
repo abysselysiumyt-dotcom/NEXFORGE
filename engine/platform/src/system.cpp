@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/platform/system.hpp"
 
+#include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
 
 #include <cstdio>
@@ -11,6 +12,10 @@
 #include <windows.h>
 // Needs windows.h first.
 #include <shellapi.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <unistd.h>
 #endif
 
 namespace nf::platform {
@@ -111,8 +116,28 @@ std::vector<std::string> command_line([[maybe_unused]] int argc,
     return arguments;
 }
 
-std::filesystem::path path_from_utf8(std::string_view text) {
-    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+std::uint32_t process_id() {
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<std::uint32_t>(getpid());
+#endif
+}
+
+bool process_running(std::uint32_t id) {
+#ifdef _WIN32
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, id);
+    if (process == nullptr) {
+        // It may belong to another user.
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    const bool running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return running;
+#else
+    // Signal 0 only checks.
+    return id != 0 && (kill(static_cast<pid_t>(id), 0) == 0 || errno == EPERM);
+#endif
 }
 
 void show_fatal_error(const std::string& title, const std::string& message) {

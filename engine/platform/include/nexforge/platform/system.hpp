@@ -3,6 +3,7 @@
 
 #include "nexforge/core/result.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -23,8 +24,10 @@ namespace nf::platform {
 /// a form that loses characters outside the system's language.
 [[nodiscard]] std::vector<std::string> command_line(int argc, const char* const* argv);
 
-/// Converts UTF-8 text to a path. std::filesystem::path would misread it on Windows.
-[[nodiscard]] std::filesystem::path path_from_utf8(std::string_view text);
+/// Identifies this running program among all others.
+[[nodiscard]] std::uint32_t process_id();
+/// Whether a program with this ID is running. IDs are reused after a while.
+[[nodiscard]] bool process_running(std::uint32_t id);
 
 /// Tells the user why the program cannot go on, also when it has no console.
 void show_fatal_error(const std::string& title, const std::string& message);

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-28. Foundation 0.1, steps 1 to 5 of 9 are done.
+Last updated: 2026-12-28. Foundation 0.1, steps 1 to 6 of 9 are done.
 
 ## What works
 
@@ -18,6 +18,8 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 5 of 9 are done.
   and reparent entities; edit transform, shape and colour; undo and redo; new, open, save.
 - Selecting one or several objects by clicking; moving, rotating and scaling them with
   handles, along world or local axes, with snapping; a ground grid.
+- Projects: start screen, recent projects, files panel, recovery after a crash.
+- Moving the camera with W, A, S, D, Q and E.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
 
@@ -25,10 +27,14 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 5 of 9 are done.
 
 ## What does not exist yet
 
-Everything else. In particular: projects, textures, materials, real
+Everything else. In particular: textures, materials, real
 light sources, asset import, physics, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-28, sixth.** Step 6: projects, start screen, files panel, recovery, and flying with
+W, A, S, D. A test found that a new Studio with the same process ID as a crashed one deleted
+its own recovery copy.
 
 **2026-12-28, fifth.** Step 5: picking, outline, grid, several selected objects, and the move,
 rotate and scale tools.

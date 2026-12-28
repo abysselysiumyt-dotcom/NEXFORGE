@@ -3,14 +3,21 @@
 
 #include "file_browser.hpp"
 #include "imgui_layer.hpp"
+#include "nexforge/core/file.hpp"
+#include "nexforge/editor/recovery.hpp"
+#include "nexforge/editor/settings.hpp"
 #include "nexforge/platform/system.hpp"
 #include "panels/panels.hpp"
+#include "start_screen.hpp"
 
 #include <imgui.h>
 // For arranging the panels the first time. ImGui has no public way to do that.
 #include <imgui_internal.h>
 
 #include <array>
+#include <chrono>
+#include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -20,12 +27,38 @@ class Studio::Impl {
   public:
     Impl(const StudioDesc& desc, std::unique_ptr<SceneRenderer> scene_renderer)
         : imgui_(*desc.renderer, desc.window, desc.layout_file, desc.scale),
-          scene_renderer_(std::move(scene_renderer)), console_(desc.log),
-          viewport_(*desc.renderer) {}
+          scene_renderer_(std::move(scene_renderer)), console_(desc.log), viewport_(*desc.renderer),
+          settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
+          showing_start_(desc.start_screen) {
+        if (settings_folder_.empty()) {
+            return;
+        }
+        if (auto settings = Settings::load(settings_folder_ / "settings.json")) {
+            settings_ = std::move(settings).value();
+        } else {
+            log::warning("studio", "The settings could not be read: {}", settings.error().message);
+        }
+        recovery_.emplace(settings_folder_ / "recovery", platform::process_id(),
+                          platform::process_running);
+        found_ = recovery_->find();
+    }
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    ~Impl() {
+        if (!recovery_) {
+            return;
+        }
+        if (should_close_) {
+            recovery_->clear();
+        } else {
+            // Something went wrong, for example with the graphics driver.
+            report(recovery_->update(document_, project_folder()));
+        }
+    }
 
     void on_event(const platform::Event& event) {
         if (std::holds_alternative<platform::CloseRequested>(event)) {
-            request(Action::Exit);
+            request([this] { should_close_ = true; });
         } else {
             imgui_.on_event(event);
         }
@@ -37,20 +70,41 @@ class Studio::Impl {
 
     [[nodiscard]] Document& document() { return document_; }
     [[nodiscard]] bool should_close() const { return should_close_; }
+    [[nodiscard]] bool animating() const { return viewport_.flying(); }
+    [[nodiscard]] const project::Project* project() const {
+        return project_ ? &*project_ : nullptr;
+    }
 
   private:
-    /// Things that give up the current document.
-    enum class Action { None, New, Open, Exit };
+    using Action = std::function<void()>;
 
-    /// Does it, after asking about unsaved changes if there are any.
+    /// Does something that gives up the current document, after asking about unsaved
+    /// changes if there are any.
     void request(Action action);
-    void perform(Action action);
+    void new_scene() { document_ = Document(); }
+    void show_open_dialog();
+    void show_start_screen();
+    [[nodiscard]] Status open_scene(const std::filesystem::path& path);
+    [[nodiscard]] Status open_project(const std::filesystem::path& path);
+    [[nodiscard]] Status create_project(const std::filesystem::path& folder,
+                                        const std::string& name);
+    void use_project(project::Project project);
+    [[nodiscard]] std::filesystem::path project_folder() const {
+        return project_ ? project_->folder() : std::filesystem::path();
+    }
+    void save_settings();
+    void update_recovery(float seconds);
+    void recover(const Recovery::Found& found);
+    void draw_start_screen();
+    void draw_files();
+    void draw_recovery_dialog();
     void save();
     void save_as();
     void save_to(const std::filesystem::path& path);
     [[nodiscard]] std::filesystem::path suggested_path() const;
 
-    void handle_shortcuts();
+    /// Returns whether keys without Ctrl are free to move the camera.
+    [[nodiscard]] bool handle_shortcuts();
     void draw_menu();
     void draw_layout();
     void draw_unsaved_dialog();
@@ -65,10 +119,21 @@ class Studio::Impl {
     InspectorPanel inspector_;
     ConsolePanel console_;
     ViewportPanel viewport_;
+    FilesPanel files_;
     FileBrowser file_browser_;
+    StartScreen start_screen_;
 
-    Action asking_ = Action::None;     ///< The unsaved changes dialog is open for this.
-    Action after_save_ = Action::None; ///< To do once the document was saved.
+    std::filesystem::path settings_folder_;
+    Settings settings_;
+    std::optional<project::Project> project_;
+    std::optional<Recovery> recovery_;
+    std::vector<Recovery::Found> found_; ///< Left behind by a crash. Asked about first.
+    float recovery_interval_;
+    float seconds_since_copy_ = 0.0F;
+    bool showing_start_;
+
+    Action asking_;     ///< The unsaved changes dialog is open for this.
+    Action after_save_; ///< To do once the document was saved.
     bool reset_layout_ = false;
     bool should_close_ = false;
     std::array<ray::OffscreenView, 1> views_;
@@ -76,18 +141,27 @@ class Studio::Impl {
 
 Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     imgui_.begin_frame(extent, seconds);
-    handle_shortcuts();
-    draw_menu();
-    draw_layout();
-    hierarchy_.draw(document_);
-    inspector_.draw(document_);
-    console_.draw();
-    const Status viewport = viewport_.draw(document_);
+    Status viewport;
+    if (showing_start_) {
+        draw_start_screen();
+    } else {
+        const bool free_keyboard = handle_shortcuts();
+        viewport_.fly(free_keyboard);
+        draw_menu();
+        draw_layout();
+        hierarchy_.draw(document_);
+        inspector_.draw(document_);
+        console_.draw();
+        draw_files();
+        viewport = viewport_.draw(document_);
+        draw_file_browser();
+    }
     draw_unsaved_dialog();
-    draw_file_browser();
+    draw_recovery_dialog();
     if (!ImGui::IsAnyItemActive()) {
         document_.end_gesture();
     }
+    update_recovery(seconds);
     const auto ui = imgui_.end_frame();
     if (!ui) {
         return ui.error();
@@ -97,6 +171,9 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     ray::FrameInput input;
     input.extent = extent;
     input.ui = ui.value();
+    if (showing_start_) {
+        return input;
+    }
     if (const auto view = viewport_.view(scene_renderer_->collect(document_.scene()))) {
         views_[0] = *view;
         input.offscreen_views = views_;
@@ -105,50 +182,264 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
 }
 
 Status Studio::Impl::open(const std::filesystem::path& path) {
+    std::error_code error;
+    if (std::filesystem::is_directory(path, error) || path.extension() == ".nexforge") {
+        return open_project(path);
+    }
+    return open_scene(path);
+}
+
+Status Studio::Impl::open_scene(const std::filesystem::path& path) {
     auto opened = Document::open(path);
     if (!opened) {
         return opened.error();
     }
     document_ = std::move(opened).value();
+    showing_start_ = false;
     log::info("studio", "Opened {}", display_path(path));
+    // A scene brings its project along, for example when it was opened from outside.
+    const auto folder = project::Project::find_folder(path);
+    if (folder && *folder != project_folder()) {
+        auto project = project::Project::open(*folder);
+        if (!project) {
+            report(project.error()); // The scene itself is fine.
+        } else {
+            use_project(std::move(project).value());
+        }
+    }
     return {};
 }
 
+Status Studio::Impl::open_project(const std::filesystem::path& path) {
+    auto opened = project::Project::open(path);
+    if (!opened) {
+        return opened.error();
+    }
+    use_project(std::move(opened).value());
+    document_ = Document();
+    showing_start_ = false;
+    const auto scene = project_->resolve(project_->start_scene());
+    if (!scene) {
+        return scene.error();
+    }
+    if (const auto start = open_scene(scene.value()); !start) {
+        // The project can still be used, and another scene opened.
+        log::warning("studio", "The start scene cannot be opened: {}", start.error().message);
+    }
+    return {};
+}
+
+Status Studio::Impl::create_project(const std::filesystem::path& folder, const std::string& name) {
+    auto created = project::Project::create(folder, name);
+    if (!created) {
+        return created.error();
+    }
+    const auto scene = created.value().resolve(created.value().start_scene());
+    if (!scene) {
+        return scene.error();
+    }
+    Document document;
+    NF_RETURN_IF_ERROR(document.save(scene.value()));
+    document_ = std::move(document);
+    use_project(std::move(created).value());
+    showing_start_ = false;
+    return {};
+}
+
+void Studio::Impl::use_project(project::Project project) {
+    log::info("studio", "Project {} in {}", project.name(), display_path(project.folder()));
+    project_ = std::move(project);
+    settings_.add_recent(project_->folder());
+    save_settings();
+    files_.refresh();
+}
+
+void Studio::Impl::save_settings() {
+    if (!settings_folder_.empty()) {
+        report(settings_.save(settings_folder_ / "settings.json"));
+    }
+}
+
+void Studio::Impl::show_start_screen() {
+    project_.reset();
+    document_ = Document();
+    showing_start_ = true;
+}
+
+void Studio::Impl::draw_start_screen() {
+    bool settings_changed = false;
+    const auto choice = start_screen_.draw(settings_, settings_changed);
+    if (settings_changed) {
+        save_settings();
+    }
+    if (!choice) {
+        return;
+    }
+    using Kind = StartScreen::Choice::Kind;
+    if (choice->kind == Kind::WithoutProject) {
+        showing_start_ = false;
+        return;
+    }
+    const Status status = choice->kind == Kind::Create
+                              ? create_project(choice->folder, choice->name)
+                              : open_project(choice->folder);
+    if (!status) {
+        report(status);
+        start_screen_.set_problem(status.error().message);
+    }
+}
+
+void Studio::Impl::draw_files() {
+    // Somebody whose saved layout is from before this panel gets it next to the console.
+    if (const ImGuiWindow* console = ImGui::FindWindowByName("Console");
+        console != nullptr && console->DockId != 0) {
+        ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
+    }
+    const auto wanted = files_.draw(project());
+    if (!wanted) {
+        return;
+    }
+    if (wanted->kind == FilesPanel::Request::Kind::OpenScene) {
+        request([this, file = wanted->file] { report(open_scene(file)); });
+    } else if (const auto inner = project_->inner_path(wanted->file)) {
+        project::Project changed = *project_;
+        Status status = changed.set_start_scene(*inner);
+        if (status) {
+            status = changed.save();
+        }
+        report(status);
+        if (status) {
+            project_ = std::move(changed);
+        }
+    }
+}
+
+void Studio::Impl::update_recovery(float seconds) {
+    if (!recovery_) {
+        return;
+    }
+    seconds_since_copy_ += seconds;
+    if (!document_.has_unsaved_changes()) {
+        recovery_->clear();
+        seconds_since_copy_ = 0.0F;
+    } else if (seconds_since_copy_ >= recovery_interval_ && !ImGui::IsAnyItemActive()) {
+        seconds_since_copy_ = 0.0F;
+        if (const auto copied = recovery_->update(document_, project_folder()); !copied) {
+            log::warning("studio", "No recovery copy was made: {}", copied.error().message);
+        }
+    }
+}
+
+void Studio::Impl::recover(const Recovery::Found& found) {
+    auto document = Document::recover(found.copy, found.original);
+    if (!document) {
+        report(document.error());
+        return;
+    }
+    if (!found.project.empty()) {
+        if (auto project = project::Project::open(found.project)) {
+            use_project(std::move(project).value());
+        }
+    }
+    document_ = std::move(document).value();
+    showing_start_ = false;
+    // Make our own copy before giving up the old one.
+    if (const auto copied = recovery_->update(document_, project_folder())) {
+        recovery_->discard(found);
+    } else {
+        report(copied);
+    }
+    log::info("studio", "Recovered unsaved changes. Save the scene to keep them.");
+}
+
+void Studio::Impl::draw_recovery_dialog() {
+    constexpr const char* title = "Unsaved changes were found";
+    if (!found_.empty() && !ImGui::IsPopupOpen(title)) {
+        ImGui::OpenPopup(title);
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                            {0.5F, 0.5F});
+    if (!ImGui::BeginPopupModal(
+            title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        return;
+    }
+    ImGui::TextUnformatted("Studio did not close normally the last time.");
+    ImGui::Spacing();
+    std::optional<std::size_t> done;
+    bool finished = false;
+    for (std::size_t i = 0; i < found_.size(); ++i) {
+        const Recovery::Found& found = found_[i];
+        ImGui::PushID(static_cast<int>(i));
+        std::error_code error;
+        const auto written = std::filesystem::last_write_time(found.copy, error);
+        const auto age = std::chrono::duration_cast<std::chrono::minutes>(
+            std::filesystem::file_time_type::clock::now() - written);
+        const std::string name = found.original.empty() ? "A scene that was never saved"
+                                                        : display_path(found.original.filename());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted((error || age.count() < 1
+                                    ? name + ", from less than a minute ago"
+                                    : std::format("{}, from {} minutes ago", name, age.count()))
+                                   .c_str());
+        if (ImGui::IsWindowAppearing() && i == 0) {
+            ImGui::SetKeyboardFocusHere();
+            ImGui::SetNavCursorVisible(true);
+        }
+        if (ImGui::Button("Recover")) {
+            recover(found);
+            done = i;
+            finished = true; // Others are offered at the next start.
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Delete")) {
+            recovery_->discard(found);
+            done = i;
+        }
+        ImGui::Separator();
+        ImGui::PopID();
+    }
+    if (done) {
+        found_.erase(found_.begin() + static_cast<std::ptrdiff_t>(*done));
+    }
+    if (ImGui::Button("Decide later") || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || finished) {
+        found_.clear();
+    }
+    if (found_.empty()) {
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 std::string Studio::Impl::title() const {
+    if (showing_start_) {
+        return "NEXFORGE Studio";
+    }
     const std::string name =
         document_.path().empty() ? "Untitled" : display_path(document_.path().filename());
-    return name + (document_.has_unsaved_changes() ? "*" : "") + " - NEXFORGE Studio";
+    return name + (document_.has_unsaved_changes() ? "*" : "") +
+           (project_ ? " - " + project_->name() : "") + " - NEXFORGE Studio";
 }
 
 void Studio::Impl::request(Action action) {
     if (document_.has_unsaved_changes()) {
-        asking_ = action;
+        asking_ = std::move(action);
     } else {
-        perform(action);
+        action();
     }
 }
 
-void Studio::Impl::perform(Action action) {
-    switch (action) {
-    case Action::None:
-        break;
-    case Action::New:
-        document_ = Document();
-        break;
-    case Action::Open:
-        file_browser_.show(FileBrowser::Mode::Open, document_.path().empty()
-                                                        ? suggested_path()
-                                                        : document_.path().parent_path());
-        break;
-    case Action::Exit:
-        should_close_ = true;
-        break;
-    }
+void Studio::Impl::show_open_dialog() {
+    file_browser_.show(FileBrowser::Mode::Open, document_.path().empty()
+                                                    ? suggested_path()
+                                                    : document_.path().parent_path());
 }
 
 std::filesystem::path Studio::Impl::suggested_path() const {
     if (!document_.path().empty()) {
         return document_.path();
+    }
+    if (project_) {
+        return project_->scenes_folder();
     }
     if (const auto home = platform::home_directory()) {
         std::error_code error;
@@ -170,28 +461,32 @@ void Studio::Impl::save() {
 void Studio::Impl::save_as() { file_browser_.show(FileBrowser::Mode::Save, suggested_path()); }
 
 void Studio::Impl::save_to(const std::filesystem::path& path) {
-    const Action next = std::exchange(after_save_, Action::None);
+    const Action next = std::exchange(after_save_, nullptr);
     if (const auto saved = document_.save(path); !saved) {
         report(saved); // Do not go on, since that would lose the changes.
         return;
     }
     log::info("studio", "Saved {}", display_path(path));
-    perform(next);
+    files_.refresh();
+    if (next) {
+        next();
+    }
 }
 
-void Studio::Impl::handle_shortcuts() {
-    if (asking_ != Action::None || file_browser_.visible()) {
-        return;
+bool Studio::Impl::handle_shortcuts() {
+    if (asking_ || file_browser_.visible() ||
+        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        return false;
     }
     // Text fields handle Ctrl+Z and the like themselves while they are being edited.
     const auto pressed = [](ImGuiKeyChord chord, ImGuiInputFlags flags = 0) {
         return ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal | flags);
     };
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_N)) {
-        request(Action::New);
+        request([this] { new_scene(); });
     }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_O)) {
-        request(Action::Open);
+        request([this] { show_open_dialog(); });
     }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_S)) {
         save();
@@ -210,7 +505,8 @@ void Studio::Impl::handle_shortcuts() {
         duplicate_selected();
     }
     // Keys without Ctrl must not act while the user types text or numbers.
-    if (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {
+    const bool typing = ImGui::GetIO().WantTextInput;
+    if (!typing && !ImGui::IsAnyItemActive()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
             delete_selected();
         }
@@ -218,8 +514,8 @@ void Studio::Impl::handle_shortcuts() {
             hierarchy_.start_renaming(document_);
         }
         for (const auto& [key, tool] :
-             {std::pair{ImGuiKey_Q, Tool::Select}, std::pair{ImGuiKey_W, Tool::Move},
-              std::pair{ImGuiKey_E, Tool::Rotate}, std::pair{ImGuiKey_R, Tool::Scale}}) {
+             {std::pair{ImGuiKey_1, Tool::Select}, std::pair{ImGuiKey_2, Tool::Move},
+              std::pair{ImGuiKey_3, Tool::Rotate}, std::pair{ImGuiKey_4, Tool::Scale}}) {
             if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(key, false)) {
                 viewport_.set_tool(tool);
             }
@@ -228,6 +524,7 @@ void Studio::Impl::handle_shortcuts() {
             viewport_.focus_on(document_, document_.selection());
         }
     }
+    return !typing;
 }
 
 void Studio::Impl::draw_menu() {
@@ -236,10 +533,10 @@ void Studio::Impl::draw_menu() {
     }
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("New", "Ctrl+N")) {
-            request(Action::New);
+            request([this] { new_scene(); });
         }
         if (ImGui::MenuItem("Open...", "Ctrl+O")) {
-            request(Action::Open);
+            request([this] { show_open_dialog(); });
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Save", "Ctrl+S")) {
@@ -249,8 +546,11 @@ void Studio::Impl::draw_menu() {
             save_as();
         }
         ImGui::Separator();
+        if (ImGui::MenuItem("Projects...")) {
+            request([this] { show_start_screen(); });
+        }
         if (ImGui::MenuItem("Exit")) {
-            request(Action::Exit);
+            request([this] { should_close_ = true; });
         }
         ImGui::EndMenu();
     }
@@ -314,6 +614,7 @@ void Studio::Impl::draw_layout() {
             ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.25F, nullptr, &centre);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Files", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
         ImGui::DockBuilderDockWindow("Viewport", centre);
         ImGui::DockBuilderFinish(root);
@@ -323,7 +624,7 @@ void Studio::Impl::draw_layout() {
 
 void Studio::Impl::draw_unsaved_dialog() {
     constexpr const char* title = "Unsaved changes";
-    if (asking_ != Action::None && !ImGui::IsPopupOpen(title)) {
+    if (asking_ && !ImGui::IsPopupOpen(title)) {
         ImGui::OpenPopup(title);
     }
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
@@ -338,7 +639,7 @@ void Studio::Impl::draw_unsaved_dialog() {
     const ImVec2 size{ImGui::GetFontSize() * 7.0F, 0.0F};
     const auto answer = [this] {
         ImGui::CloseCurrentPopup();
-        return std::exchange(asking_, Action::None);
+        return std::exchange(asking_, nullptr);
     };
     if (ImGui::IsWindowAppearing()) {
         // So that Enter means Save, also for somebody who only used the mouse so far.
@@ -352,9 +653,9 @@ void Studio::Impl::draw_unsaved_dialog() {
     ImGui::SameLine();
     if (ImGui::Button("Don't save", size)) {
         const Action action = answer();
-        // Otherwise opening another scene, and then cancelling that, would have
-        // thrown the changes away. So Open keeps the document until it is replaced.
-        perform(action);
+        // Open keeps the document until another one was chosen, so cancelling that
+        // does not lose the changes after all.
+        action();
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel", size) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
@@ -372,10 +673,10 @@ void Studio::Impl::draw_file_browser() {
         if (file_browser_.mode() == FileBrowser::Mode::Save) {
             save_to(*file);
         } else {
-            report(open(*file));
+            report(open_scene(*file));
         }
     } else if (!file_browser_.visible()) {
-        after_save_ = Action::None; // Cancelled, so what was to follow is cancelled too.
+        after_save_ = nullptr; // Cancelled, so what was to follow is cancelled too.
     }
 }
 
@@ -400,5 +701,7 @@ Document& Studio::document() { return impl_->document(); }
 Status Studio::open(const std::filesystem::path& path) { return impl_->open(path); }
 std::string Studio::title() const { return impl_->title(); }
 bool Studio::should_close() const { return impl_->should_close(); }
+bool Studio::animating() const { return impl_->animating(); }
+const project::Project* Studio::project() const { return impl_->project(); }
 
 } // namespace nf::editor

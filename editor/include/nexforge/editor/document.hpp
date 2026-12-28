@@ -25,6 +25,11 @@ class Document {
     Document();
     [[nodiscard]] static Result<Document> open(const std::filesystem::path& path);
 
+    /// Opens a copy that was kept for recovery. It counts as unsaved, and saving goes to
+    /// the original path.
+    [[nodiscard]] static Result<Document> recover(const std::filesystem::path& copy,
+                                                  const std::filesystem::path& original);
+
     Document(Document&&) noexcept;
     Document& operator=(Document&&) noexcept;
     ~Document();
@@ -36,6 +41,12 @@ class Document {
     [[nodiscard]] Status save(const std::filesystem::path& path);
     /// False again when changes since the last save were undone.
     [[nodiscard]] bool has_unsaved_changes() const { return revision() != saved_revision_; }
+
+    /// Identifies the state of the scene. Differs after every change, and is the same again
+    /// after undoing it.
+    [[nodiscard]] std::uint64_t revision() const {
+        return position_ == 0 ? first_revision_ : history_[position_ - 1].revision;
+    }
 
     /// In the order in which they were selected. Never names an entity that is gone.
     [[nodiscard]] const std::vector<scene::EntityId>& selected() const { return selected_; }
@@ -102,11 +113,6 @@ class Document {
     /// Applies a command and records it.
     void execute(std::unique_ptr<Command> command);
     void select_all(const std::vector<scene::EntityId>& ids);
-    /// Identifies the state of the scene.
-    [[nodiscard]] std::uint64_t revision() const {
-        return position_ == 0 ? first_revision_ : history_[position_ - 1].revision;
-    }
-
     scene::Scene scene_;
     std::filesystem::path path_;
     std::vector<scene::EntityId> selected_;

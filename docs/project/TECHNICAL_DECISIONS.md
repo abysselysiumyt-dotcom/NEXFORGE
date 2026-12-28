@@ -150,3 +150,19 @@ math, so the tests drag every handle from dozens of directions.
 
 Scaling always follows the object's own axes. Along other axes it would shear the object,
 which a transform cannot express.
+
+## ADR-0020: A project is a plain folder
+
+With a small text file in it, and paths relative to it. The alternative, one large file or a
+database, would work badly with Git and other programs. The asset database (SQLite) comes in
+Foundation 0.2 and will be a cache that can be rebuilt from the folder.
+
+Projects may come from strangers, so paths from files go through `Project::resolve()`, which
+cannot lead outside. It does not follow up on symbolic links inside a project; this matters
+once projects can contain code, and must be looked at again then.
+
+## ADR-0021: W, A, S, D move the camera
+
+The founder asked for this. Other editors use W, E and R for the tools and move the camera
+only while the right mouse button is held. In Studio the keys always move it, and the tools
+are on 1 to 4. The keys do nothing while typing or together with Ctrl.

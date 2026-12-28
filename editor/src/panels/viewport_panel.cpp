@@ -4,6 +4,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -74,12 +75,45 @@ void ViewportPanel::move_camera(float height) {
     const float right = io.MouseDelta.x / height;
     const float down = io.MouseDelta.y / height;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
-        (ImGui::IsMouseDown(ImGuiMouseButton_Right) && io.KeyShift)) {
+        (ImGui::IsMouseDown(ImGuiMouseButton_Right) && io.KeyShift && !flying_)) {
         camera_.pan(right, down);
     } else if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
         // The full height of the panel turns by half a circle.
-        camera_.orbit(-right * radians(180.0F), down * radians(180.0F));
+        const float yaw = -right * radians(180.0F);
+        const float pitch = down * radians(180.0F);
+        if (flying_) {
+            camera_.look(yaw, pitch); // Turn the head instead of circling around something.
+        } else {
+            camera_.orbit(yaw, pitch);
+        }
     }
+}
+
+void ViewportPanel::fly(bool allowed) {
+    const auto axis = [](ImGuiKey positive, ImGuiKey negative) {
+        return (ImGui::IsKeyDown(positive) ? 1.0F : 0.0F) -
+               (ImGui::IsKeyDown(negative) ? 1.0F : 0.0F);
+    };
+    const ImGuiIO& io = ImGui::GetIO();
+    // With Ctrl these keys are shortcuts, such as Ctrl+S for saving.
+    allowed = allowed && shown_ && !io.KeyCtrl && !io.KeyAlt && !gizmo_.dragging();
+    const Vec3 direction = allowed
+                               ? Vec3{axis(ImGuiKey_D, ImGuiKey_A), axis(ImGuiKey_E, ImGuiKey_Q),
+                                      axis(ImGuiKey_W, ImGuiKey_S)}
+                               : Vec3{};
+    flying_ = direction != Vec3{};
+    if (!flying_) {
+        return;
+    }
+    // Faster when far away, so that it feels the same in small and in large scenes.
+    float speed = std::clamp(camera_.distance(), 1.0F, 200.0F);
+    if (io.KeyShift) {
+        speed *= 4.0F;
+    }
+    // The first frame after a pause would otherwise jump.
+    const float step = speed * std::min(io.DeltaTime, 0.05F);
+    const Vec3 move = normalise(direction) * step;
+    camera_.fly(move.x, move.y, move.z);
 }
 
 ViewportMapping ViewportPanel::mapping() const {
@@ -212,8 +246,8 @@ void ViewportPanel::draw_overlay(const Document& document) const {
     const float margin = ImGui::GetStyle().WindowPadding.x;
     const char* hint = gizmo_.dragging()
                            ? "Ctrl: snap    Esc: cancel"
-                           : "Click: select    Ctrl+click: add    Right drag: orbit    "
-                             "Shift+right drag: pan    Wheel: zoom    F: focus";
+                           : "WASD, Q, E: move (Shift: faster)    Right drag: look around    "
+                             "Wheel: zoom    F: focus    Click: select";
     list.AddText(
         {map.corner.x + margin, map.corner.y + map.size.y - ImGui::GetTextLineHeight() - margin},
         ImGui::GetColorU32(ImGuiCol_Text, 0.6F), hint);
@@ -234,17 +268,17 @@ void ViewportPanel::draw_toolbar() {
         ImGui::SameLine();
         return pressed;
     };
-    if (button("Select", gizmo_.tool == Tool::Select, "Select only (Q)")) {
+    if (button("Select", gizmo_.tool == Tool::Select, "Select only (1)")) {
         set_tool(Tool::Select);
     }
-    if (button("Move", gizmo_.tool == Tool::Move, "Move (W)")) {
+    if (button("Move", gizmo_.tool == Tool::Move, "Move (2)")) {
         set_tool(Tool::Move);
     }
-    if (button("Rotate", gizmo_.tool == Tool::Rotate, "Rotate (E)")) {
+    if (button("Rotate", gizmo_.tool == Tool::Rotate, "Rotate (3)")) {
         set_tool(Tool::Rotate);
     }
     if (button("Scale", gizmo_.tool == Tool::Scale,
-               "Scale (R). Always along the object's own axes")) {
+               "Scale (4). Always along the object's own axes")) {
         set_tool(Tool::Scale);
     }
     const bool local = gizmo_.axes == Axes::Local;

@@ -7,7 +7,7 @@ India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
 > **Status: very early.** NEXFORGE Studio can build scenes of cubes, spheres and planes
-> with the mouse, undo, save and open them. There are no models from other programs, textures, real
+> with the mouse, undo, and keep them in projects. There are no models from other programs, textures, real
 > lights, physics or scripts yet. You cannot make
 > a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
@@ -41,8 +41,8 @@ cmake --build --preset debug
 
 Run the tests with `ctest --preset debug` (or `vs2022-debug`).
 
-In the viewport, drag with the right mouse button to look around, hold Shift as well to
-move sideways, and zoom with the wheel. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
+In the viewport, move with W, A, S, D and look around by dragging with the right mouse
+button. [All controls](editor/README.md). If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
 ## Where things are
@@ -51,6 +51,7 @@ and why any of them cannot be used.
 | --- | --- |
 | `engine/core` | Logging, errors, math, images. Standard library only. |
 | `engine/geometry` | Mesh data and shape generators |
+| `engine/project` | Project folders and paths inside them |
 | `engine/scene` | Entities, hierarchy, scene files, cameras |
 | `engine/platform` | Windows, input, system folders |
 | `modules/ray` | NEXFORGE Ray, the renderer |
@@ -58,7 +59,7 @@ and why any of them cannot be used.
 | `editor` | NEXFORGE Studio |
 | `examples` | Small programs that use the engine |
 | `tests` | Unit, GPU and window tests |
-| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md) |
+| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md), [projects](docs/project-format.md) |
 
 ## Contributing
 

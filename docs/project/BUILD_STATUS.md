@@ -5,7 +5,7 @@ Last updated: 2026-12-28. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (100 cases), GPU (32), window (4) and
+All with warnings as errors. "All" means the unit (109 cases), GPU (35), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -22,6 +22,9 @@ on a virtual X11 display (Xvfb), not a real desktop.
 
 Studio was also operated by hand-written scripts with a simulated mouse and keyboard, on
 Linux and as a Windows program in Wine.
+
+A project made with the Windows program opened unchanged on Linux and the other way round.
+Studio was ended with `kill -9` during work, and offered the unsaved scene at the next start.
 
 Speed was not benchmarked, because a software GPU says nothing about real ones.
 

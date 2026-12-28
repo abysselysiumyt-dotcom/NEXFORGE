@@ -29,6 +29,17 @@ void OrbitCamera::pan(float right, float down) {
     target_ = target_ + (camera_up * down - camera_right * right) * visible_height;
 }
 
+void OrbitCamera::fly(float right, float up, float forward) {
+    const Vec3 camera_right = normalise(cross(world_up, back()));
+    target_ = target_ + camera_right * right + world_up * up - back() * forward;
+}
+
+void OrbitCamera::look(float yaw_change, float pitch_change) {
+    const Vec3 eye = position();
+    orbit(yaw_change, pitch_change);
+    target_ = eye - back() * distance_;
+}
+
 void OrbitCamera::zoom(float steps) {
     distance_ = std::clamp(distance_ * std::pow(0.9F, steps), min_distance, max_distance);
 }

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "gpu_test.hpp"
 
+#include "nexforge/editor/settings.hpp"
 #include "nexforge/editor/studio.hpp"
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <initializer_list>
 
@@ -21,9 +23,11 @@ struct Session {
     std::unique_ptr<editor::Studio> studio;
     ray::Extent extent{1280, 800};
 
-    explicit Session(const std::filesystem::path& layout = {}) {
+    explicit Session(editor::StudioDesc desc = {}) {
         default_logger().add_sink(log);
-        auto created = editor::Studio::create({renderer.get(), nullptr, log, layout, 1.0F});
+        desc.renderer = renderer.get();
+        desc.log = log;
+        auto created = editor::Studio::create(desc);
         studio = std::move(created).value();
         frames(4);
     }
@@ -69,6 +73,25 @@ struct Session {
 
     [[nodiscard]] editor::Document& document() { return studio->document(); }
     [[nodiscard]] std::size_t entity_count() { return document().scene().size(); }
+};
+
+editor::StudioDesc with_layout(const std::filesystem::path& file) {
+    editor::StudioDesc desc;
+    desc.layout_file = file;
+    return desc;
+}
+
+/// A folder that is removed again after the test.
+struct TemporaryFolder {
+    std::filesystem::path path;
+    explicit TemporaryFolder(const char* name)
+        : path(std::filesystem::temp_directory_path() / name) {
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directory(path);
+    }
+    ~TemporaryFolder() { std::filesystem::remove_all(path); }
+    TemporaryFolder(const TemporaryFolder&) = delete;
+    TemporaryFolder& operator=(const TemporaryFolder&) = delete;
 };
 
 } // namespace
@@ -330,10 +353,161 @@ TEST_CASE("Objects are selected and moved with the mouse in the viewport") {
 TEST_CASE("The panel layout is kept, and a damaged layout file does no harm") {
     const auto path = std::filesystem::temp_directory_path() / "nexforge_studio_layout.ini";
     std::filesystem::remove(path);
-    { const Session session(path); }
+    { const Session session(with_layout(path)); }
     CHECK(std::filesystem::file_size(path) > 100);
-    { const Session session(path); }
+    { const Session session(with_layout(path)); }
     std::filesystem::resize_file(path, 300);
-    { const Session session(path); }
+    { const Session session(with_layout(path)); }
     std::filesystem::remove(path);
+}
+
+TEST_CASE("WASD moves the camera, but not while typing or with Ctrl") {
+    Session session;
+    const auto eye = [&] {
+        const auto input = session.studio->frame(session.extent, 0.0F);
+        return *input.value().offscreen_views[0].grid_eye;
+    };
+    const auto key = [&](Key k, bool down) {
+        if (down) {
+            session.studio->on_event(platform::KeyPressed{k, false});
+        } else {
+            session.studio->on_event(platform::KeyReleased{k});
+        }
+    };
+    const auto hold = [&](Key k, int frames, float seconds) {
+        const Vec3 before = eye();
+        key(k, true);
+        for (int i = 0; i < frames; ++i) {
+            REQUIRE(session.studio->frame(session.extent, seconds).ok());
+        }
+        CHECK(session.studio->animating() == (k != Key::LeftControl));
+        key(k, false);
+        const Vec3 after = eye();
+        CHECK(length(eye() - after) == 0.0F); // Stops at once.
+        CHECK_FALSE(session.studio->animating());
+        return after - before;
+    };
+    const Vec3 forward = hold(Key::W, 30, 1.0F / 60.0F);
+    CHECK(length(forward) > 1.0F);
+    CHECK(forward.y < 0.0F); // The camera looks down, and flies where it looks.
+    const Vec3 backward = hold(Key::S, 30, 1.0F / 60.0F);
+    CHECK(length(forward + backward) < 0.01F);
+    const Vec3 right = hold(Key::D, 30, 1.0F / 60.0F);
+    CHECK(right.y == doctest::Approx(0.0));
+    CHECK(std::abs(dot(right, forward)) < 0.01F);
+    CHECK(length(right + hold(Key::A, 30, 1.0F / 60.0F)) < 0.01F);
+    CHECK(hold(Key::E, 10, 1.0F / 60.0F).y > 0.5F);
+    CHECK(hold(Key::Q, 10, 1.0F / 60.0F).y < -0.5F);
+    // Slow computers fly just as fast.
+    CHECK(length(hold(Key::W, 15, 1.0F / 30.0F)) == doctest::Approx(length(forward)).epsilon(0.1));
+
+    REQUIRE(session.document().create("Extra", std::nullopt).ok());
+    const Vec3 before = eye();
+    session.press({Key::LeftControl, Key::D});
+    CHECK(length(eye() - before) == 0.0F);
+    session.press({Key::F2});
+    key(Key::W, true);
+    session.type("wasd");
+    key(Key::W, false);
+    CHECK(length(eye() - before) == 0.0F);
+    session.press({Key::Enter});
+    CHECK_FALSE(session.document().undo_label() == "Duplicate Extra");
+}
+
+TEST_CASE("A project opens with its start scene and is remembered") {
+    const TemporaryFolder temporary("nexforge_studio_project");
+    const auto folder = temporary.path / "Game";
+    {
+        const auto project = project::Project::create(folder, "My Game").value();
+        editor::Document document;
+        REQUIRE(document.create("Hero", std::nullopt).ok());
+        REQUIRE(document.save(folder / "scenes" / "main.nfscene").ok());
+        REQUIRE(document.create("Second", std::nullopt).ok());
+        REQUIRE(document.save(folder / "scenes" / "other.nfscene").ok());
+    }
+    editor::StudioDesc desc;
+    desc.settings_folder = temporary.path / "settings";
+    std::filesystem::create_directory(desc.settings_folder);
+    desc.start_screen = true;
+    {
+        Session session(desc);
+        CHECK(session.studio->title() == "NEXFORGE Studio");
+        CHECK(session.studio->frame(session.extent, 0.016F).value().offscreen_views.empty());
+        session.press({Key::W}); // Must do no harm here.
+        REQUIRE(session.studio->open(folder / "project.nexforge").ok());
+        session.frames(3);
+        CHECK(session.studio->title() == "main.nfscene - My Game - NEXFORGE Studio");
+        CHECK(session.entity_count() == 3);
+        CHECK(session.studio->project()->folder() == folder);
+        check_no_validation_messages(*session.renderer);
+    }
+    const auto settings = editor::Settings::load(desc.settings_folder / "settings.json");
+    REQUIRE(settings.value().recent_projects.size() == 1);
+    CHECK(settings.value().recent_projects[0] == folder);
+    {
+        // Opening a scene from outside brings its project along.
+        Session session(desc);
+        REQUIRE(session.studio->open(folder / "scenes" / "other.nfscene").ok());
+        session.frames(3);
+        CHECK(session.entity_count() == 4);
+        REQUIRE(session.studio->project() != nullptr);
+        CHECK(session.studio->project()->name() == "My Game");
+    }
+    {
+        // Without its start scene, the project is still usable.
+        std::filesystem::remove(folder / "scenes" / "main.nfscene");
+        Session session(desc);
+        REQUIRE(session.studio->open(folder).ok());
+        session.frames(3);
+        CHECK(session.studio->title() == "Untitled - My Game - NEXFORGE Studio");
+        CHECK_FALSE(session.studio->open(temporary.path / "settings").ok());
+        CHECK(session.studio->project() != nullptr);
+    }
+}
+
+TEST_CASE("Unsaved changes are offered again after a crash") {
+    const TemporaryFolder temporary("nexforge_studio_recovery");
+    const auto file = temporary.path / "scene.nfscene";
+    editor::StudioDesc desc;
+    desc.settings_folder = temporary.path;
+    desc.recovery_interval = 0.05F;
+    const auto copies = [&] {
+        std::error_code error;
+        std::size_t count = 0;
+        for (std::filesystem::directory_iterator it(temporary.path / "recovery", error), end;
+             !error && it != end; it.increment(error)) {
+            count += it->path().extension() == ".nfscene" ? 1U : 0U;
+        }
+        return count;
+    };
+    {
+        Session session(desc);
+        REQUIRE(session.document().save(file).ok());
+        session.frames(10);
+        CHECK(copies() == 0);
+        REQUIRE(session.document().create("Precious", std::nullopt).ok());
+        session.frames(10);
+        CHECK(copies() == 1);
+        session.press({Key::LeftControl, Key::S});
+        CHECK(copies() == 0); // Saved, so there is nothing to protect.
+        REQUIRE(session.document().create("Lost", std::nullopt).ok());
+        session.frames(10);
+        // Ends without being closed.
+    }
+    CHECK(copies() == 1);
+    {
+        Session session(desc);
+        session.press({Key::LeftControl, Key::D}); // Shortcuts wait for the answer.
+        session.press({Key::Enter});               // Recover.
+        CHECK(session.entity_count() == 4);
+        CHECK(session.document().path() == file);
+        CHECK(session.document().has_unsaved_changes());
+        CHECK(copies() == 1);
+        session.press({Key::LeftControl, Key::S});
+        CHECK(copies() == 0);
+        CHECK(editor::Document::open(file).value().scene().size() == 4);
+        session.studio->on_event(platform::CloseRequested{});
+        CHECK(session.studio->should_close());
+    }
+    CHECK(copies() == 0);
 }

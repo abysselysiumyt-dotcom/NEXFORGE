@@ -57,3 +57,18 @@ TEST_CASE("Zooming in and out by the same steps returns, and has limits") {
     camera.zoom(-1000.0F);
     CHECK(camera.distance() == OrbitCamera::max_distance);
 }
+
+TEST_CASE("Flying goes where the camera looks, and looking keeps the camera in place") {
+    OrbitCamera camera({0, 0, 0}, 4.0F, 0.0F, 0.0F); // At (0, 0, 4), looking along -Z.
+    camera.fly(0, 0, 1.5F);
+    CHECK(length(camera.position() - Vec3{0, 0, 2.5F}) < 1e-5F);
+    camera.fly(2, 3, 0);
+    CHECK(length(camera.position() - Vec3{2, 3, 2.5F}) < 1e-5F);
+    CHECK(camera.distance() == 4.0F);
+
+    const Vec3 eye = camera.position();
+    camera.look(radians(90.0F), 0.0F); // To the left, now looking along -X.
+    CHECK(length(camera.position() - eye) < 1e-5F);
+    camera.fly(0, 0, 1);
+    CHECK(length(camera.position() - (eye - Vec3{1, 0, 0})) < 1e-5F);
+}

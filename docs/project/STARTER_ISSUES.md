@@ -13,7 +13,7 @@ table in `docs/project/BUILD_STATUS.md`.
 
 `--capture` fails for names outside the system code page, such as Hindi names on an
 English system. Use `platform::command_line()` and
-`platform::path_from_utf8()`, as Studio does.
+`path_from_utf8()`, as Studio does.
 
 *Files:* `examples/common/example_app.cpp`. *Done when:* `--capture परीक्षण.png` works on
 Windows.

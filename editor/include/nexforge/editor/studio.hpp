@@ -4,6 +4,7 @@
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/platform/window.hpp"
+#include "nexforge/project/project.hpp"
 #include "nexforge/ray/renderer.hpp"
 
 #include <filesystem>
@@ -20,6 +21,12 @@ struct StudioDesc {
     std::shared_ptr<MemorySink> log;
     /// Where the panel layout is kept. Empty means nowhere.
     std::filesystem::path layout_file;
+    /// Where settings and recovery copies are kept. Empty means nowhere.
+    std::filesystem::path settings_folder;
+    /// Begin with the start screen instead of an empty scene.
+    bool start_screen = false;
+    /// How often unsaved changes are copied, in seconds.
+    float recovery_interval = 60.0F;
     /// Size of text and controls. 1.5 means 150%.
     float scale = 1.0F;
 };
@@ -38,13 +45,18 @@ class Studio {
     [[nodiscard]] Result<ray::FrameInput> frame(ray::Extent extent, float seconds);
 
     [[nodiscard]] Document& document();
-    /// Replaces the document without asking about unsaved changes.
+    /// Opens a scene, a project file or a project's folder, without asking about unsaved
+    /// changes.
     [[nodiscard]] Status open(const std::filesystem::path& path);
+    /// Null when no project is open.
+    [[nodiscard]] const project::Project* project() const;
 
     /// For the window's title bar.
     [[nodiscard]] std::string title() const;
     /// The user wants to leave, and has decided about unsaved changes.
     [[nodiscard]] bool should_close() const;
+    /// Something moves by itself, so frames should follow each other without pauses.
+    [[nodiscard]] bool animating() const;
 
   private:
     class Impl;

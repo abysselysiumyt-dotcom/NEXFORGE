@@ -25,6 +25,7 @@ MODULES = {
         "modules/scene_renderer",
         ["nexforge/core/", "nexforge/geometry/", "nexforge/ray/", "nexforge/scene/"],
     ),
+    "project": ("engine/project", ["nexforge/core/"]),
     "platform": ("engine/platform", ["nexforge/core/"]),
     "ray": (
         "modules/ray",
@@ -35,7 +36,8 @@ MODULES = {
     "editor": ("editor", ["nexforge/"]),
 }
 
-BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|nlohmann/|d3d|dxgi|Metal/)", re.IGNORECASE)
+BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|d3d|dxgi|Metal/)", re.IGNORECASE)
+DATA_LIBRARIES = re.compile(r"^nlohmann/")
 EDITOR_LIBRARIES = re.compile(r"^(imgui|nexforge/(editor|studio)/)", re.IGNORECASE)
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 
@@ -57,6 +59,8 @@ def check_file(path: Path, module: str, allowed: list[str]) -> list[str]:
                 problems.append(f"{where}: '{module}' must not depend on {header}")
         elif (is_public or module == "editor") and BACKEND_LIBRARIES.match(header):
             problems.append(f"{where}: must not use {header} here; go through Ray or the platform layer")
+        elif is_public and DATA_LIBRARIES.match(header):
+            problems.append(f"{where}: public headers must not expose {header}")
     return problems
 
 

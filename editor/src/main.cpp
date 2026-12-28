@@ -2,6 +2,7 @@
 //
 // NEXFORGE Studio.
 
+#include "nexforge/core/file.hpp"
 #include "nexforge/core/image.hpp"
 #include "nexforge/editor/studio.hpp"
 #include "nexforge/platform/system.hpp"
@@ -16,7 +17,7 @@ namespace {
 using namespace nf;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char* usage = R"(Usage: nexforge_studio [options] [scene.nfscene]
+constexpr const char* usage = R"(Usage: nexforge_studio [options] [scene.nfscene | project folder]
 
   --gpu N             Use GPU number N (see nexforge_shapes --list-gpus)
   --validation MODE   off, on or required (default: on in debug builds)
@@ -58,10 +59,10 @@ Result<Options> parse_options(const std::vector<std::string>& arguments) {
                                                  : ray::Validation::Required;
             ++i;
         } else if (name == "--capture" && !value.empty()) {
-            options.capture = platform::path_from_utf8(value);
+            options.capture = path_from_utf8(value);
             ++i;
         } else if (!name.starts_with("-") && !options.scene) {
-            options.scene = platform::path_from_utf8(name);
+            options.scene = path_from_utf8(name);
         } else {
             return make_error(ErrorCode::InvalidArgument, "Invalid option {}. Try --help", name);
         }
@@ -96,7 +97,9 @@ Status run(const Options& options, const std::shared_ptr<MemorySink>& console,
     // Pictures for documentation should always show the standard layout.
     if (!settings.empty() && !options.capture) {
         studio_desc.layout_file = settings / "studio-layout.ini";
+        studio_desc.settings_folder = settings;
     }
+    studio_desc.start_screen = !options.scene;
     studio_desc.scale = window.value()->content_scale();
     auto studio = editor::Studio::create(studio_desc);
     if (!studio) {
@@ -115,7 +118,7 @@ Status run(const Options& options, const std::shared_ptr<MemorySink>& console,
     for (int frame = 0; !studio.value()->should_close(); ++frame) {
         // Draw a few more frames after the last event, for animations and layout, and
         // then only ten per second, so that an idle editor leaves the computer alone.
-        if (quiet_frames > 5) {
+        if (quiet_frames > 5 && !studio.value()->animating()) {
             platform.value()->wait_events(std::chrono::milliseconds(100));
         } else {
             platform.value()->poll_events();
