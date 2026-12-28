@@ -30,6 +30,9 @@ MODULES = {
         "modules/ray",
         ["nexforge/core/", "nexforge/geometry/", "nexforge/platform/vulkan_surface.hpp"],
     ),
+    # The editor may use everything, but the graphics and window libraries only
+    # through Ray and the platform layer.
+    "editor": ("editor", ["nexforge/"]),
 }
 
 BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|nlohmann/|d3d|dxgi|Metal/)", re.IGNORECASE)
@@ -47,13 +50,13 @@ def check_file(path: Path, module: str, allowed: list[str]) -> list[str]:
             continue
         header = match.group(1)
         where = f"{path.relative_to(ROOT).as_posix()}:{number}"
-        if EDITOR_LIBRARIES.match(header):
+        if module != "editor" and EDITOR_LIBRARIES.match(header):
             problems.append(f"{where}: runtime code must not include editor code ({header})")
         elif header.startswith("nexforge/"):
             if not header.startswith((own_prefix, *allowed)):
                 problems.append(f"{where}: '{module}' must not depend on {header}")
-        elif is_public and BACKEND_LIBRARIES.match(header):
-            problems.append(f"{where}: public headers must not expose {header}")
+        elif (is_public or module == "editor") and BACKEND_LIBRARIES.match(header):
+            problems.append(f"{where}: must not use {header} here; go through Ray or the platform layer")
     return problems
 
 

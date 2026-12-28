@@ -6,7 +6,7 @@ behind choices are in [TECHNICAL_DECISIONS.md](project/TECHNICAL_DECISIONS.md).
 ## Layers
 
 ```
-examples/, editor/ (not started)
+examples/, editor/
         |
         v
 modules/scene_renderer
@@ -87,6 +87,10 @@ completely. The format is described in [scene-format.md](scene-format.md).
 | `swapchain` | Window surface and swapchain |
 | `allocator` | Buffers and images; the only user of the memory library |
 | `mesh_store` | Uploading, finding and safely freeing meshes |
+| `texture_store` | Textures, including ones that views are drawn into |
+| `ui_pass` | Draws interface triangles over the picture |
+| `uploader` | Runs short GPU copies and waits for them |
+| `image_use` | Barriers between the ways an image is used |
 | `mesh_pass` | The pipeline that draws meshes |
 | `readback` | Copying a finished frame to the CPU |
 | `renderer` | The frame loop, tying the rest together |
@@ -101,7 +105,7 @@ state that two renderers could disturb.
 2. If the output has no area, skip. If its size changed, wait for the GPU and
    rebuild it.
 3. Acquire a swapchain image. Offscreen rendering has no such step.
-4. Record: make the images drawable, clear colour and depth, draw each item, optionally copy out for a
+4. Record any offscreen views, then the main picture: make the images drawable, clear colour and depth, draw each item and the interface, optionally copy out for a
    capture, make the image presentable.
 5. Submit, then present.
 
@@ -111,3 +115,21 @@ Depth is reversed: 1 at the near plane and 0 at infinity. With floating point th
 precision at a distance, and no far plane is needed.
 
 Colours are linear in shaders. The render target is sRGB, so the GPU encodes them.
+
+## Studio
+
+| Part | Responsibility |
+| --- | --- |
+| `Document` | The open scene, the selection, undo and redo, unsaved changes. No interface. |
+| `commands` | Each kind of change, with how to apply and revert it |
+| `ImGuiLayer` | Connects Dear ImGui to Ray and to the platform layer |
+| `panels/` | One class per panel |
+| `FileBrowser` | The open and save dialogs |
+| `Studio` | Menu, shortcuts, layout and dialogs; ties the rest together |
+
+Panels read the scene and change it only through `Document`, so every change can be undone.
+Changes of one kind to one entity during a mouse drag become a single step.
+
+`Studio` gets events and returns what to draw. It does not need a window, so tests run the
+whole editor and press keys. The code uses neither Vulkan nor GLFW, and
+`tools/check_architecture.py` makes sure of that.

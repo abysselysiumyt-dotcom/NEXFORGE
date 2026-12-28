@@ -46,7 +46,8 @@ class Document {
     /// Adds an entity and selects it. A parent that is not valid means the top level.
     [[nodiscard]] Result<scene::EntityId> create(std::string name,
                                                  std::optional<scene::ShapeComponent> shape,
-                                                 scene::EntityId parent = {});
+                                                 scene::EntityId parent = {},
+                                                 const scene::Transform& local = {});
     /// Copies an entity with everything below it, next to the original, and selects it.
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);

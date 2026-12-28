@@ -100,11 +100,12 @@ Subtree Subtree::copy_from(const Scene& scene, Entity root) {
     return result;
 }
 
-Subtree Subtree::single(std::string name, std::optional<scene::ShapeComponent> shape,
-                        EntityId parent, std::size_t index) {
+Subtree Subtree::single(std::string name, const scene::Transform& local,
+                        std::optional<scene::ShapeComponent> shape, EntityId parent,
+                        std::size_t index) {
     Subtree result;
     result.index_ = index;
-    result.entities_.push_back({EntityId::generate(), parent, std::move(name), {}, shape});
+    result.entities_.push_back({EntityId::generate(), parent, std::move(name), local, shape});
     return result;
 }
 

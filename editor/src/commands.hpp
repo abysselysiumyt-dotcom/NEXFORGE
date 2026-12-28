@@ -36,7 +36,7 @@ class Command {
 class Subtree {
   public:
     [[nodiscard]] static Subtree copy_from(const scene::Scene& scene, scene::Entity root);
-    [[nodiscard]] static Subtree single(std::string name,
+    [[nodiscard]] static Subtree single(std::string name, const scene::Transform& local,
                                         std::optional<scene::ShapeComponent> shape,
                                         scene::EntityId parent, std::size_t index);
     /// Gives every entity a new ID, so that it can be added as a copy.

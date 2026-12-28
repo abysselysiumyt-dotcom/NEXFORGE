@@ -5,7 +5,7 @@ Last updated: 2026-12-28. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (69 cases), GPU (15), window (4) and
+All with warnings as errors. "All" means the unit (81 cases), GPU (30), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -20,14 +20,16 @@ The Windows and Linux programs produced identical pixels at 1280x720. Mouse cont
 on Linux with simulated input. Windows were shown
 on a virtual X11 display (Xvfb), not a real desktop.
 
+Studio was also operated by hand-written scripts with a simulated mouse and keyboard, on
+Linux and as a Windows program in Wine.
+
 Speed was not benchmarked, because a software GPU says nothing about real ones.
 
 ## Not tested
 
 | Configuration | Why |
 | --- | --- |
-| A real PC with Windows 10 or 11 | None available in this session |
-| NVIDIA, AMD or Intel GPU | None available in this session |
+| Studio on a real PC | The step 3 build was reported to work on a Windows PC on 2026-12-28. The GPU model is not recorded. Studio is newer than that. |
 | Visual Studio 2022 | None available. The CI job will be the first run |
 | GitHub Actions | The repository is not on GitHub yet |
 | Wayland | None available in this session |

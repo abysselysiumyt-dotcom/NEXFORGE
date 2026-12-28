@@ -112,3 +112,24 @@ It can be read, compared and merged, and tools exist everywhere. It is larger an
 than a binary format, which matters for published games, so those will get a packed format
 of their own. nlohmann/json (MIT) reads it, in one file. We write it ourselves to control
 the layout.
+
+## ADR-0015: Ray draws interfaces from plain triangles
+
+Dear ImGui comes with a Vulkan backend. Using it would have exposed Vulkan to the editor and
+tied it to one graphics API. Instead Ray accepts textured triangles in a neutral form
+(`UiDrawData`), and can draw a view into a texture (`OffscreenView`), which the viewport
+panel shows. Both will work the same way with DirectX 12 and Metal. The cost is about 400
+lines of our own.
+
+## ADR-0016: Undo with commands
+
+Each change stores what is needed to apply and revert it. Copying the whole scene for every
+step would be simpler but too slow for large scenes. Commands name entities by permanent ID,
+since undoing a deletion creates them anew. A test makes thousands of random changes and
+checks that undoing and redoing them gives identical files.
+
+## ADR-0017: Our own file dialog
+
+Native dialogs need a separate implementation or library per system. A small one of our own
+works everywhere and in tests. Users will miss the native one, so this should be replaced
+later.

@@ -11,6 +11,7 @@ endif()
 
 option(NEXFORGE_BUILD_TESTS "Build unit and GPU tests" ON)
 option(NEXFORGE_BUILD_EXAMPLES "Build the example programs" ON)
+option(NEXFORGE_BUILD_EDITOR "Build NEXFORGE Studio" ON)
 option(NEXFORGE_WARNINGS_AS_ERRORS "Treat compiler warnings in NEXFORGE code as errors" OFF)
 set(NEXFORGE_SANITIZE "" CACHE STRING "Sanitizers to enable, e.g. 'address,undefined' (GCC/Clang only)")
 
@@ -27,7 +28,9 @@ add_subdirectory(third_party)
 
 add_subdirectory(engine)
 add_subdirectory(modules)
-add_subdirectory(editor)
+if(NEXFORGE_BUILD_EDITOR)
+  add_subdirectory(editor)
+endif()
 
 if(NEXFORGE_BUILD_EXAMPLES)
   add_subdirectory(examples)

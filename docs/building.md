@@ -1,6 +1,6 @@
 # Building NEXFORGE
 
-The first configure downloads about 8 MB of source code. After that you can work
+The first configure downloads about 10 MB of source code. After that you can work
 offline.
 
 ## Windows
@@ -13,7 +13,7 @@ Then, from the "x64 Native Tools Command Prompt for VS 2022":
 cmake --preset vs2022
 cmake --build --preset vs2022-debug
 ctest --preset vs2022-debug
-build\vs2022\bin\Debug\nexforge_shapes.exe
+build\vs2022\bin\Debug\nexforge_studio.exe
 ```
 
 You can also open the folder in Visual Studio and pick the preset there.
@@ -39,6 +39,7 @@ similar names. If CMake is too old, `pip install cmake` gives you a current one.
 | --- | --- | --- |
 | `NEXFORGE_BUILD_TESTS` | `ON` | Build the tests |
 | `NEXFORGE_BUILD_EXAMPLES` | `ON` | Build the examples |
+| `NEXFORGE_BUILD_EDITOR` | `ON` | Build NEXFORGE Studio |
 | `NEXFORGE_WARNINGS_AS_ERRORS` | `OFF`, but `ON` in all presets | Stop on compiler warnings |
 | `NEXFORGE_SANITIZE` | empty | For example `address,undefined`; the `asan` preset sets it |
 

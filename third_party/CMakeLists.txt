@@ -52,6 +52,27 @@ FetchContent_Declare(nlohmann_json
   SYSTEM)
 FetchContent_MakeAvailable(nlohmann_json)
 
+# --- Dear ImGui: the editor's interface --------------------------------------
+if(NEXFORGE_BUILD_EDITOR)
+  # It has no CMake files of its own.
+  FetchContent_Declare(imgui
+    URL https://github.com/ocornut/imgui/archive/144727fad6ded3055d388dadc4072c9c25ee1891.tar.gz
+    URL_HASH SHA256=030bb83d923df2e51ab9ec0b899675ec677b7644caf93851f13994a0723b3ce5)
+  FetchContent_MakeAvailable(imgui)
+  add_library(nexforge_imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp)
+  target_include_directories(nexforge_imgui SYSTEM PUBLIC
+    ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp)
+  target_compile_definitions(nexforge_imgui PUBLIC
+    IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEMO_WINDOWS)
+  target_compile_features(nexforge_imgui PUBLIC cxx_std_20)
+  set(NEXFORGE_UI_FONT ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf CACHE INTERNAL "")
+endif()
+
 # --- doctest: test framework (not linked into the engine) --------------------
 if(NEXFORGE_BUILD_TESTS)
   set(DOCTEST_WITH_TESTS OFF CACHE INTERNAL "")

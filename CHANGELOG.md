@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Window layer: windows, resizing, and close and key events.
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
+- NEXFORGE Studio: viewport, hierarchy, inspector and console panels, undo and redo, and
+  opening and saving scenes.
+- Ray can draw into textures and draw user interfaces.
+- Keyboard, text, clipboard and cursor support in the platform layer.
 - Mouse input and an orbit camera.
 - Scenes: entities with permanent IDs, names, transforms and shapes in a hierarchy, saved
   as versioned text files.

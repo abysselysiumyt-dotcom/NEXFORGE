@@ -6,12 +6,13 @@ NEXFORGE is an open-source game engine and 3D creation platform, developed in
 India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
-> **Status: very early.** NEXFORGE opens a window and draws a scene of simple shapes
-> with Vulkan, loaded from a text file. There is no editor and no asset import yet. You cannot make
+> **Status: very early.** NEXFORGE Studio can build scenes of cubes, spheres and planes,
+> undo, save and open them. There are no models from other programs, textures, real
+> lights, physics or scripts yet. You cannot make
 > a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
-![A cube, a sphere and a plane](docs/images/shapes.png)
+![NEXFORGE Studio](docs/images/studio.png)
 
 ## Build and run
 
@@ -24,7 +25,7 @@ driver. The Vulkan SDK is optional. Everything used is free.
 ```
 cmake --preset vs2022
 cmake --build --preset vs2022-debug
-build\vs2022\bin\Debug\nexforge_shapes.exe
+build\vs2022\bin\Debug\nexforge_studio.exe
 ```
 
 **Linux** (Ubuntu 24.04; [other systems](docs/building.md)):
@@ -35,13 +36,13 @@ sudo apt install build-essential cmake ninja-build git glslang-tools \
   libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
 cmake --preset debug
 cmake --build --preset debug
-./build/debug/bin/nexforge_shapes
+./build/debug/bin/nexforge_studio
 ```
 
 Run the tests with `ctest --preset debug` (or `vs2022-debug`).
 
-Drag with the left mouse button to orbit and with the right one to pan. The wheel
-zooms. Name a [scene file](docs/scene-format.md) to open it instead of the default. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
+In the viewport, drag with the right mouse button to look around, hold Shift as well to
+move sideways, and zoom with the wheel. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
 ## Where things are
@@ -51,10 +52,10 @@ and why any of them cannot be used.
 | `engine/core` | Logging, errors, math, images. Standard library only. |
 | `engine/geometry` | Mesh data and shape generators |
 | `engine/scene` | Entities, hierarchy, scene files, cameras |
-| `engine/platform` | Windows and input |
+| `engine/platform` | Windows, input, system folders |
 | `modules/ray` | NEXFORGE Ray, the renderer |
 | `modules/scene_renderer` | Draws a scene with Ray |
-| `editor` | NEXFORGE Studio. Not started. |
+| `editor` | NEXFORGE Studio |
 | `examples` | Small programs that use the engine |
 | `tests` | Unit, GPU and window tests |
 | `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md) |

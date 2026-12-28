@@ -12,8 +12,8 @@ table in `docs/project/BUILD_STATUS.md`.
 ## 2. Accept any file name on the Windows command line
 
 `--capture` fails for names outside the system code page, such as Hindi names on an
-English system. Read the arguments as UTF-16 with `CommandLineToArgvW` and convert
-them.
+English system. Use `platform::command_line()` and
+`platform::path_from_utf8()`, as Studio does.
 
 *Files:* `examples/common/example_app.cpp`. *Done when:* `--capture परीक्षण.png` works on
 Windows.

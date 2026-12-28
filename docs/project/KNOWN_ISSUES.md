@@ -14,7 +14,8 @@ These block a public launch, not development.
 
 ## Not tested
 
-- A real GPU of any brand, and any real Windows PC.
+- Studio on a real GPU. The founder reported on 2026-12-28 that the step 3 test build works
+  on a Windows PC; which GPU it has is not recorded.
 - Visual Studio (MSVC). The presets and CI job are written but have never run.
 - GitHub Actions. The workflow was checked with a linter only.
 - Wayland, high-DPI screens, several monitors, minimising by hand, touchpads.
@@ -25,6 +26,12 @@ These block a public launch, not development.
 
 ## Limitations
 
+- The interface font has Latin, Greek and Cyrillic letters only. Names in Hindi and other
+  Indian languages are saved and opened correctly but shown as placeholder signs. Dear ImGui
+  also does not join letters as these scripts need, so this takes more than another font.
+- Keyboard shortcuts follow key positions of a US keyboard.
+- The hierarchy panel draws every open entry and will be slow with many thousands.
+- Objects cannot be selected by clicking in the viewport yet (step 5).
 - Uploading a mesh waits for the GPU. This is fine while loading, but not during play.
 - The light is a fixed preview light. There are no shadows and no anti-aliasing.
 - World positions are recalculated for the whole scene in every frame. Measure this before
@@ -38,6 +45,6 @@ These block a public launch, not development.
   without `VK_KHR_swapchain_maintenance1`. We have not seen it cause a problem.
 - While a window is being dragged or resized on Windows, drawing pauses, because
   Windows blocks the event loop.
-- On Windows, file names given on the command line only work if they can be written in
-  the system's code page.
+- On Windows, the examples (not Studio) only accept file names on the command line that can
+  be written in the system's code page.
 - The PNG files are uncompressed, about 3.5 MB at 1280x720.

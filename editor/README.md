@@ -1,8 +1,19 @@
 # NEXFORGE Studio
 
-Not started. This folder is reserved for the editor, which begins after the
-renderer can draw meshes with a camera. See
-[docs/project/NEXT_TASKS.md](../docs/project/NEXT_TASKS.md).
+The editor. [docs/architecture.md](../docs/architecture.md) describes how it is built.
 
-The editor may use the engine and its modules. They must never use the editor;
-`tools/check_architecture.py` fails if they do.
+| Action | How |
+| --- | --- |
+| Look around | Right drag in the viewport |
+| Move sideways | Shift + right drag, or middle drag |
+| Zoom | Mouse wheel |
+| Focus on the selection | F |
+| Create | The Create menu, or the Create button in the hierarchy |
+| Change the parent | Drag an entry onto another in the hierarchy |
+| Rename, duplicate, delete | F2, Ctrl+D, Del |
+| Undo, redo | Ctrl+Z, Ctrl+Y |
+| New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+| Change a number | Drag it, or double-click it to type |
+
+Settings and the log are in `%APPDATA%\NEXFORGE` on Windows and in `~/.config/NEXFORGE` on
+Linux.

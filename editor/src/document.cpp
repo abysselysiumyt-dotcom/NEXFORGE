@@ -86,7 +86,7 @@ void Document::execute(std::unique_ptr<Command> command) {
 }
 
 Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeComponent> shape,
-                                  EntityId parent) {
+                                  EntityId parent, const scene::Transform& local) {
     Entity parent_entity;
     if (parent.valid()) {
         const auto found = find(parent);
@@ -98,9 +98,13 @@ Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeCo
     if (shape && !is_finite(shape->colour)) {
         return make_error(ErrorCode::InvalidArgument, "The colour is not finite");
     }
+    if (!local.valid()) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The position, rotation or scale is not valid");
+    }
     std::string label = "Create " + name;
-    Subtree subtree =
-        Subtree::single(std::move(name), shape, parent, scene_.children(parent_entity).size());
+    Subtree subtree = Subtree::single(std::move(name), local, shape, parent,
+                                      scene_.children(parent_entity).size());
     const EntityId id = subtree.root();
     execute(make_create_command(std::move(label), std::move(subtree)));
     return id;
