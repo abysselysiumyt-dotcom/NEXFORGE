@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: GCC debug, preset: debug, cc: gcc, cxx: g++ }
+          - { name: Clang release, preset: release, cc: clang, cxx: clang++ }
+          - { name: sanitizers, preset: asan, cc: gcc, cxx: g++ }
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      # Missing Vulkan, display or validation layer is a failure here, not a skip.
+      NEXFORGE_TEST_NO_SKIP: 1
+    steps:
+      - uses: actions/checkout@v7
+      # mesa-vulkan-drivers provides a software GPU, so rendering is really tested.
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools \
+            mesa-vulkan-drivers vulkan-validationlayers xvfb \
+            libwayland-dev libxkbcommon-dev wayland-protocols \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }}
+      - run: xvfb-run -a ctest --preset ${{ matrix.preset }}
+
+  windows:
+    # GitHub's Windows machines have no Vulkan driver, so the GPU and window
+    # tests are reported as skipped here.
+    name: Windows (Visual Studio 2022)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake --preset vs2022
+      - run: cmake --build --preset vs2022-debug
+      - run: ctest --preset vs2022-debug
+
+  format:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: clang-format-18 --version
+      - run: git ls-files '*.cpp' '*.hpp' | xargs clang-format-18 --dry-run --Werror

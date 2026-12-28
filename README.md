@@ -1,0 +1,67 @@
+# NEXFORGE
+
+**Create without limits. Build without boundaries.**
+
+NEXFORGE is an open-source game engine and 3D creation platform, developed in
+India for developers everywhere. The long-term goal is one application in which
+you can model, texture, animate, simulate, program, render and publish.
+
+> **Status: very early.** NEXFORGE opens a window and draws one triangle with
+> Vulkan. There is no editor, no scene and no asset import yet. You cannot make
+> a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
+> exactly what works.
+
+![The first triangle](docs/images/first_triangle.png)
+
+## Build and run
+
+You need a C++20 compiler, CMake 3.25 or newer, Git, and a GPU with a Vulkan 1.3
+driver. The Vulkan SDK is optional. Everything used is free.
+
+**Windows** (Visual Studio 2022 with "Desktop development with C++"), in the
+"x64 Native Tools Command Prompt":
+
+```
+cmake --preset vs2022
+cmake --build --preset vs2022-debug
+build\vs2022\bin\Debug\nexforge_triangle.exe
+```
+
+**Linux** (Ubuntu 24.04; [other systems](docs/building.md)):
+
+```sh
+sudo apt install build-essential cmake ninja-build git glslang-tools \
+  libwayland-dev libxkbcommon-dev wayland-protocols \
+  libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+cmake --preset debug
+cmake --build --preset debug
+./build/debug/bin/nexforge_triangle
+```
+
+Run the tests with `ctest --preset debug` (or `vs2022-debug`).
+
+If it does not start, `nexforge_triangle --list-gpus` says which GPUs were found
+and why any of them cannot be used.
+
+## Where things are
+
+| Folder | Contents |
+| --- | --- |
+| `engine/core` | Logging, errors, images. Standard library only. |
+| `engine/platform` | Windows and input |
+| `modules/ray` | NEXFORGE Ray, the renderer |
+| `editor` | NEXFORGE Studio. Not started. |
+| `examples` | Small programs that use the engine |
+| `tests` | Unit, GPU and window tests |
+| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md) |
+
+## Contributing
+
+Contributions are welcome, including your first one. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[starter issues](docs/project/STARTER_ISSUES.md).
+
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE). Dependencies keep their own licences,
+listed in [third_party/DEPENDENCIES.md](third_party/DEPENDENCIES.md).

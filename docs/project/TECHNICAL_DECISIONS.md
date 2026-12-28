@@ -1,0 +1,76 @@
+# Technical decisions
+
+New decisions go at the end. Do not rewrite an old one; add a new one that replaces it.
+
+## Locked by the founder
+
+C++20, CMake, monorepo, desktop first, Windows and Linux first. Our own renderer with
+Vulkan as its first backend, DirectX 12 and Metal later. Dear ImGui for early tools.
+Jolt Physics behind our own adapter. glTF 2.0 and GLB for interchange, OpenUSD later.
+SQLite for asset metadata. Apache License 2.0, subject to legal review.
+
+Changing one of these needs a technical justification and the founder's agreement.
+
+## ADR-0001: GLFW for windows
+
+We need windows on Windows, X11 and Wayland. Writing that ourselves would take months
+and add nothing users notice. GLFW is small, free and does only this. SDL does more
+than we need now, but is the likely replacement if we need gamepads or audio devices.
+
+It is used in one file, behind `Platform` and `Window`.
+
+## ADR-0002: Result instead of exceptions
+
+Failures such as "no GPU" or "file missing" are normal and callers have to deal with
+them. Returning them makes that visible in the function's type. `std::expected` would do,
+but it is C++23, so `nf::Result` is a small substitute that can be swapped later.
+
+## ADR-0003: Load Vulkan at run time
+
+Through volk. NEXFORGE can then start on a machine without Vulkan and explain the
+problem, where a normally linked program would only show a missing DLL. Contributors
+do not need the Vulkan SDK.
+
+## ADR-0004: Dependencies through FetchContent
+
+Pinned to a commit and checked by hash. It needs no package manager, no submodules and
+no copies in the repository. The cost is a network connection for the first configure,
+and `FETCHCONTENT_SOURCE_DIR_<NAME>` covers offline use. Reconsider when there are more
+than about ten dependencies.
+
+## ADR-0005: Vulkan 1.3 is the minimum
+
+Dynamic rendering and synchronization2 are core in 1.3. Without them the renderer needs
+render pass and framebuffer objects and a harder synchronisation API, which is a lot of
+code to write, test and later remove.
+
+The cost is older hardware. As a rough guide it excludes NVIDIA GPUs before the GTX 750
+and 900 series, such as many GT 710 and GT 730 cards, whose last drivers stop at
+Vulkan 1.2. Those are still in use on low-cost PCs, which matters for this project.
+`nexforge_triangle --list-gpus` tells what a machine has.
+
+If many contributors are affected, 1.2 with extensions may be possible, but each GPU
+would have to be checked. Revisit this before Foundation 0.1 is released.
+
+## ADR-0006: GLSL, compiled during the build
+
+With glslang, embedded in the program as SPIR-V. This avoids committed binaries and
+files that go missing at run time. Shader reloading and a shader language that also
+targets DirectX 12 and Metal, for example Slang, are to be decided when materials need
+them.
+
+## ADR-0007: The renderer does not know about windows
+
+It accepts a `VulkanSurfaceProvider`, or nothing to render offscreen. Rendering can be
+tested without a desktop, and the editor can later render into a panel.
+
+## ADR-0008: One queue
+
+NEXFORGE uses one queue that can draw and present. A GPU on which these are separate is
+rejected with a message. We know of no desktop GPU like that. Separate transfer or
+compute queues will be added when a measurement shows a benefit.
+
+## ADR-0009: Our own PNG writer
+
+About 100 lines without compression, enough for screenshots and tests. Reading images
+will need a real library, and that library should replace this.

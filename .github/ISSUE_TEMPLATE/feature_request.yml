@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest something NEXFORGE should be able to do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Please check docs/roadmap.md first. Work follows the milestones in order.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I would like to work on this myself

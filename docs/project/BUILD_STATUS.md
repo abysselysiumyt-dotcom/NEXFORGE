@@ -1,0 +1,42 @@
+# Build status
+
+Last updated: 2026-12-28. Add a row when you test another configuration. Do not remove
+"not tested" rows until someone has tested them.
+
+## Tested
+
+All with warnings as errors. "All" means the unit (27 cases), GPU (7), window (4) and
+architecture tests.
+
+| Configuration | GPU | Tests | Validation layer |
+| --- | --- | --- | --- |
+| Ubuntu 24.04, GCC 13.3, debug | llvmpipe (software), Mesa 25.2.8 | All pass | Active, silent |
+| Ubuntu 24.04, Clang 18.1, release | llvmpipe | All pass | Active, silent |
+| Ubuntu 24.04, GCC 13.3, address and undefined-behaviour sanitizers | llvmpipe | All pass | Active, silent |
+| Ubuntu 24.04, no shader compiler installed (glslang built from source) | llvmpipe | All pass | Active, silent |
+| Windows x64 program made with MinGW-w64 GCC 13, run in Wine 9.0 | llvmpipe | Unit, GPU and window pass | Not available |
+
+The Windows and Linux programs produced identical pixels at 1280x720. Windows were shown
+on a virtual X11 display (Xvfb), not a real desktop.
+
+Speed was not benchmarked, because a software GPU says nothing about real ones.
+
+## Not tested
+
+| Configuration | Why |
+| --- | --- |
+| A real PC with Windows 10 or 11 | None available in this session |
+| NVIDIA, AMD or Intel GPU | None available in this session |
+| Visual Studio 2022 | None available. The CI job will be the first run |
+| GitHub Actions | The repository is not on GitHub yet |
+| Wayland | None available in this session |
+
+## Reproducing this
+
+```sh
+export NEXFORGE_TEST_NO_SKIP=1
+cmake --preset debug && cmake --build --preset debug
+xvfb-run -a ctest --preset debug
+```
+
+[docs/building.md](../building.md) lists the packages.
