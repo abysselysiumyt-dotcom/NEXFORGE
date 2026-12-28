@@ -16,12 +16,12 @@ constexpr int skip_exit_code = 77;
 
 /// Set in CI, where a skipped test would hide a broken setup.
 inline bool skipping_forbidden() {
-    const char *value = std::getenv("NEXFORGE_TEST_NO_SKIP");
+    const char* value = std::getenv("NEXFORGE_TEST_NO_SKIP");
     return value != nullptr && std::string(value) == "1";
 }
 
 /// Reports why the tests cannot run and returns the process exit code.
-inline int skip(const std::string &reason) {
+inline int skip(const std::string& reason) {
     const bool forbidden = skipping_forbidden();
     std::fprintf(stderr, "%s: %s\n", forbidden ? "FAILED (skipping is forbidden)" : "SKIPPED",
                  reason.c_str());
@@ -35,7 +35,7 @@ inline std::string missing_gpu_reason() {
         return gpus.error().message;
     }
     const bool usable = std::ranges::any_of(
-        gpus.value(), [](const ray::GpuInfo &gpu) { return gpu.rejection_reason.empty(); });
+        gpus.value(), [](const ray::GpuInfo& gpu) { return gpu.rejection_reason.empty(); });
     return usable ? "" : "no usable Vulkan GPU";
 }
 
@@ -45,16 +45,16 @@ inline ray::Validation validation_mode() {
 
 /// Checks positions and colours of the built-in triangle on a black background.
 /// Fractions rather than pixels, so that it works at any size.
-inline std::string find_triangle_problem(const Image &image) {
+inline std::string find_triangle_problem(const Image& image) {
     const auto pixel = [&](double x, double y) {
         return image.at(static_cast<std::uint32_t>(x * image.width),
                         static_cast<std::uint32_t>(y * image.height));
     };
-    const auto describe = [](const char *where, const std::array<std::uint8_t, 4> &p) {
+    const auto describe = [](const char* where, const std::array<std::uint8_t, 4>& p) {
         return std::format("{} is ({}, {}, {}, {})", where, p[0], p[1], p[2], p[3]);
     };
     const std::array<std::uint8_t, 4> black{0, 0, 0, 255};
-    for (const auto &[x, y] : {std::pair{0.02, 0.02},
+    for (const auto& [x, y] : {std::pair{0.02, 0.02},
                                {0.98, 0.02},
                                {0.02, 0.98},
                                {0.98, 0.98},

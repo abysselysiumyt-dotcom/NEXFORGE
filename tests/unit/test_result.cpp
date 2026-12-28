@@ -14,7 +14,7 @@ nf::Result<int> half(int value) {
     return value / 2;
 }
 
-nf::Status check_half(int value, bool &reached_end) {
+nf::Status check_half(int value, bool& reached_end) {
     NF_RETURN_IF_ERROR(half(value));
     reached_end = true;
     return {};

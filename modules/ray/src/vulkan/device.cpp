@@ -25,7 +25,7 @@ GpuType to_gpu_type(VkPhysicalDeviceType type) {
     }
 }
 
-std::uint64_t device_local_memory(const VolkInstanceTable &vk, VkPhysicalDevice device) {
+std::uint64_t device_local_memory(const VolkInstanceTable& vk, VkPhysicalDevice device) {
     VkPhysicalDeviceMemoryProperties memory{};
     vk.vkGetPhysicalDeviceMemoryProperties(device, &memory);
     std::uint64_t largest = 0;
@@ -39,7 +39,7 @@ std::uint64_t device_local_memory(const VolkInstanceTable &vk, VkPhysicalDevice 
 
 /// Finds a queue family that can draw and, when there is a surface, present.
 Result<std::optional<std::uint32_t>>
-find_queue_family(const VolkInstanceTable &vk, VkPhysicalDevice device, VkSurfaceKHR surface) {
+find_queue_family(const VolkInstanceTable& vk, VkPhysicalDevice device, VkSurfaceKHR surface) {
     std::uint32_t count = 0;
     vk.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
     std::vector<VkQueueFamilyProperties> families(count);
@@ -61,25 +61,25 @@ find_queue_family(const VolkInstanceTable &vk, VkPhysicalDevice device, VkSurfac
     return std::optional<std::uint32_t>();
 }
 
-Result<bool> has_extension(const VolkInstanceTable &vk, VkPhysicalDevice device, const char *name) {
+Result<bool> has_extension(const VolkInstanceTable& vk, VkPhysicalDevice device, const char* name) {
     auto extensions = enumerate<VkExtensionProperties>(
         "vkEnumerateDeviceExtensionProperties",
-        [&](std::uint32_t *count, VkExtensionProperties *data) {
+        [&](std::uint32_t* count, VkExtensionProperties* data) {
             return vk.vkEnumerateDeviceExtensionProperties(device, nullptr, count, data);
         });
     if (!extensions) {
         return extensions.error();
     }
-    return std::ranges::any_of(extensions.value(), [name](const VkExtensionProperties &extension) {
+    return std::ranges::any_of(extensions.value(), [name](const VkExtensionProperties& extension) {
         return std::strcmp(extension.extensionName, name) == 0;
     });
 }
 
 /// Fills in the queue family, or the reason this GPU cannot be used.
-Status examine(const Instance &instance, VkSurfaceKHR surface, std::uint32_t api_version,
-               PhysicalGpu &gpu) {
-    const VolkInstanceTable &vk = instance.vk();
-    std::string &reason = gpu.info.rejection_reason;
+Status examine(const Instance& instance, VkSurfaceKHR surface, std::uint32_t api_version,
+               PhysicalGpu& gpu) {
+    const VolkInstanceTable& vk = instance.vk();
+    std::string& reason = gpu.info.rejection_reason;
 
     if (api_version < minimum_api_version) {
         reason = std::format("supports Vulkan {}, but 1.3 is required (a driver update may add it)",
@@ -123,10 +123,10 @@ Status examine(const Instance &instance, VkSurfaceKHR surface, std::uint32_t api
 
 } // namespace
 
-Result<std::vector<PhysicalGpu>> find_gpus(const Instance &instance, VkSurfaceKHR surface) {
-    const VolkInstanceTable &vk = instance.vk();
+Result<std::vector<PhysicalGpu>> find_gpus(const Instance& instance, VkSurfaceKHR surface) {
+    const VolkInstanceTable& vk = instance.vk();
     auto devices = enumerate<VkPhysicalDevice>(
-        "vkEnumeratePhysicalDevices", [&](std::uint32_t *count, VkPhysicalDevice *data) {
+        "vkEnumeratePhysicalDevices", [&](std::uint32_t* count, VkPhysicalDevice* data) {
             return vk.vkEnumeratePhysicalDevices(instance.handle(), count, data);
         });
     if (!devices) {
@@ -155,14 +155,14 @@ Result<std::vector<PhysicalGpu>> find_gpus(const Instance &instance, VkSurfaceKH
     return gpus;
 }
 
-Result<std::unique_ptr<Device>> Device::create(const Instance &instance, VkSurfaceKHR surface,
+Result<std::unique_ptr<Device>> Device::create(const Instance& instance, VkSurfaceKHR surface,
                                                std::optional<std::uint32_t> gpu_index) {
     auto gpus = find_gpus(instance, surface);
     if (!gpus) {
         return gpus.error();
     }
     std::vector<GpuInfo> infos;
-    for (const PhysicalGpu &gpu : gpus.value()) {
+    for (const PhysicalGpu& gpu : gpus.value()) {
         infos.push_back(gpu.info);
     }
     const auto selected = select_gpu(infos, gpu_index);
@@ -171,7 +171,7 @@ Result<std::unique_ptr<Device>> Device::create(const Instance &instance, VkSurfa
     }
 
     std::unique_ptr<Device> device(new Device(instance, std::move(gpus.value()[selected.value()])));
-    const GpuInfo &info = device->gpu_.info;
+    const GpuInfo& info = device->gpu_.info;
     log::info("ray", "Using GPU {}: {} ({}, Vulkan {}, {} MiB)", info.index, info.name,
               to_string(info.type), info.api_version, info.device_memory_bytes / (1024 * 1024));
     if (info.type == GpuType::Software) {
@@ -190,7 +190,7 @@ Result<std::unique_ptr<Device>> Device::create(const Instance &instance, VkSurfa
     features13.dynamicRendering = VK_TRUE;
     features13.synchronization2 = VK_TRUE;
 
-    std::vector<const char *> extensions;
+    std::vector<const char*> extensions;
     if (surface != VK_NULL_HANDLE) {
         extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
@@ -202,7 +202,7 @@ Result<std::unique_ptr<Device>> Device::create(const Instance &instance, VkSurfa
     create_info.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
     create_info.ppEnabledExtensionNames = extensions.data();
 
-    const VolkInstanceTable &vk = instance.vk();
+    const VolkInstanceTable& vk = instance.vk();
     NF_RETURN_IF_ERROR(
         check(vk.vkCreateDevice(device->gpu_.handle, &create_info, nullptr, &device->handle_),
               "vkCreateDevice"));
@@ -226,7 +226,7 @@ Status Device::wait_idle() const {
     return check(vk_.vkDeviceWaitIdle(handle_), "vkDeviceWaitIdle");
 }
 
-Result<VkDeviceMemory> Device::allocate(const VkMemoryRequirements &requirements,
+Result<VkDeviceMemory> Device::allocate(const VkMemoryRequirements& requirements,
                                         VkMemoryPropertyFlags properties) const {
     for (std::uint32_t i = 0; i < memory_.memoryTypeCount; ++i) {
         const bool allowed = (requirements.memoryTypeBits & (1U << i)) != 0;

@@ -14,7 +14,7 @@ namespace {
 
 /// Returns and clears GLFW's last error.
 std::string take_glfw_error() {
-    const char *description = nullptr;
+    const char* description = nullptr;
     glfwGetError(&description);
     return description != nullptr ? description : "unknown GLFW error";
 }
@@ -37,18 +37,18 @@ Size to_size(int width, int height) {
 
 class GlfwWindow final : public Window {
   public:
-    GlfwWindow(std::shared_ptr<void> library, GLFWwindow *handle)
+    GlfwWindow(std::shared_ptr<void> library, GLFWwindow* handle)
         : library_(std::move(library)), handle_(handle) {
         glfwSetWindowUserPointer(handle_, this);
-        glfwSetWindowCloseCallback(handle_, [](GLFWwindow *window) {
+        glfwSetWindowCloseCallback(handle_, [](GLFWwindow* window) {
             // The application decides whether to close, after seeing the event.
             glfwSetWindowShouldClose(window, GLFW_FALSE);
             from(window).events_.emplace_back(CloseRequested{});
         });
-        glfwSetFramebufferSizeCallback(handle_, [](GLFWwindow *window, int width, int height) {
+        glfwSetFramebufferSizeCallback(handle_, [](GLFWwindow* window, int width, int height) {
             from(window).events_.emplace_back(FramebufferResized{to_size(width, height)});
         });
-        glfwSetKeyCallback(handle_, [](GLFWwindow *window, int key, int, int action, int) {
+        glfwSetKeyCallback(handle_, [](GLFWwindow* window, int key, int, int action, int) {
             if (action != GLFW_RELEASE) {
                 from(window).events_.emplace_back(KeyPressed{to_key(key), action == GLFW_REPEAT});
             }
@@ -64,7 +64,7 @@ class GlfwWindow final : public Window {
         return to_size(width, height);
     }
 
-    void set_title(const std::string &title) override {
+    void set_title(const std::string& title) override {
         glfwSetWindowTitle(handle_, title.c_str());
     }
 
@@ -76,7 +76,7 @@ class GlfwWindow final : public Window {
 
     Result<std::vector<std::string>> required_instance_extensions() const override {
         std::uint32_t count = 0;
-        const char **names = glfwGetRequiredInstanceExtensions(&count);
+        const char** names = glfwGetRequiredInstanceExtensions(&count);
         if (names == nullptr) {
             return make_error(ErrorCode::Unsupported, "Vulkan cannot present to this desktop: {}",
                               take_glfw_error());
@@ -84,7 +84,7 @@ class GlfwWindow final : public Window {
         return std::vector<std::string>(names, names + count);
     }
 
-    Result<std::uint64_t> create_surface(void *vk_instance) const override {
+    Result<std::uint64_t> create_surface(void* vk_instance) const override {
         VkSurfaceKHR surface = VK_NULL_HANDLE;
         const VkResult result = glfwCreateWindowSurface(static_cast<VkInstance>(vk_instance),
                                                         handle_, nullptr, &surface);
@@ -97,12 +97,12 @@ class GlfwWindow final : public Window {
     }
 
   private:
-    static GlfwWindow &from(GLFWwindow *window) {
-        return *static_cast<GlfwWindow *>(glfwGetWindowUserPointer(window));
+    static GlfwWindow& from(GLFWwindow* window) {
+        return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
     }
 
     std::shared_ptr<void> library_; // Keeps GLFW initialised until the window is gone.
-    GLFWwindow *handle_;
+    GLFWwindow* handle_;
     std::vector<Event> events_;
 };
 
@@ -112,8 +112,8 @@ class GlfwWindow final : public Window {
 class Platform::Library {
   public:
     Library() = default;
-    Library(const Library &) = delete;
-    Library &operator=(const Library &) = delete;
+    Library(const Library&) = delete;
+    Library& operator=(const Library&) = delete;
     ~Library() { glfwTerminate(); }
 };
 
@@ -129,7 +129,7 @@ Result<std::unique_ptr<Platform>> Platform::create() {
     return std::unique_ptr<Platform>(new Platform(std::make_shared<Library>()));
 }
 
-Result<std::unique_ptr<Window>> Platform::create_window(const WindowDesc &desc) {
+Result<std::unique_ptr<Window>> Platform::create_window(const WindowDesc& desc) {
     if (desc.size.width == 0 || desc.size.height == 0) {
         return make_error(ErrorCode::InvalidArgument, "A window cannot be created with size {}x{}",
                           desc.size.width, desc.size.height);
@@ -138,7 +138,7 @@ Result<std::unique_ptr<Window>> Platform::create_window(const WindowDesc &desc) 
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     glfwWindowHint(GLFW_VISIBLE, desc.visible ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
-    GLFWwindow *handle =
+    GLFWwindow* handle =
         glfwCreateWindow(static_cast<int>(desc.size.width), static_cast<int>(desc.size.height),
                          desc.title.c_str(), nullptr, nullptr);
     if (handle == nullptr) {

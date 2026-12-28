@@ -54,7 +54,7 @@ Result<std::size_t> select_gpu(std::span<const GpuInfo> gpus,
             return make_error(ErrorCode::NotFound, "GPU {} does not exist; this machine has {}",
                               *requested_index, gpus.size());
         }
-        const GpuInfo &gpu = gpus[*requested_index];
+        const GpuInfo& gpu = gpus[*requested_index];
         if (!gpu.rejection_reason.empty()) {
             return make_error(ErrorCode::Unsupported, "GPU {} ({}) cannot be used: {}",
                               *requested_index, gpu.name, gpu.rejection_reason);
@@ -76,7 +76,7 @@ Result<std::size_t> select_gpu(std::span<const GpuInfo> gpus,
     }
 
     std::string reasons;
-    for (const GpuInfo &gpu : gpus) {
+    for (const GpuInfo& gpu : gpus) {
         reasons += std::format("\n  - {}: {}", gpu.name, gpu.rejection_reason);
     }
     return make_error(ErrorCode::Unsupported, "No GPU in this machine can run NEXFORGE:{}",

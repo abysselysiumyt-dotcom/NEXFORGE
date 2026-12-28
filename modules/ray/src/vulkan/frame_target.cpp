@@ -6,7 +6,7 @@
 
 namespace nf::ray::vulkan {
 
-Result<VkImageView> create_colour_view(const Device &device, VkImage image, VkFormat format) {
+Result<VkImageView> create_colour_view(const Device& device, VkImage image, VkFormat format) {
     VkImageViewCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     info.image = image;
@@ -19,9 +19,9 @@ Result<VkImageView> create_colour_view(const Device &device, VkImage image, VkFo
     return view;
 }
 
-Result<std::unique_ptr<OffscreenTarget>> OffscreenTarget::create(const Device &device,
+Result<std::unique_ptr<OffscreenTarget>> OffscreenTarget::create(const Device& device,
                                                                  VkExtent2D extent) {
-    const VolkDeviceTable &vk = device.vk();
+    const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<OffscreenTarget> target(new OffscreenTarget(device));
     target->extent_ = extent;
 
@@ -60,13 +60,13 @@ Result<std::unique_ptr<OffscreenTarget>> OffscreenTarget::create(const Device &d
 }
 
 OffscreenTarget::~OffscreenTarget() {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     vk.vkDestroyImageView(device_.handle(), view_, nullptr);
     vk.vkDestroyImage(device_.handle(), image_, nullptr);
     vk.vkFreeMemory(device_.handle(), memory_, nullptr);
 }
 
-Result<std::unique_ptr<ReadbackBuffer>> ReadbackBuffer::create(const Device &device,
+Result<std::unique_ptr<ReadbackBuffer>> ReadbackBuffer::create(const Device& device,
                                                                VkExtent2D extent, VkFormat format) {
     const bool rgba = format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_R8G8B8A8_UNORM;
     const bool bgra = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
@@ -75,7 +75,7 @@ Result<std::unique_ptr<ReadbackBuffer>> ReadbackBuffer::create(const Device &dev
                           static_cast<int>(format));
     }
 
-    const VolkDeviceTable &vk = device.vk();
+    const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<ReadbackBuffer> readback(new ReadbackBuffer(device));
     readback->extent_ = extent;
     readback->swap_red_and_blue_ = bgra;
@@ -103,13 +103,13 @@ Result<std::unique_ptr<ReadbackBuffer>> ReadbackBuffer::create(const Device &dev
 }
 
 ReadbackBuffer::~ReadbackBuffer() {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     vk.vkDestroyBuffer(device_.handle(), buffer_, nullptr);
     vk.vkFreeMemory(device_.handle(), memory_, nullptr);
 }
 
 void ReadbackBuffer::record_copy(VkCommandBuffer commands, VkImage image) const {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     VkBufferImageCopy region{};
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {extent_.width, extent_.height, 1};
@@ -135,13 +135,13 @@ void ReadbackBuffer::record_copy(VkCommandBuffer commands, VkImage image) const 
 }
 
 Result<Image> ReadbackBuffer::read() const {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     Image image;
     image.width = extent_.width;
     image.height = extent_.height;
     image.pixels.resize(std::size_t{extent_.width} * extent_.height * 4);
 
-    void *mapped = nullptr;
+    void* mapped = nullptr;
     NF_RETURN_IF_ERROR(check(
         vk.vkMapMemory(device_.handle(), memory_, 0, VK_WHOLE_SIZE, 0, &mapped), "vkMapMemory"));
     std::memcpy(image.pixels.data(), mapped, image.pixels.size());

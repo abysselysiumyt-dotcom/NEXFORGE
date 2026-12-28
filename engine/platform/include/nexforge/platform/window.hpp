@@ -16,7 +16,7 @@ namespace nf::platform {
 struct Size {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    friend bool operator==(const Size &, const Size &) = default;
+    friend bool operator==(const Size&, const Size&) = default;
 };
 
 /// Only the keys something uses. Extend this together with the feature that
@@ -46,7 +46,7 @@ class Window : public VulkanSurfaceProvider {
   public:
     /// Size in pixels. Zero while the window is minimised.
     [[nodiscard]] virtual Size framebuffer_size() const = 0;
-    virtual void set_title(const std::string &title) = 0;
+    virtual void set_title(const std::string& title) = 0;
     virtual void set_size(Size size) = 0;
     /// Returns the events since the last call, oldest first.
     [[nodiscard]] virtual std::vector<Event> take_events() = 0;
@@ -57,11 +57,11 @@ class Platform {
   public:
     [[nodiscard]] static Result<std::unique_ptr<Platform>> create();
 
-    Platform(const Platform &) = delete;
-    Platform &operator=(const Platform &) = delete;
+    Platform(const Platform&) = delete;
+    Platform& operator=(const Platform&) = delete;
     ~Platform();
 
-    [[nodiscard]] Result<std::unique_ptr<Window>> create_window(const WindowDesc &desc);
+    [[nodiscard]] Result<std::unique_ptr<Window>> create_window(const WindowDesc& desc);
 
     /// Handles pending window-system messages without blocking.
     void poll_events();

@@ -5,7 +5,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
     nf::default_logger().add_sink(std::make_shared<nf::ConsoleSink>());
     if (const auto platform = nf::platform::Platform::create(); !platform) {
         return nf::test::skip(platform.error().message);

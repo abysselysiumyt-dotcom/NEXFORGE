@@ -9,7 +9,7 @@ using nf::ray::vulkan::select_gpu;
 
 namespace {
 
-GpuInfo gpu(const char *name, GpuType type, std::uint64_t memory, const char *rejection = "") {
+GpuInfo gpu(const char* name, GpuType type, std::uint64_t memory, const char* rejection = "") {
     GpuInfo info;
     info.name = name;
     info.type = type;

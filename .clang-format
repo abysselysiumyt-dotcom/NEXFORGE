@@ -10,3 +10,4 @@ IncludeBlocks: Preserve
 SortIncludes: CaseSensitive
 RequiresClausePosition: OwnLine
 IndentRequiresClause: true
+PointerAlignment: Left

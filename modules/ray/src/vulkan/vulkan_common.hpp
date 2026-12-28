@@ -22,13 +22,13 @@ inline constexpr std::uint32_t minimum_api_version = VK_API_VERSION_1_3;
 
 /// Calls a Vulkan "enumerate" function twice: for the count, then the data.
 template <typename T, typename Function>
-[[nodiscard]] Result<std::vector<T>> enumerate(std::string_view call, Function &&function,
+[[nodiscard]] Result<std::vector<T>> enumerate(std::string_view call, Function&& function,
                                                T prototype = T{}) {
     std::vector<T> items;
     VkResult result = VK_INCOMPLETE;
     while (result == VK_INCOMPLETE) {
         std::uint32_t count = 0;
-        NF_RETURN_IF_ERROR(check(function(&count, static_cast<T *>(nullptr)), call));
+        NF_RETURN_IF_ERROR(check(function(&count, static_cast<T*>(nullptr)), call));
         items.assign(count, prototype);
         if (count == 0) {
             return items;

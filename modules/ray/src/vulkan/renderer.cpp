@@ -42,7 +42,7 @@ struct ImageUse {
     VkAccessFlags2 access;
 };
 
-void transition(const VolkDeviceTable &vk, VkCommandBuffer commands, VkImage image, ImageUse from,
+void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image, ImageUse from,
                 ImageUse to) {
     VkImageMemoryBarrier2 barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
@@ -68,16 +68,16 @@ void transition(const VolkDeviceTable &vk, VkCommandBuffer commands, VkImage ima
 class Renderer::Impl {
   public:
     Impl() = default;
-    Impl(const Impl &) = delete;
-    Impl &operator=(const Impl &) = delete;
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
     ~Impl();
 
-    [[nodiscard]] Status initialise(const RendererDesc &desc);
+    [[nodiscard]] Status initialise(const RendererDesc& desc);
     /// `capture` may be null. If it is not, it receives the frame's pixels.
-    [[nodiscard]] Result<FrameOutcome> render(const FrameInput &input,
-                                              std::optional<Image> *capture);
+    [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input,
+                                              std::optional<Image>* capture);
 
-    [[nodiscard]] const GpuInfo &gpu() const { return device_->gpu().info; }
+    [[nodiscard]] const GpuInfo& gpu() const { return device_->gpu().info; }
     [[nodiscard]] RendererStats stats() const;
 
   private:
@@ -86,11 +86,11 @@ class Renderer::Impl {
     /// Returns false when there is nothing to draw to.
     [[nodiscard]] Result<bool> prepare_target(Extent extent);
     /// Returns false when the swapchain has to be rebuilt first.
-    [[nodiscard]] Result<bool> acquire_image(const Frame &frame);
+    [[nodiscard]] Result<bool> acquire_image(const Frame& frame);
     [[nodiscard]] Target current_target() const;
-    [[nodiscard]] Status record(const Frame &frame, const Target &target, Colour clear_colour,
-                                const ReadbackBuffer *readback) const;
-    [[nodiscard]] Status submit(const Frame &frame);
+    [[nodiscard]] Status record(const Frame& frame, const Target& target, Colour clear_colour,
+                                const ReadbackBuffer* readback) const;
+    [[nodiscard]] Status submit(const Frame& frame);
     [[nodiscard]] Status present();
 
     // Destroyed in reverse order, so each object outlives the ones that use it.
@@ -110,7 +110,7 @@ class Renderer::Impl {
     RendererStats stats_;
 };
 
-Status Renderer::Impl::initialise(const RendererDesc &desc) {
+Status Renderer::Impl::initialise(const RendererDesc& desc) {
     vsync_ = desc.vsync;
 
     InstanceDesc instance_desc{desc.application_name, {}, desc.validation};
@@ -145,8 +145,8 @@ Status Renderer::Impl::initialise(const RendererDesc &desc) {
 }
 
 Status Renderer::Impl::create_frames() {
-    const VolkDeviceTable &vk = device_->vk();
-    for (Frame &frame : frames_) {
+    const VolkDeviceTable& vk = device_->vk();
+    for (Frame& frame : frames_) {
         VkCommandPoolCreateInfo pool_info{};
         pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         pool_info.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
@@ -188,8 +188,8 @@ Renderer::Impl::~Impl() {
     if (const Status idle = device_->wait_idle(); !idle) {
         log::error("ray", idle.error());
     }
-    const VolkDeviceTable &vk = device_->vk();
-    for (const Frame &frame : frames_) {
+    const VolkDeviceTable& vk = device_->vk();
+    for (const Frame& frame : frames_) {
         vk.vkDestroyFence(device_->handle(), frame.finished, nullptr);
         vk.vkDestroySemaphore(device_->handle(), frame.image_acquired, nullptr);
         vk.vkDestroyCommandPool(device_->handle(), frame.pool, nullptr);
@@ -249,7 +249,7 @@ Result<bool> Renderer::Impl::prepare_target(Extent extent) {
     return true;
 }
 
-Result<bool> Renderer::Impl::acquire_image(const Frame &frame) {
+Result<bool> Renderer::Impl::acquire_image(const Frame& frame) {
     if (!swapchain_) {
         return true;
     }
@@ -272,15 +272,15 @@ Result<bool> Renderer::Impl::acquire_image(const Frame &frame) {
 
 Target Renderer::Impl::current_target() const {
     if (swapchain_) {
-        const SwapchainImage &image = swapchain_->image(image_index_);
+        const SwapchainImage& image = swapchain_->image(image_index_);
         return {image.image, image.view, swapchain_->format(), swapchain_->extent()};
     }
     return {offscreen_->image(), offscreen_->view(), OffscreenTarget::format, offscreen_->extent()};
 }
 
-Status Renderer::Impl::record(const Frame &frame, const Target &target, Colour clear_colour,
-                              const ReadbackBuffer *readback) const {
-    const VolkDeviceTable &vk = device_->vk();
+Status Renderer::Impl::record(const Frame& frame, const Target& target, Colour clear_colour,
+                              const ReadbackBuffer* readback) const {
+    const VolkDeviceTable& vk = device_->vk();
     const VkCommandBuffer commands = frame.commands;
 
     NF_RETURN_IF_ERROR(
@@ -343,8 +343,8 @@ Status Renderer::Impl::record(const Frame &frame, const Target &target, Colour c
     return check(vk.vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 }
 
-Status Renderer::Impl::submit(const Frame &frame) {
-    const VolkDeviceTable &vk = device_->vk();
+Status Renderer::Impl::submit(const Frame& frame) {
+    const VolkDeviceTable& vk = device_->vk();
     VkCommandBufferSubmitInfo commands{};
     commands.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     commands.commandBuffer = frame.commands;
@@ -392,10 +392,10 @@ Status Renderer::Impl::present() {
     return check(result, "vkQueuePresentKHR");
 }
 
-Result<FrameOutcome> Renderer::Impl::render(const FrameInput &input,
-                                            std::optional<Image> *capture) {
-    const VolkDeviceTable &vk = device_->vk();
-    const Frame &frame = frames_[frame_index_];
+Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
+                                            std::optional<Image>* capture) {
+    const VolkDeviceTable& vk = device_->vk();
+    const Frame& frame = frames_[frame_index_];
     NF_RETURN_IF_ERROR(
         check(vk.vkWaitForFences(device_->handle(), 1, &frame.finished, VK_TRUE, no_timeout),
               "vkWaitForFences"));
@@ -483,7 +483,7 @@ Result<std::vector<GpuInfo>> list_gpus() {
         return gpus.error();
     }
     std::vector<GpuInfo> infos;
-    for (const PhysicalGpu &gpu : gpus.value()) {
+    for (const PhysicalGpu& gpu : gpus.value()) {
         infos.push_back(gpu.info);
     }
     return infos;
@@ -492,17 +492,17 @@ Result<std::vector<GpuInfo>> list_gpus() {
 Renderer::Renderer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Renderer::~Renderer() = default;
 
-Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc &desc) {
+Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     auto impl = std::make_unique<Impl>();
     NF_RETURN_IF_ERROR(impl->initialise(desc));
     return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
 }
 
-Result<FrameOutcome> Renderer::render(const FrameInput &input) {
+Result<FrameOutcome> Renderer::render(const FrameInput& input) {
     return impl_->render(input, nullptr);
 }
 
-Result<std::optional<Image>> Renderer::render_and_capture(const FrameInput &input) {
+Result<std::optional<Image>> Renderer::render_and_capture(const FrameInput& input) {
     std::optional<Image> image;
     const auto outcome = impl_->render(input, &image);
     if (!outcome) {
@@ -511,7 +511,7 @@ Result<std::optional<Image>> Renderer::render_and_capture(const FrameInput &inpu
     return image;
 }
 
-const GpuInfo &Renderer::gpu() const { return impl_->gpu(); }
+const GpuInfo& Renderer::gpu() const { return impl_->gpu(); }
 RendererStats Renderer::stats() const { return impl_->stats(); }
 
 } // namespace nf::ray

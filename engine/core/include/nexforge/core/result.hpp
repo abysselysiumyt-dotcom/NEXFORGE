@@ -37,7 +37,7 @@ struct Error {
 
 template <typename... Args>
 [[nodiscard]] Error make_error(ErrorCode code, LocatedFormat<std::type_identity_t<Args>...> text,
-                               Args &&...args) {
+                               Args&&... args) {
     return Error{code, std::format(text.format, std::forward<Args>(args)...), text.where};
 }
 
@@ -52,17 +52,17 @@ class [[nodiscard]] Result {
     [[nodiscard]] bool ok() const { return state_.index() == 0; }
     explicit operator bool() const { return ok(); }
 
-    [[nodiscard]] T &value() & {
+    [[nodiscard]] T& value() & {
         NF_VERIFY(ok(), "value() called on a failed Result");
         return *std::get_if<0>(&state_);
     }
-    [[nodiscard]] const T &value() const & {
+    [[nodiscard]] const T& value() const& {
         NF_VERIFY(ok(), "value() called on a failed Result");
         return *std::get_if<0>(&state_);
     }
-    [[nodiscard]] T &&value() && { return std::move(value()); }
+    [[nodiscard]] T&& value() && { return std::move(value()); }
 
-    [[nodiscard]] const Error &error() const {
+    [[nodiscard]] const Error& error() const {
         NF_VERIFY(!ok(), "error() called on a successful Result");
         return *std::get_if<1>(&state_);
     }
@@ -81,7 +81,7 @@ class [[nodiscard]] Result<void> {
     [[nodiscard]] bool ok() const { return !error_.has_value(); }
     explicit operator bool() const { return ok(); }
 
-    [[nodiscard]] const Error &error() const {
+    [[nodiscard]] const Error& error() const {
         NF_VERIFY(!ok(), "error() called on a successful Result");
         return *error_;
     }

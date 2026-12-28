@@ -20,14 +20,14 @@ struct InstanceDesc {
 /// Owns the VkInstance and the validation message callback.
 class Instance {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<Instance>> create(const InstanceDesc &desc);
+    [[nodiscard]] static Result<std::unique_ptr<Instance>> create(const InstanceDesc& desc);
 
-    Instance(const Instance &) = delete;
-    Instance &operator=(const Instance &) = delete;
+    Instance(const Instance&) = delete;
+    Instance& operator=(const Instance&) = delete;
     ~Instance();
 
     [[nodiscard]] VkInstance handle() const { return handle_; }
-    [[nodiscard]] const VolkInstanceTable &vk() const { return vk_; }
+    [[nodiscard]] const VolkInstanceTable& vk() const { return vk_; }
 
     [[nodiscard]] bool validation_active() const { return messenger_ != VK_NULL_HANDLE; }
     [[nodiscard]] std::uint64_t validation_errors() const { return errors_.load(); }
@@ -37,7 +37,7 @@ class Instance {
     Instance() = default;
     static VKAPI_ATTR VkBool32 VKAPI_CALL on_message(
         VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
-        const VkDebugUtilsMessengerCallbackDataEXT *data, void *user_data);
+        const VkDebugUtilsMessengerCallbackDataEXT* data, void* user_data);
 
     VkInstance handle_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;

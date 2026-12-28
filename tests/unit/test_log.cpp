@@ -36,7 +36,7 @@ TEST_CASE("MemorySink keeps the newest records") {
     nf::Logger logger;
     const auto sink = std::make_shared<nf::MemorySink>(2);
     logger.add_sink(sink);
-    for (const char *message : {"a", "b", "c"}) {
+    for (const char* message : {"a", "b", "c"}) {
         logger.write(nf::LogLevel::Info, "test", message);
     }
     const auto records = sink->snapshot();

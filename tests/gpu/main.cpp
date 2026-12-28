@@ -4,7 +4,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include <doctest/doctest.h>
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
     nf::default_logger().add_sink(std::make_shared<nf::ConsoleSink>());
     if (const std::string reason = nf::test::missing_gpu_reason(); !reason.empty()) {
         return nf::test::skip(reason);

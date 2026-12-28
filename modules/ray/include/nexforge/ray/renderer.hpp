@@ -31,7 +31,7 @@ struct GpuInfo {
 struct Extent {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    friend bool operator==(const Extent &, const Extent &) = default;
+    friend bool operator==(const Extent&, const Extent&) = default;
 };
 
 /// Linear-light colour.
@@ -51,7 +51,7 @@ enum class Validation {
 struct RendererDesc {
     std::string application_name = "NEXFORGE";
     /// What to present to. Null renders offscreen. Must outlive the renderer.
-    const platform::VulkanSurfaceProvider *surface = nullptr;
+    const platform::VulkanSurfaceProvider* surface = nullptr;
     Validation validation = Validation::Off;
     bool vsync = true;
     /// Overrides automatic selection.
@@ -84,20 +84,20 @@ struct RendererStats {
 /// Use from one thread at a time.
 class Renderer {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<Renderer>> create(const RendererDesc &desc);
+    [[nodiscard]] static Result<std::unique_ptr<Renderer>> create(const RendererDesc& desc);
 
-    Renderer(const Renderer &) = delete;
-    Renderer &operator=(const Renderer &) = delete;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
     /// Waits for the GPU to finish before releasing anything.
     ~Renderer();
 
-    [[nodiscard]] Result<FrameOutcome> render(const FrameInput &input);
+    [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input);
 
     /// Renders a frame, waits for it and returns its pixels. Slow: it is meant
     /// for screenshots and tests. Returns no image when the frame was skipped.
-    [[nodiscard]] Result<std::optional<Image>> render_and_capture(const FrameInput &input);
+    [[nodiscard]] Result<std::optional<Image>> render_and_capture(const FrameInput& input);
 
-    [[nodiscard]] const GpuInfo &gpu() const;
+    [[nodiscard]] const GpuInfo& gpu() const;
     [[nodiscard]] RendererStats stats() const;
 
   private:

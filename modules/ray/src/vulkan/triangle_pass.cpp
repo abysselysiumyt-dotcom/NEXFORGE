@@ -13,9 +13,9 @@ namespace {
 /// Destroys the module when the pipeline that used it has been created.
 class ShaderModule {
   public:
-    explicit ShaderModule(const Device &device) : device_(device) {}
-    ShaderModule(const ShaderModule &) = delete;
-    ShaderModule &operator=(const ShaderModule &) = delete;
+    explicit ShaderModule(const Device& device) : device_(device) {}
+    ShaderModule(const ShaderModule&) = delete;
+    ShaderModule& operator=(const ShaderModule&) = delete;
     ~ShaderModule() { device_.vk().vkDestroyShaderModule(device_.handle(), handle_, nullptr); }
 
     [[nodiscard]] Status load(std::span<const std::uint32_t> code) {
@@ -37,15 +37,15 @@ class ShaderModule {
     }
 
   private:
-    const Device &device_;
+    const Device& device_;
     VkShaderModule handle_ = VK_NULL_HANDLE;
 };
 
 } // namespace
 
-Result<std::unique_ptr<TrianglePass>> TrianglePass::create(const Device &device,
+Result<std::unique_ptr<TrianglePass>> TrianglePass::create(const Device& device,
                                                            VkFormat colour_format) {
-    const VolkDeviceTable &vk = device.vk();
+    const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<TrianglePass> pass(new TrianglePass(device, colour_format));
 
     ShaderModule vertex(device);
@@ -124,13 +124,13 @@ Result<std::unique_ptr<TrianglePass>> TrianglePass::create(const Device &device,
 }
 
 TrianglePass::~TrianglePass() {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     vk.vkDestroyPipeline(device_.handle(), pipeline_, nullptr);
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
 }
 
 void TrianglePass::record(VkCommandBuffer commands, VkExtent2D extent) const {
-    const VolkDeviceTable &vk = device_.vk();
+    const VolkDeviceTable& vk = device_.vk();
     const VkViewport viewport{
         0.0F, 0.0F, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0F, 1.0F};

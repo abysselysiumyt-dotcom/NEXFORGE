@@ -10,13 +10,13 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
-std::uint32_t read_be32(const Bytes &data, std::size_t at) {
+std::uint32_t read_be32(const Bytes& data, std::size_t at) {
     return (std::uint32_t{data[at]} << 24U) | (std::uint32_t{data[at + 1]} << 16U) |
            (std::uint32_t{data[at + 2]} << 8U) | data[at + 3];
 }
 
 /// Returns the data of the first chunk of this type.
-Bytes find_chunk(const Bytes &png, const std::string &type) {
+Bytes find_chunk(const Bytes& png, const std::string& type) {
     std::size_t at = 8;
     while (at + 8 <= png.size()) {
         const std::size_t size = read_be32(png, at);
@@ -30,7 +30,7 @@ Bytes find_chunk(const Bytes &png, const std::string &type) {
 }
 
 /// Undoes a zlib stream of stored blocks.
-Bytes unstore(const Bytes &stream) {
+Bytes unstore(const Bytes& stream) {
     Bytes out;
     std::size_t at = 2;
     bool last = false;

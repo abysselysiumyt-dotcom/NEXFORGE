@@ -20,10 +20,10 @@ namespace nf::ray::vulkan {
                                                    bool vsync);
 
 /// The size the surface dictates, or else the requested size within its limits.
-[[nodiscard]] VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR &capabilities,
+[[nodiscard]] VkExtent2D choose_extent(const VkSurfaceCapabilitiesKHR& capabilities,
                                        Extent requested);
 
 /// One more than the minimum, so the driver does not make us wait for an image.
-[[nodiscard]] std::uint32_t choose_image_count(const VkSurfaceCapabilitiesKHR &capabilities);
+[[nodiscard]] std::uint32_t choose_image_count(const VkSurfaceCapabilitiesKHR& capabilities);
 
 } // namespace nf::ray::vulkan

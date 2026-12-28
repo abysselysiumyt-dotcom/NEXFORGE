@@ -8,7 +8,7 @@
 
 namespace nf::ray::vulkan {
 
-[[nodiscard]] Result<VkImageView> create_colour_view(const Device &device, VkImage image,
+[[nodiscard]] Result<VkImageView> create_colour_view(const Device& device, VkImage image,
                                                      VkFormat format);
 
 /// A colour image to draw into when there is no window.
@@ -16,11 +16,11 @@ class OffscreenTarget {
   public:
     static constexpr VkFormat format = VK_FORMAT_R8G8B8A8_SRGB;
 
-    [[nodiscard]] static Result<std::unique_ptr<OffscreenTarget>> create(const Device &device,
+    [[nodiscard]] static Result<std::unique_ptr<OffscreenTarget>> create(const Device& device,
                                                                          VkExtent2D extent);
 
-    OffscreenTarget(const OffscreenTarget &) = delete;
-    OffscreenTarget &operator=(const OffscreenTarget &) = delete;
+    OffscreenTarget(const OffscreenTarget&) = delete;
+    OffscreenTarget& operator=(const OffscreenTarget&) = delete;
     /// The GPU must be idle.
     ~OffscreenTarget();
 
@@ -29,9 +29,9 @@ class OffscreenTarget {
     [[nodiscard]] VkExtent2D extent() const { return extent_; }
 
   private:
-    explicit OffscreenTarget(const Device &device) : device_(device) {}
+    explicit OffscreenTarget(const Device& device) : device_(device) {}
 
-    const Device &device_;
+    const Device& device_;
     VkExtent2D extent_{};
     VkImage image_ = VK_NULL_HANDLE;
     VkDeviceMemory memory_ = VK_NULL_HANDLE;
@@ -43,10 +43,10 @@ class ReadbackBuffer {
   public:
     /// Fails for formats other than 8-bit RGBA and BGRA.
     [[nodiscard]] static Result<std::unique_ptr<ReadbackBuffer>>
-    create(const Device &device, VkExtent2D extent, VkFormat format);
+    create(const Device& device, VkExtent2D extent, VkFormat format);
 
-    ReadbackBuffer(const ReadbackBuffer &) = delete;
-    ReadbackBuffer &operator=(const ReadbackBuffer &) = delete;
+    ReadbackBuffer(const ReadbackBuffer&) = delete;
+    ReadbackBuffer& operator=(const ReadbackBuffer&) = delete;
     /// The GPU must have finished copying.
     ~ReadbackBuffer();
 
@@ -57,9 +57,9 @@ class ReadbackBuffer {
     [[nodiscard]] Result<Image> read() const;
 
   private:
-    explicit ReadbackBuffer(const Device &device) : device_(device) {}
+    explicit ReadbackBuffer(const Device& device) : device_(device) {}
 
-    const Device &device_;
+    const Device& device_;
     VkExtent2D extent_{};
     bool swap_red_and_blue_ = false;
     VkBuffer buffer_ = VK_NULL_HANDLE;

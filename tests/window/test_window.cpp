@@ -64,7 +64,7 @@ TEST_CASE_FIXTURE(Fixture, "Resizing the window resizes the output") {
     bool resized = false;
     while (!resized && std::chrono::steady_clock::now() < deadline) {
         platform->wait_events(std::chrono::milliseconds(20));
-        for (const auto &event : window->take_events()) {
+        for (const auto& event : window->take_events()) {
             resized |= std::holds_alternative<platform::FramebufferResized>(event);
         }
         REQUIRE(renderer->render(input()).ok());

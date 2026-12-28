@@ -21,8 +21,8 @@ struct Image {
 
 /// Encodes a PNG. The data is stored without compression, which keeps this
 /// small and dependency-free. It is meant for screenshots and tests.
-[[nodiscard]] Result<std::vector<std::uint8_t>> encode_png(const Image &image);
+[[nodiscard]] Result<std::vector<std::uint8_t>> encode_png(const Image& image);
 
-[[nodiscard]] Status write_png(const std::filesystem::path &path, const Image &image);
+[[nodiscard]] Status write_png(const std::filesystem::path& path, const Image& image);
 
 } // namespace nf

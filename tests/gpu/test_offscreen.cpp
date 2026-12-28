@@ -18,7 +18,7 @@ std::unique_ptr<ray::Renderer> make_renderer() {
     return std::move(renderer).value();
 }
 
-void check_no_validation_messages(const ray::Renderer &renderer) {
+void check_no_validation_messages(const ray::Renderer& renderer) {
     const auto stats = renderer.stats();
     if (!stats.validation_active) {
         MESSAGE("The validation layer is not installed, so API use was not checked");

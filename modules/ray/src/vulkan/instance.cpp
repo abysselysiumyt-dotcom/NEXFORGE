@@ -9,31 +9,31 @@
 namespace nf::ray::vulkan {
 namespace {
 
-constexpr const char *validation_layer = "VK_LAYER_KHRONOS_validation";
+constexpr const char* validation_layer = "VK_LAYER_KHRONOS_validation";
 
 Result<bool> has_validation_layer() {
     auto layers = enumerate<VkLayerProperties>(
-        "vkEnumerateInstanceLayerProperties", [](std::uint32_t *count, VkLayerProperties *data) {
+        "vkEnumerateInstanceLayerProperties", [](std::uint32_t* count, VkLayerProperties* data) {
             return vkEnumerateInstanceLayerProperties(count, data);
         });
     if (!layers) {
         return layers.error();
     }
-    return std::ranges::any_of(layers.value(), [](const VkLayerProperties &layer) {
+    return std::ranges::any_of(layers.value(), [](const VkLayerProperties& layer) {
         return std::strcmp(layer.layerName, validation_layer) == 0;
     });
 }
 
-Result<bool> validation_layer_has_extension(const char *name) {
+Result<bool> validation_layer_has_extension(const char* name) {
     auto extensions = enumerate<VkExtensionProperties>(
         "vkEnumerateInstanceExtensionProperties",
-        [](std::uint32_t *count, VkExtensionProperties *data) {
+        [](std::uint32_t* count, VkExtensionProperties* data) {
             return vkEnumerateInstanceExtensionProperties(validation_layer, count, data);
         });
     if (!extensions) {
         return extensions.error();
     }
-    return std::ranges::any_of(extensions.value(), [name](const VkExtensionProperties &extension) {
+    return std::ranges::any_of(extensions.value(), [name](const VkExtensionProperties& extension) {
         return std::strcmp(extension.extensionName, name) == 0;
     });
 }
@@ -42,8 +42,8 @@ Result<bool> validation_layer_has_extension(const char *name) {
 
 VkBool32 Instance::on_message(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                               VkDebugUtilsMessageTypeFlagsEXT types,
-                              const VkDebugUtilsMessengerCallbackDataEXT *data, void *user_data) {
-    auto &instance = *static_cast<Instance *>(user_data);
+                              const VkDebugUtilsMessengerCallbackDataEXT* data, void* user_data) {
+    auto& instance = *static_cast<Instance*>(user_data);
     const bool from_validation = (types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0;
     LogLevel level = LogLevel::Debug;
     if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
@@ -61,7 +61,7 @@ VkBool32 Instance::on_message(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     return VK_FALSE;
 }
 
-Result<std::unique_ptr<Instance>> Instance::create(const InstanceDesc &desc) {
+Result<std::unique_ptr<Instance>> Instance::create(const InstanceDesc& desc) {
     if (volkInitialize() != VK_SUCCESS) {
         return make_error(ErrorCode::Unsupported,
                           "Vulkan is not installed. Install or update your graphics driver.");
@@ -98,8 +98,8 @@ Result<std::unique_ptr<Instance>> Instance::create(const InstanceDesc &desc) {
     // creation can already be counted.
     std::unique_ptr<Instance> instance(new Instance());
 
-    std::vector<const char *> extensions;
-    for (const std::string &extension : desc.extensions) {
+    std::vector<const char*> extensions;
+    for (const std::string& extension : desc.extensions) {
         extensions.push_back(extension.c_str());
     }
 

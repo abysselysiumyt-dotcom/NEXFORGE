@@ -24,11 +24,11 @@ enum class LogLevel { Trace, Debug, Info, Warning, Error, Critical };
 [[nodiscard]] std::string_view to_string(LogLevel level);
 
 /// The file name without its directories.
-[[nodiscard]] std::string_view source_file_name(const std::source_location &where);
+[[nodiscard]] std::string_view source_file_name(const std::source_location& where);
 
 /// A path as UTF-8 text for messages. Unlike path::string(), this cannot throw
 /// on Windows when the path has characters outside the system code page.
-[[nodiscard]] std::string display_path(const std::filesystem::path &path);
+[[nodiscard]] std::string display_path(const std::filesystem::path& path);
 
 struct LogRecord {
     LogLevel level = LogLevel::Info;
@@ -40,18 +40,18 @@ struct LogRecord {
 
 /// "14:03:27.512Z  INFO  [ray] message". Times are UTC. Warnings and above
 /// also show the source location.
-[[nodiscard]] std::string format_record(const LogRecord &record);
+[[nodiscard]] std::string format_record(const LogRecord& record);
 
 /// Receives log records. The Logger serialises calls, so a sink is never
 /// entered from two threads at once through the same Logger.
 class LogSink {
   public:
     LogSink() = default;
-    LogSink(const LogSink &) = delete;
-    LogSink &operator=(const LogSink &) = delete;
+    LogSink(const LogSink&) = delete;
+    LogSink& operator=(const LogSink&) = delete;
     virtual ~LogSink() = default;
 
-    virtual void write(const LogRecord &record) = 0;
+    virtual void write(const LogRecord& record) = 0;
     virtual void flush() {}
 };
 
@@ -59,7 +59,7 @@ class LogSink {
 class ConsoleSink final : public LogSink {
   public:
     ConsoleSink();
-    void write(const LogRecord &record) override;
+    void write(const LogRecord& record) override;
     void flush() override;
 
   private:
@@ -70,8 +70,8 @@ class ConsoleSink final : public LogSink {
 class FileSink final : public LogSink {
   public:
     [[nodiscard]] static Result<std::shared_ptr<FileSink>>
-    create(const std::filesystem::path &path);
-    void write(const LogRecord &record) override;
+    create(const std::filesystem::path& path);
+    void write(const LogRecord& record) override;
     void flush() override;
 
   private:
@@ -84,7 +84,7 @@ class FileSink final : public LogSink {
 class MemorySink final : public LogSink {
   public:
     explicit MemorySink(std::size_t capacity) : capacity_(capacity) {}
-    void write(const LogRecord &record) override;
+    void write(const LogRecord& record) override;
     /// Safe to call from any thread.
     [[nodiscard]] std::vector<LogRecord> snapshot() const;
 
@@ -98,7 +98,7 @@ class MemorySink final : public LogSink {
 class Logger {
   public:
     void add_sink(std::shared_ptr<LogSink> sink);
-    void remove_sink(const std::shared_ptr<LogSink> &sink);
+    void remove_sink(const std::shared_ptr<LogSink>& sink);
 
     void set_level(LogLevel level) { level_.store(level, std::memory_order_relaxed); }
     [[nodiscard]] LogLevel level() const { return level_.load(std::memory_order_relaxed); }
@@ -115,14 +115,14 @@ class Logger {
 };
 
 /// The process-wide logger. It has no sinks until the application adds one.
-[[nodiscard]] Logger &default_logger();
+[[nodiscard]] Logger& default_logger();
 
 namespace log {
 
 template <typename... Args>
 void message(LogLevel level, std::string_view category,
-             LocatedFormat<std::type_identity_t<Args>...> text, Args &&...args) {
-    Logger &logger = default_logger();
+             LocatedFormat<std::type_identity_t<Args>...> text, Args&&... args) {
+    Logger& logger = default_logger();
     if (logger.enabled(level)) {
         logger.write(level, category, std::format(text.format, std::forward<Args>(args)...),
                      text.where);
@@ -131,27 +131,27 @@ void message(LogLevel level, std::string_view category,
 
 template <typename... Args>
 void debug(std::string_view category, LocatedFormat<std::type_identity_t<Args>...> text,
-           Args &&...args) {
+           Args&&... args) {
     message<Args...>(LogLevel::Debug, category, text, std::forward<Args>(args)...);
 }
 template <typename... Args>
 void info(std::string_view category, LocatedFormat<std::type_identity_t<Args>...> text,
-          Args &&...args) {
+          Args&&... args) {
     message<Args...>(LogLevel::Info, category, text, std::forward<Args>(args)...);
 }
 template <typename... Args>
 void warning(std::string_view category, LocatedFormat<std::type_identity_t<Args>...> text,
-             Args &&...args) {
+             Args&&... args) {
     message<Args...>(LogLevel::Warning, category, text, std::forward<Args>(args)...);
 }
 template <typename... Args>
 void error(std::string_view category, LocatedFormat<std::type_identity_t<Args>...> text,
-           Args &&...args) {
+           Args&&... args) {
     message<Args...>(LogLevel::Error, category, text, std::forward<Args>(args)...);
 }
 
 /// Logs an Error at the place it was created, not where it was handled.
-void error(std::string_view category, const Error &error);
+void error(std::string_view category, const Error& error);
 
 } // namespace log
 } // namespace nf

@@ -10,11 +10,11 @@ namespace nf::ray::vulkan {
 /// Draws the built-in triangle. It will be replaced by mesh rendering.
 class TrianglePass {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<TrianglePass>> create(const Device &device,
+    [[nodiscard]] static Result<std::unique_ptr<TrianglePass>> create(const Device& device,
                                                                       VkFormat colour_format);
 
-    TrianglePass(const TrianglePass &) = delete;
-    TrianglePass &operator=(const TrianglePass &) = delete;
+    TrianglePass(const TrianglePass&) = delete;
+    TrianglePass& operator=(const TrianglePass&) = delete;
     /// The GPU must be idle.
     ~TrianglePass();
 
@@ -25,10 +25,10 @@ class TrianglePass {
     void record(VkCommandBuffer commands, VkExtent2D extent) const;
 
   private:
-    TrianglePass(const Device &device, VkFormat colour_format)
+    TrianglePass(const Device& device, VkFormat colour_format)
         : device_(device), colour_format_(colour_format) {}
 
-    const Device &device_;
+    const Device& device_;
     VkFormat colour_format_;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
     VkPipeline pipeline_ = VK_NULL_HANDLE;

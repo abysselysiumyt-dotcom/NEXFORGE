@@ -64,7 +64,7 @@ struct Options {
 
 std::optional<std::uint32_t> parse_number(std::string_view text) {
     std::uint32_t value = 0;
-    const char *end = text.data() + text.size();
+    const char* end = text.data() + text.size();
     const auto [parsed_to, error] = std::from_chars(text.data(), end, value);
     return error == std::errc{} && parsed_to == end ? std::optional(value) : std::nullopt;
 }
@@ -82,7 +82,7 @@ std::optional<nf::ray::Extent> parse_size(std::string_view text) {
     return nf::ray::Extent{*width, *height};
 }
 
-nf::Result<Options> parse_options(std::span<char *> arguments) {
+nf::Result<Options> parse_options(std::span<char*> arguments) {
     Options options;
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string_view name = arguments[i];
@@ -160,7 +160,7 @@ nf::Status print_gpus() {
     if (gpus.value().empty()) {
         std::puts("No Vulkan GPUs found.");
     }
-    for (const auto &gpu : gpus.value()) {
+    for (const auto& gpu : gpus.value()) {
         const std::string line = std::format(
             "{}: {} ({}, Vulkan {}, {} MiB) - {}", gpu.index, gpu.name,
             nf::ray::to_string(gpu.type), gpu.api_version, gpu.device_memory_bytes / (1024 * 1024),
@@ -170,8 +170,8 @@ nf::Status print_gpus() {
     return {};
 }
 
-nf::Status save_frame(nf::ray::Renderer &renderer, const nf::ray::FrameInput &input,
-                      const std::filesystem::path &path) {
+nf::Status save_frame(nf::ray::Renderer& renderer, const nf::ray::FrameInput& input,
+                      const std::filesystem::path& path) {
     const auto image = renderer.render_and_capture(input);
     if (!image) {
         return image.error();
@@ -186,8 +186,8 @@ nf::Status save_frame(nf::ray::Renderer &renderer, const nf::ray::FrameInput &in
 
 /// Draws until the window closes or the frame limit is reached. `window` and
 /// `platform` are null when running headless.
-nf::Status run_frames(const Options &options, nf::ray::Renderer &renderer,
-                      nf::platform::Platform *platform, nf::platform::Window *window) {
+nf::Status run_frames(const Options& options, nf::ray::Renderer& renderer,
+                      nf::platform::Platform* platform, nf::platform::Window* window) {
     std::uint32_t frames = 0;
     std::uint32_t frames_this_second = 0;
     auto second_start = Clock::now();
@@ -197,11 +197,11 @@ nf::Status run_frames(const Options &options, nf::ray::Renderer &renderer,
         bool take_screenshot = false;
         if (window != nullptr) {
             platform->poll_events();
-            for (const auto &event : window->take_events()) {
+            for (const auto& event : window->take_events()) {
                 if (std::holds_alternative<nf::platform::CloseRequested>(event)) {
                     return {};
                 }
-                if (const auto *key = std::get_if<nf::platform::KeyPressed>(&event)) {
+                if (const auto* key = std::get_if<nf::platform::KeyPressed>(&event)) {
                     if (key->key == nf::platform::Key::Escape) {
                         return {};
                     }
@@ -248,7 +248,7 @@ nf::Status run_frames(const Options &options, nf::ray::Renderer &renderer,
     return {};
 }
 
-nf::Status run(const Options &options) {
+nf::Status run(const Options& options) {
     if (options.list_gpus) {
         return print_gpus();
     }
@@ -316,7 +316,7 @@ void keep_console_open_after_error() {
 
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
     nf::default_logger().add_sink(std::make_shared<nf::ConsoleSink>());
 
     const auto options = parse_options(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));

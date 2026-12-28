@@ -17,8 +17,8 @@ struct LocatedFormat {
     std::source_location where;
 
     template <typename Text>
-        requires std::is_convertible_v<const Text &, std::string_view>
-    consteval LocatedFormat(const Text &text,
+        requires std::is_convertible_v<const Text&, std::string_view>
+    consteval LocatedFormat(const Text& text,
                             std::source_location location = std::source_location::current())
         : format(text), where(location) {}
 };

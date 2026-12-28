@@ -7,8 +7,8 @@
 
 namespace nf::ray::vulkan {
 
-Result<std::unique_ptr<Surface>> Surface::create(const Instance &instance,
-                                                 const platform::VulkanSurfaceProvider &provider) {
+Result<std::unique_ptr<Surface>> Surface::create(const Instance& instance,
+                                                 const platform::VulkanSurfaceProvider& provider) {
     const auto handle = provider.create_surface(instance.handle());
     if (!handle) {
         return handle.error();
@@ -20,11 +20,11 @@ Result<std::unique_ptr<Surface>> Surface::create(const Instance &instance,
 
 Surface::~Surface() { instance_.vk().vkDestroySurfaceKHR(instance_.handle(), handle_, nullptr); }
 
-Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSurfaceKHR surface,
+Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device& device, VkSurfaceKHR surface,
                                                      Extent requested, bool vsync,
-                                                     const Swapchain *previous) {
-    const VolkInstanceTable &instance_vk = device.instance().vk();
-    const VolkDeviceTable &vk = device.vk();
+                                                     const Swapchain* previous) {
+    const VolkInstanceTable& instance_vk = device.instance().vk();
+    const VolkDeviceTable& vk = device.vk();
     const VkPhysicalDevice gpu = device.gpu().handle;
 
     VkSurfaceCapabilitiesKHR capabilities{};
@@ -38,7 +38,7 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSur
 
     const auto formats = enumerate<VkSurfaceFormatKHR>(
         "vkGetPhysicalDeviceSurfaceFormatsKHR",
-        [&](std::uint32_t *count, VkSurfaceFormatKHR *data) {
+        [&](std::uint32_t* count, VkSurfaceFormatKHR* data) {
             return instance_vk.vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, count, data);
         });
     if (!formats) {
@@ -46,7 +46,7 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSur
     }
     const auto modes = enumerate<VkPresentModeKHR>(
         "vkGetPhysicalDeviceSurfacePresentModesKHR",
-        [&](std::uint32_t *count, VkPresentModeKHR *data) {
+        [&](std::uint32_t* count, VkPresentModeKHR* data) {
             return instance_vk.vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, count, data);
         });
     if (!modes) {
@@ -89,7 +89,7 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSur
               "vkCreateSwapchainKHR"));
 
     const auto images =
-        enumerate<VkImage>("vkGetSwapchainImagesKHR", [&](std::uint32_t *count, VkImage *data) {
+        enumerate<VkImage>("vkGetSwapchainImagesKHR", [&](std::uint32_t* count, VkImage* data) {
             return vk.vkGetSwapchainImagesKHR(device.handle(), swapchain->handle_, count, data);
         });
     if (!images) {
@@ -97,7 +97,7 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSur
     }
     for (const VkImage image : images.value()) {
         // Added first and filled in after, so a failure here still cleans up.
-        SwapchainImage &entry = swapchain->images_.emplace_back();
+        SwapchainImage& entry = swapchain->images_.emplace_back();
         entry.image = image;
         const auto view = create_colour_view(device, image, format.format);
         if (!view) {
@@ -117,8 +117,8 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device &device, VkSur
 }
 
 Swapchain::~Swapchain() {
-    const VolkDeviceTable &vk = device_.vk();
-    for (const SwapchainImage &image : images_) {
+    const VolkDeviceTable& vk = device_.vk();
+    for (const SwapchainImage& image : images_) {
         vk.vkDestroySemaphore(device_.handle(), image.render_finished, nullptr);
         vk.vkDestroyImageView(device_.handle(), image.view, nullptr);
     }

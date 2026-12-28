@@ -45,13 +45,13 @@ std::uint32_t adler32(std::span<const std::uint8_t> data) {
     return (b << 16U) | a;
 }
 
-void append_be32(Bytes &out, std::uint32_t value) {
+void append_be32(Bytes& out, std::uint32_t value) {
     for (int shift = 24; shift >= 0; shift -= 8) {
         out.push_back(static_cast<std::uint8_t>((value >> shift) & 0xFFU));
     }
 }
 
-void append_chunk(Bytes &out, std::string_view type, std::span<const std::uint8_t> data) {
+void append_chunk(Bytes& out, std::string_view type, std::span<const std::uint8_t> data) {
     append_be32(out, static_cast<std::uint32_t>(data.size()));
     const std::size_t checked_from = out.size();
     out.insert(out.end(), type.begin(), type.end());
@@ -89,7 +89,7 @@ std::array<std::uint8_t, 4> Image::at(std::uint32_t x, std::uint32_t y) const {
     return {pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]};
 }
 
-Result<Bytes> encode_png(const Image &image) {
+Result<Bytes> encode_png(const Image& image) {
     // Also keeps the IDAT chunk below the format's 2 GiB limit.
     constexpr std::uint32_t max_size = 16384;
     if (image.width == 0 || image.height == 0 || image.width > max_size ||
@@ -126,13 +126,13 @@ Result<Bytes> encode_png(const Image &image) {
     return png;
 }
 
-Status write_png(const std::filesystem::path &path, const Image &image) {
+Status write_png(const std::filesystem::path& path, const Image& image) {
     const auto png = encode_png(image);
     if (!png) {
         return png.error();
     }
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    file.write(reinterpret_cast<const char *>(png.value().data()),
+    file.write(reinterpret_cast<const char*>(png.value().data()),
                static_cast<std::streamsize>(png.value().size()));
     file.close();
     if (!file) {
