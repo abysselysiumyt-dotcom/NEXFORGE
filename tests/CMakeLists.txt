@@ -1,0 +1,46 @@
+# Unit tests need no GPU and no display. GPU and window tests report "Skipped"
+# when the machine cannot run them. Set NEXFORGE_TEST_NO_SKIP=1 to turn a skip
+# into a failure, as CI does.
+
+add_executable(nexforge_unit_tests
+  unit/main.cpp
+  unit/test_gpu_selection.cpp
+  unit/test_image.cpp
+  unit/test_log.cpp
+  unit/test_result.cpp
+  unit/test_swapchain_policy.cpp)
+target_link_libraries(nexforge_unit_tests PRIVATE nexforge::ray volk doctest::doctest)
+target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
+nexforge_configure_target(nexforge_unit_tests)
+add_test(NAME unit COMMAND nexforge_unit_tests)
+
+add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_offscreen.cpp)
+target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::ray doctest::doctest)
+nexforge_configure_target(nexforge_gpu_tests)
+add_test(NAME gpu COMMAND nexforge_gpu_tests)
+
+add_executable(nexforge_window_tests window/main.cpp window/test_window.cpp)
+target_link_libraries(nexforge_window_tests
+  PRIVATE nexforge::platform nexforge::ray doctest::doctest)
+nexforge_configure_target(nexforge_window_tests)
+add_test(NAME window COMMAND nexforge_window_tests)
+
+set_tests_properties(gpu window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+# Window tests move and resize real windows, so nothing else should run then.
+set_tests_properties(window PROPERTIES RUN_SERIAL ON)
+
+if(NEXFORGE_SANITIZE)
+  # The Vulkan loader unloads drivers when an instance is destroyed. Memory that
+  # a driver keeps for its lifetime then looks leaked, so keep drivers loaded.
+  # Leaks in NEXFORGE are still found.
+  set_property(TEST gpu window APPEND PROPERTY
+    ENVIRONMENT VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1)
+endif()
+
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME architecture
+    COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tools/check_architecture.py)
+else()
+  message(WARNING "Python 3 was not found, so the architecture test is not registered.")
+endif()

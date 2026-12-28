@@ -1,0 +1,25 @@
+# Third-party dependencies
+
+CMake downloads these at configure time. Each is pinned to one commit and checked
+against a SHA-256 hash in `third_party/CMakeLists.txt` or
+`cmake/NexforgeGlslang.cmake`. Nothing is copied into this repository except the
+licence texts in `licenses/`.
+
+| Name | Version | Commit | Licence | Used by | In shipped programs |
+| --- | --- | --- | --- | --- | --- |
+| [GLFW](https://github.com/glfw/glfw) | 3.4 | `7b6aead9` | Zlib | `engine/platform` | Yes |
+| [volk](https://github.com/zeux/volk) | SDK 1.4.363.0 | `54fc0d7a` | MIT | `modules/ray` | Yes |
+| [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | SDK 1.4.363.0 | `6802bb47` | Apache-2.0 OR MIT | `modules/ray`, `engine/platform` | Yes |
+| [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359` | MIT | `tests` | No |
+| [glslang](https://github.com/KhronosGroup/glslang) | SDK 1.4.363.0 | `e1b562a8` | Several, see `licenses/glslang.txt` | Build time, only if not installed | No |
+
+GitHub Actions uses `actions/checkout` (MIT).
+
+Planned but not used yet: Dear ImGui, Jolt Physics, a glTF loader, SQLite.
+
+## Changing a dependency
+
+1. Read its changelog and licence.
+2. Update the commit and hash in CMake: `sha256sum` of the downloaded archive.
+3. Update this table and the file in `licenses/`.
+4. Run all the tests on Windows and Linux.

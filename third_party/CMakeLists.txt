@@ -1,0 +1,48 @@
+# Every dependency is pinned to one commit and checked against a SHA-256 hash.
+# When you change one, update third_party/DEPENDENCIES.md in the same commit.
+#
+# To build offline, point CMake at a local copy, for example:
+#   -DFETCHCONTENT_SOURCE_DIR_GLFW=/path/to/glfw
+
+include(FetchContent)
+
+# --- Vulkan headers ----------------------------------------------------------
+set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE INTERNAL "")
+set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE INTERNAL "")
+FetchContent_Declare(vulkan_headers
+  URL https://github.com/KhronosGroup/Vulkan-Headers/archive/6802bb4733b63ed5efd3adb308a6c885ef180ea1.tar.gz
+  URL_HASH SHA256=9044fbb356160e43201dc2094acb44c8a906722a63a35f48fc0f051579db9bb6
+  SYSTEM)
+
+# --- volk: loads the Vulkan library at run time ------------------------------
+# Header discovery is off so that an installed SDK cannot replace the pinned headers.
+set(VOLK_PULL_IN_VULKAN OFF CACHE INTERNAL "")
+FetchContent_Declare(volk
+  URL https://github.com/zeux/volk/archive/54fc0d7a72887cbfc5b030d26897b2b40ac53fb8.tar.gz
+  URL_HASH SHA256=4944450dc3943871a28ce993eaf995309eb29e7000e091309968dba4cd321648
+  SYSTEM)
+
+# --- GLFW: windows and input -------------------------------------------------
+set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "")
+set(GLFW_BUILD_TESTS OFF CACHE INTERNAL "")
+set(GLFW_BUILD_EXAMPLES OFF CACHE INTERNAL "")
+set(GLFW_INSTALL OFF CACHE INTERNAL "")
+FetchContent_Declare(glfw
+  URL https://github.com/glfw/glfw/archive/7b6aead9fb88b3623e3b3725ebb42670cbe4c579.tar.gz
+  URL_HASH SHA256=169d49096e339caabbc12e1762273c5cb9130a535a282ba46cf5c14ab6e55694
+  SYSTEM)
+
+FetchContent_MakeAvailable(vulkan_headers volk glfw)
+target_link_libraries(volk PUBLIC Vulkan::Headers)
+
+# --- doctest: test framework (not linked into the engine) --------------------
+if(NEXFORGE_BUILD_TESTS)
+  set(DOCTEST_WITH_TESTS OFF CACHE INTERNAL "")
+  set(DOCTEST_WITH_MAIN_IN_STATIC_LIB OFF CACHE INTERNAL "")
+  set(DOCTEST_NO_INSTALL ON CACHE INTERNAL "")
+  FetchContent_Declare(doctest
+    URL https://github.com/doctest/doctest/archive/2d0a9359a60c51affe2a9bebb1be1dca47868151.tar.gz
+    URL_HASH SHA256=e64542c4ea68e9f381ccf6eae924cfdd652567c87c142d76fe92644fb4608149
+    SYSTEM)
+  FetchContent_MakeAvailable(doctest)
+endif()
