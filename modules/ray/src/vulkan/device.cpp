@@ -2,6 +2,7 @@
 #include "vulkan/device.hpp"
 
 #include "nexforge/core/log.hpp"
+#include "vulkan/allocator.hpp"
 #include "vulkan/gpu_selection.hpp"
 
 #include <algorithm>
@@ -95,6 +96,13 @@ Status examine(const Instance& instance, VkSurfaceKHR surface, std::uint32_t api
     vk.vkGetPhysicalDeviceFeatures2(gpu.handle, &features);
     if (features13.dynamicRendering == VK_FALSE || features13.synchronization2 == VK_FALSE) {
         reason = "lacks dynamic rendering or synchronization2";
+        return {};
+    }
+
+    VkFormatProperties depth{};
+    vk.vkGetPhysicalDeviceFormatProperties(gpu.handle, depth_format, &depth);
+    if ((depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) == 0) {
+        reason = "lacks 32-bit depth buffers";
         return {};
     }
 
@@ -212,11 +220,19 @@ Result<std::unique_ptr<Device>> Device::create(const Instance& instance, VkSurfa
     vkGetDeviceProcAddr = vk.vkGetDeviceProcAddr;
     volkLoadDeviceTable(&device->vk_, device->handle_);
     device->vk_.vkGetDeviceQueue(device->handle_, device->gpu_.queue_family, 0, &device->queue_);
-    vk.vkGetPhysicalDeviceMemoryProperties(device->gpu_.handle, &device->memory_);
+
+    const auto allocator = create_allocator(*device);
+    if (!allocator) {
+        return allocator.error();
+    }
+    device->allocator_ = allocator.value();
     return device;
 }
 
 Device::~Device() {
+    if (allocator_ != nullptr) {
+        destroy_allocator(allocator_);
+    }
     if (handle_ != VK_NULL_HANDLE) {
         vk_.vkDestroyDevice(handle_, nullptr);
     }
@@ -224,28 +240,6 @@ Device::~Device() {
 
 Status Device::wait_idle() const {
     return check(vk_.vkDeviceWaitIdle(handle_), "vkDeviceWaitIdle");
-}
-
-Result<VkDeviceMemory> Device::allocate(const VkMemoryRequirements& requirements,
-                                        VkMemoryPropertyFlags properties) const {
-    for (std::uint32_t i = 0; i < memory_.memoryTypeCount; ++i) {
-        const bool allowed = (requirements.memoryTypeBits & (1U << i)) != 0;
-        const bool has_properties =
-            (memory_.memoryTypes[i].propertyFlags & properties) == properties;
-        if (!allowed || !has_properties) {
-            continue;
-        }
-        VkMemoryAllocateInfo info{};
-        info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        info.allocationSize = requirements.size;
-        info.memoryTypeIndex = i;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
-        NF_RETURN_IF_ERROR(
-            check(vk_.vkAllocateMemory(handle_, &info, nullptr, &memory), "vkAllocateMemory"));
-        return memory;
-    }
-    return make_error(ErrorCode::Graphics, "This GPU has no memory type with properties {:#x}",
-                      static_cast<std::uint32_t>(properties));
 }
 
 } // namespace nf::ray::vulkan

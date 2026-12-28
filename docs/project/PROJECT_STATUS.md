@@ -1,14 +1,17 @@
 # Project status
 
-Last updated: 2026-12-28. Foundation 0.1, step 1 of 9 is done.
+Last updated: 2026-12-28. Foundation 0.1, steps 1 and 2 of 9 are done.
 
 ## What works
 
 - Builds with pinned dependencies. The Vulkan SDK is not needed.
-- Logging to console, file and memory. Errors with codes, messages and locations.
-- Opens a window; handles resizing, closing and keys.
+- Logging, errors, math, and handles that detect use after destruction.
+- Opens a window; handles resizing, closing, a few keys and the mouse.
 - Finds GPUs, explains why one is unsuitable, and picks the best one.
-- Draws a triangle with Vulkan 1.3, in a window or offscreen.
+- Draws meshes with position, rotation, scale and colour, with a depth buffer and a
+  simple fixed light, in a window or offscreen.
+- Makes cubes, spheres and planes.
+- An orbit camera with orbit, pan and zoom.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
 
@@ -16,19 +19,17 @@ Last updated: 2026-12-28. Foundation 0.1, step 1 of 9 is done.
 
 ## What does not exist yet
 
-Everything else. In particular: the editor, scenes, entities, meshes, camera,
-textures, materials, lighting, asset import, physics, projects, profiling, scripting
-and plugins. Of the core systems in the plan, only logging, error reporting and part
-of the platform layer exist.
+Everything else. In particular: the editor, scenes, entities, textures, materials, real
+light sources, asset import, physics, projects, profiling, scripting and plugins.
 
-## Last session (2026-12-28)
+## Sessions
 
-First session. It created the repository and all of the above.
+**2026-12-28, second.** Step 2: math, meshes, GPU memory, depth buffer, mouse and camera.
+The test for freeing meshes safely did not detect the mistake it was written for, because
+uploading a mesh waits for the GPU. It was found by breaking the code on purpose. Do that
+for every new test that guards against a timing problem.
 
-Two problems worth remembering:
-
-- Synchronisation validation found that the barrier before presenting was not linked
-  to the semaphore that presenting waits for. The picture looked right anyway. The
-  barrier was fixed, and validation is now part of the tests.
-- The leak checker blamed NEXFORGE for memory that the Vulkan driver keeps. The
-  `asan` tests now keep drivers loaded, which removes the false report.
+**2026-12-28, first.** Repository, build system, window, Vulkan, first triangle.
+Synchronisation validation found a barrier that was not linked to the semaphore that
+presenting waits for, although the picture looked right. The leak checker blamed NEXFORGE
+for memory that the driver keeps; the `asan` tests now keep drivers loaded.

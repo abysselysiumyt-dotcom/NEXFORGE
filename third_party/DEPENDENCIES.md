@@ -10,6 +10,7 @@ licence texts in `licenses/`.
 | [GLFW](https://github.com/glfw/glfw) | 3.4 | `7b6aead9` | Zlib | `engine/platform` | Yes |
 | [volk](https://github.com/zeux/volk) | SDK 1.4.363.0 | `54fc0d7a` | MIT | `modules/ray` | Yes |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | SDK 1.4.363.0 | `6802bb47` | Apache-2.0 OR MIT | `modules/ray`, `engine/platform` | Yes |
+| [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator) | 3.5.0 | `0f1a757d` | MIT | `modules/ray` | Yes |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359` | MIT | `tests` | No |
 | [glslang](https://github.com/KhronosGroup/glslang) | SDK 1.4.363.0 | `e1b562a8` | Several, see `licenses/glslang.txt` | Build time, only if not installed | No |
 

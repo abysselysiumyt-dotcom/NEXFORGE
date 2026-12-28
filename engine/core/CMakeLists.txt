@@ -6,7 +6,8 @@ add_library(nexforge_core STATIC
   src/assert.cpp
   src/error.cpp
   src/image.cpp
-  src/log.cpp)
+  src/log.cpp
+  src/math.cpp)
 add_library(nexforge::core ALIAS nexforge_core)
 
 target_include_directories(nexforge_core PUBLIC include)

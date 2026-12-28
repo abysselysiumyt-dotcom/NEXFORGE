@@ -5,8 +5,8 @@ GitHub issue with the label `good first issue`, and remove it here when it is do
 
 ## 1. Report how NEXFORGE runs on your computer
 
-No programming needed. Build NEXFORGE, run `nexforge_triangle --list-gpus` and
-`nexforge_triangle --verbose`, resize and minimise the window, and add a row to the
+No programming needed. Build NEXFORGE, run `nexforge_shapes --list-gpus` and
+`nexforge_shapes --verbose`, resize and minimise the window, and add a row to the
 table in `docs/project/BUILD_STATUS.md`.
 
 ## 2. Accept any file name on the Windows command line
@@ -15,7 +15,7 @@ table in `docs/project/BUILD_STATUS.md`.
 English system. Read the arguments as UTF-16 with `CommandLineToArgvW` and convert
 them.
 
-*Files:* `examples/triangle/main.cpp`. *Done when:* `--capture परीक्षण.png` works on
+*Files:* `examples/common/example_app.cpp`. *Done when:* `--capture परीक्षण.png` works on
 Windows.
 
 ## 3. Keep drawing while the window is resized on Windows
@@ -23,7 +23,7 @@ Windows.
 Windows blocks the event loop during a drag. GLFW calls the refresh callback during it.
 Pass that on as a new event or callback, and draw from it.
 
-*Files:* `engine/platform`, `examples/triangle/main.cpp`.
+*Files:* `engine/platform`, `examples/common/example_app.cpp`.
 
 ## 4. Show minimum, average and maximum frame time
 
@@ -41,3 +41,9 @@ name every object NEXFORGE creates. It should do nothing when validation is off.
 ## 6. Test another Linux distribution
 
 Build on Fedora, Arch or Debian and add the package names to `docs/building.md`.
+
+## 7. Add a cylinder and a cone
+
+*Files:* `engine/geometry/src/primitives.cpp`. *Done when:* both pass the same checks as
+the cube and sphere in `tests/unit/test_geometry.cpp` (closed, facing outwards, right
+volume), and the shapes example shows them.

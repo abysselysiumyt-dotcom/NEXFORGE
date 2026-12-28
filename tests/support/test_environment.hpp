@@ -43,7 +43,25 @@ inline ray::Validation validation_mode() {
     return skipping_forbidden() ? ray::Validation::Required : ray::Validation::IfAvailable;
 }
 
-/// Checks positions and colours of the built-in triangle on a black background.
+/// The first NEXFORGE triangle, given directly in clip space. Red is at the top,
+/// blue on the left and green on the right.
+inline geometry::MeshData triangle_mesh() {
+    const Vec3 normal{0.0F, 0.0F, 1.0F};
+    return {{{{0.0F, -0.6F, 0.5F}, normal, {1.0F, 0.0F, 0.0F}},
+             {{-0.6F, 0.6F, 0.5F}, normal, {0.0F, 0.0F, 1.0F}},
+             {{0.6F, 0.6F, 0.5F}, normal, {0.0F, 1.0F, 0.0F}}},
+            {0, 1, 2}};
+}
+
+/// Creates the triangle and an item that draws it unlit.
+inline ray::DrawItem add_triangle(ray::Renderer& renderer) {
+    ray::DrawItem item;
+    item.mesh = renderer.create_mesh(triangle_mesh()).value();
+    item.lit = false;
+    return item;
+}
+
+/// Checks positions and colours of that triangle on a black background.
 /// Fractions rather than pixels, so that it works at any size.
 inline std::string find_triangle_problem(const Image& image) {
     const auto pixel = [&](double x, double y) {

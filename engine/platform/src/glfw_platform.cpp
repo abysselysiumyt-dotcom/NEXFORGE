@@ -30,6 +30,19 @@ Key to_key(int glfw_key) {
     }
 }
 
+MouseButton to_mouse_button(int glfw_button) {
+    switch (glfw_button) {
+    case GLFW_MOUSE_BUTTON_LEFT:
+        return MouseButton::Left;
+    case GLFW_MOUSE_BUTTON_RIGHT:
+        return MouseButton::Right;
+    case GLFW_MOUSE_BUTTON_MIDDLE:
+        return MouseButton::Middle;
+    default:
+        return MouseButton::Other;
+    }
+}
+
 Size to_size(int width, int height) {
     return {static_cast<std::uint32_t>(width > 0 ? width : 0),
             static_cast<std::uint32_t>(height > 0 ? height : 0)};
@@ -47,6 +60,16 @@ class GlfwWindow final : public Window {
         });
         glfwSetFramebufferSizeCallback(handle_, [](GLFWwindow* window, int width, int height) {
             from(window).events_.emplace_back(FramebufferResized{to_size(width, height)});
+        });
+        glfwSetMouseButtonCallback(handle_, [](GLFWwindow* window, int button, int action, int) {
+            from(window).events_.emplace_back(
+                MouseButtonChanged{to_mouse_button(button), action == GLFW_PRESS});
+        });
+        glfwSetCursorPosCallback(handle_, [](GLFWwindow* window, double x, double y) {
+            from(window).add_mouse_move(x, y);
+        });
+        glfwSetScrollCallback(handle_, [](GLFWwindow* window, double, double steps) {
+            from(window).events_.emplace_back(MouseScrolled{static_cast<float>(steps)});
         });
         glfwSetKeyCallback(handle_, [](GLFWwindow* window, int key, int, int action, int) {
             if (action != GLFW_RELEASE) {
@@ -97,6 +120,18 @@ class GlfwWindow final : public Window {
     }
 
   private:
+    /// GLFW reports screen coordinates, which are not pixels on every system.
+    void add_mouse_move(double x, double y) {
+        int width = 0;
+        int height = 0;
+        glfwGetWindowSize(handle_, &width, &height);
+        if (width > 0 && height > 0) {
+            const Size pixels = framebuffer_size();
+            events_.emplace_back(MouseMoved{static_cast<float>(x * pixels.width / width),
+                                            static_cast<float>(y * pixels.height / height)});
+        }
+    }
+
     static GlfwWindow& from(GLFWwindow* window) {
         return *static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
     }

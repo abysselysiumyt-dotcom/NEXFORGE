@@ -4,18 +4,23 @@
 
 add_executable(nexforge_unit_tests
   unit/main.cpp
+  unit/test_geometry.cpp
   unit/test_gpu_selection.cpp
+  unit/test_handle_pool.cpp
   unit/test_image.cpp
   unit/test_log.cpp
+  unit/test_math.cpp
+  unit/test_orbit_camera.cpp
   unit/test_result.cpp
   unit/test_swapchain_policy.cpp)
-target_link_libraries(nexforge_unit_tests PRIVATE nexforge::ray volk doctest::doctest)
+target_link_libraries(nexforge_unit_tests
+  PRIVATE nexforge::geometry nexforge::ray nexforge::scene volk doctest::doctest)
 target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
 nexforge_configure_target(nexforge_unit_tests)
 add_test(NAME unit COMMAND nexforge_unit_tests)
 
-add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_offscreen.cpp)
-target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::ray doctest::doctest)
+add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp)
+target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::ray nexforge::scene doctest::doctest)
 nexforge_configure_target(nexforge_gpu_tests)
 add_test(NAME gpu COMMAND nexforge_gpu_tests)
 

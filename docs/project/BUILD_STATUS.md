@@ -5,7 +5,7 @@ Last updated: 2026-12-28. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (27 cases), GPU (7), window (4) and
+All with warnings as errors. "All" means the unit (47 cases), GPU (14), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -13,10 +13,11 @@ architecture tests.
 | Ubuntu 24.04, GCC 13.3, debug | llvmpipe (software), Mesa 25.2.8 | All pass | Active, silent |
 | Ubuntu 24.04, Clang 18.1, release | llvmpipe | All pass | Active, silent |
 | Ubuntu 24.04, GCC 13.3, address and undefined-behaviour sanitizers | llvmpipe | All pass | Active, silent |
-| Ubuntu 24.04, no shader compiler installed (glslang built from source) | llvmpipe | All pass | Active, silent |
+| Ubuntu 24.04, no shader compiler installed (glslang built from source) | llvmpipe | All passed at step 1, not repeated since | Active, silent |
 | Windows x64 program made with MinGW-w64 GCC 13, run in Wine 9.0 | llvmpipe | Unit, GPU and window pass | Not available |
 
-The Windows and Linux programs produced identical pixels at 1280x720. Windows were shown
+The Windows and Linux programs produced identical pixels at 1280x720. Mouse control was tested
+on Linux with simulated input. Windows were shown
 on a virtual X11 display (Xvfb), not a real desktop.
 
 Speed was not benchmarked, because a software GPU says nothing about real ones.

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+
+// NEXFORGE conventions, used everywhere:
+//   * World space is right-handed: +X right, +Y up, +Z towards the viewer.
+//   * One unit is one metre. Angles are in radians.
+//   * Vectors are columns, so `a * b * v` applies b first.
+//   * Matrices are stored column by column, as shaders expect.
+//   * Triangles are counter-clockwise when seen from outside.
+//   * Depth is reversed: 1 at the near plane, 0 at infinity.
+namespace nf {
+
+struct Vec3 {
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+
+    friend constexpr bool operator==(const Vec3&, const Vec3&) = default;
+    friend constexpr Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+    friend constexpr Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+    friend constexpr Vec3 operator-(Vec3 v) { return {-v.x, -v.y, -v.z}; }
+    friend constexpr Vec3 operator*(Vec3 v, float s) { return {v.x * s, v.y * s, v.z * s}; }
+    friend constexpr Vec3 operator*(float s, Vec3 v) { return v * s; }
+};
+
+[[nodiscard]] constexpr float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+[[nodiscard]] constexpr Vec3 cross(Vec3 a, Vec3 b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+[[nodiscard]] inline float length(Vec3 v) { return std::sqrt(dot(v, v)); }
+
+/// The vector must not have length zero.
+[[nodiscard]] inline Vec3 normalise(Vec3 v) { return v * (1.0F / length(v)); }
+
+[[nodiscard]] inline bool is_finite(Vec3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+[[nodiscard]] constexpr float radians(float degrees) {
+    return degrees * std::numbers::pi_v<float> / 180.0F;
+}
+
+struct Vec4 {
+    float x = 0.0F;
+    float y = 0.0F;
+    float z = 0.0F;
+    float w = 0.0F;
+
+    friend constexpr bool operator==(const Vec4&, const Vec4&) = default;
+};
+
+/// 4x4 matrix. The default is the identity.
+struct Mat4 {
+    std::array<float, 16> elements{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+    [[nodiscard]] constexpr float& at(std::size_t row, std::size_t column) {
+        return elements[column * 4 + row];
+    }
+    [[nodiscard]] constexpr float at(std::size_t row, std::size_t column) const {
+        return elements[column * 4 + row];
+    }
+
+    friend constexpr bool operator==(const Mat4&, const Mat4&) = default;
+};
+
+[[nodiscard]] Mat4 operator*(const Mat4& a, const Mat4& b);
+[[nodiscard]] Vec4 operator*(const Mat4& m, Vec4 v);
+
+/// Applies the matrix to a position. Divides by w, so projections work too.
+[[nodiscard]] Vec3 transform_point(const Mat4& m, Vec3 point);
+/// Applies the matrix to a direction, ignoring translation.
+[[nodiscard]] Vec3 transform_direction(const Mat4& m, Vec3 direction);
+
+[[nodiscard]] Mat4 translation(Vec3 offset);
+[[nodiscard]] Mat4 scaling(Vec3 factors);
+/// Counter-clockwise when the axis points at the viewer. The axis need not have
+/// length 1 but must not have length 0.
+[[nodiscard]] Mat4 rotation(Vec3 axis, float angle);
+
+/// Determinant of the upper left 3x3 part. Negative when the matrix mirrors.
+[[nodiscard]] float determinant3(const Mat4& m);
+
+/// The 3x3 matrix for normals, as columns. Results need normalising. Unlike an
+/// inverse, this is also defined for matrices that flatten an axis.
+[[nodiscard]] std::array<Vec3, 3> normal_matrix(const Mat4& m);
+
+/// World to view space, looking from `eye` to `target`. The view direction must
+/// not be parallel to `up`.
+[[nodiscard]] Mat4 look_at(Vec3 eye, Vec3 target, Vec3 up);
+
+/// View to Vulkan clip space, with reversed depth and no far plane.
+/// `aspect` is width divided by height.
+[[nodiscard]] Mat4 perspective(float vertical_fov, float aspect, float near_plane);
+
+} // namespace nf

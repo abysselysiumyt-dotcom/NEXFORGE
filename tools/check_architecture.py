@@ -19,11 +19,16 @@ ROOT = Path(__file__).resolve().parent.parent
 # Module name -> (folder, NEXFORGE headers it may include besides its own).
 MODULES = {
     "core": ("engine/core", []),
+    "geometry": ("engine/geometry", ["nexforge/core/"]),
+    "scene": ("engine/scene", ["nexforge/core/"]),
     "platform": ("engine/platform", ["nexforge/core/"]),
-    "ray": ("modules/ray", ["nexforge/core/", "nexforge/platform/vulkan_surface.hpp"]),
+    "ray": (
+        "modules/ray",
+        ["nexforge/core/", "nexforge/geometry/", "nexforge/platform/vulkan_surface.hpp"],
+    ),
 }
 
-BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|d3d|dxgi|Metal/)", re.IGNORECASE)
+BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|d3d|dxgi|Metal/)", re.IGNORECASE)
 EDITOR_LIBRARIES = re.compile(r"^(imgui|nexforge/(editor|studio)/)", re.IGNORECASE)
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 

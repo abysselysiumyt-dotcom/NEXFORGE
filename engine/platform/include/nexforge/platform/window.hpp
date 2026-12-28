@@ -23,6 +23,8 @@ struct Size {
 /// needs a new key.
 enum class Key { Unknown, Escape, F12 };
 
+enum class MouseButton { Left, Right, Middle, Other };
+
 struct CloseRequested {};
 struct FramebufferResized {
     Size size;
@@ -32,7 +34,23 @@ struct KeyPressed {
     bool repeated = false;
 };
 
-using Event = std::variant<CloseRequested, FramebufferResized, KeyPressed>;
+struct MouseButtonChanged {
+    MouseButton button = MouseButton::Other;
+    bool pressed = false;
+};
+/// In framebuffer pixels from the top left. While a button is held, positions
+/// outside the window are reported too.
+struct MouseMoved {
+    float x = 0.0F;
+    float y = 0.0F;
+};
+/// Positive when the wheel turns away from the user. Touchpads send fractions.
+struct MouseScrolled {
+    float steps = 0.0F;
+};
+
+using Event = std::variant<CloseRequested, FramebufferResized, KeyPressed, MouseButtonChanged,
+                           MouseMoved, MouseScrolled>;
 
 struct WindowDesc {
     std::string title = "NEXFORGE";

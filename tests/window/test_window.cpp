@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
 
 using namespace nf;
@@ -14,6 +15,7 @@ struct Fixture {
     std::unique_ptr<platform::Platform> platform;
     std::unique_ptr<platform::Window> window;
     std::unique_ptr<ray::Renderer> renderer;
+    std::array<ray::DrawItem, 1> draws;
 
     Fixture() {
         platform = std::move(platform::Platform::create()).value();
@@ -26,11 +28,12 @@ struct Fixture {
             FAIL(created.error().describe());
         }
         renderer = std::move(created).value();
+        draws = {test::add_triangle(*renderer)};
     }
 
     [[nodiscard]] ray::FrameInput input() const {
         const auto size = window->framebuffer_size();
-        return {{size.width, size.height}, {}};
+        return {{size.width, size.height}, {}, {}, draws};
     }
 };
 

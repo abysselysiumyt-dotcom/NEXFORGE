@@ -7,6 +7,12 @@
 #include <optional>
 #include <vector>
 
+// Declared here so that only allocator.cpp needs the memory library's header.
+struct VmaAllocator_T;
+struct VmaAllocation_T;
+using VmaAllocator = VmaAllocator_T*;
+using VmaAllocation = VmaAllocation_T*;
+
 namespace nf::ray::vulkan {
 
 /// A physical device together with what NEXFORGE needs to know about it.
@@ -16,6 +22,9 @@ struct PhysicalGpu {
     std::uint32_t queue_family = 0; ///< Valid only when info.rejection_reason is empty.
     std::uint32_t max_image_size = 0;
 };
+
+/// Reversed depth needs floating point to benefit from it.
+inline constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 
 /// `surface` may be null, in which case presenting is not required.
 [[nodiscard]] Result<std::vector<PhysicalGpu>> find_gpus(const Instance& instance,
@@ -37,11 +46,9 @@ class Device {
     [[nodiscard]] const Instance& instance() const { return instance_; }
     [[nodiscard]] const VolkDeviceTable& vk() const { return vk_; }
 
-    [[nodiscard]] Status wait_idle() const;
+    [[nodiscard]] VmaAllocator allocator() const { return allocator_; }
 
-    /// Allocates memory that satisfies the requirements and has these properties.
-    [[nodiscard]] Result<VkDeviceMemory> allocate(const VkMemoryRequirements& requirements,
-                                                  VkMemoryPropertyFlags properties) const;
+    [[nodiscard]] Status wait_idle() const;
 
   private:
     Device(const Instance& instance, PhysicalGpu gpu) : instance_(instance), gpu_(std::move(gpu)) {}
@@ -51,7 +58,7 @@ class Device {
     VkDevice handle_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
     VolkDeviceTable vk_{};
-    VkPhysicalDeviceMemoryProperties memory_{};
+    VmaAllocator allocator_ = nullptr;
 };
 
 } // namespace nf::ray::vulkan

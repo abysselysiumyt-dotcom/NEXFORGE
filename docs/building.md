@@ -1,6 +1,6 @@
 # Building NEXFORGE
 
-The first configure downloads about 7 MB of source code. After that you can work
+The first configure downloads about 8 MB of source code. After that you can work
 offline.
 
 ## Windows
@@ -13,7 +13,7 @@ Then, from the "x64 Native Tools Command Prompt for VS 2022":
 cmake --preset vs2022
 cmake --build --preset vs2022-debug
 ctest --preset vs2022-debug
-build\vs2022\bin\Debug\nexforge_triangle.exe
+build\vs2022\bin\Debug\nexforge_shapes.exe
 ```
 
 You can also open the folder in Visual Studio and pick the preset there.

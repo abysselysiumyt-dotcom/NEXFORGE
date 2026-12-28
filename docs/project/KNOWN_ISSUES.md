@@ -17,12 +17,17 @@ These block a public launch, not development.
 - A real GPU of any brand, and any real Windows PC.
 - Visual Studio (MSVC). The presets and CI job are written but have never run.
 - GitHub Actions. The workflow was checked with a linter only.
-- Wayland, high-DPI screens, several monitors, minimising by hand.
+- Wayland, high-DPI screens, several monitors, minimising by hand, touchpads.
+
+- What the tests can miss: Ubuntu 24.04's validation layer (1.3.275) does not notice when
+  the depth image is never put into the right layout. A newer one from the Vulkan SDK may.
+  Wrong ordering between frames is detected.
 
 ## Limitations
 
-- Each Vulkan resource gets its own memory allocation. This is fine for the few there
-  are now. It must change before meshes (see NEXT_TASKS).
+- Uploading a mesh waits for the GPU. This is fine while loading, but not during play.
+- The light is a fixed preview light. There are no shadows and no anti-aliasing.
+- Objects are neither culled nor batched. Each one is its own draw call.
 - Resizing waits for the GPU to go idle. After that wait a presentation may in theory
   still use a semaphore that is about to be destroyed. Vulkan offers no way to know
   without `VK_KHR_swapchain_maintenance1`. We have not seen it cause a problem.

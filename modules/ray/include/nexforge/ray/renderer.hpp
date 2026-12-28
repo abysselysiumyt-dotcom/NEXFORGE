@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "nexforge/core/handle_pool.hpp"
 #include "nexforge/core/image.hpp"
+#include "nexforge/core/math.hpp"
 #include "nexforge/core/result.hpp"
+#include "nexforge/geometry/mesh_data.hpp"
 #include "nexforge/platform/vulkan_surface.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,10 +62,25 @@ struct RendererDesc {
     std::optional<std::uint32_t> gpu_index;
 };
 
+struct MeshTag;
+/// Refers to a mesh that a Renderer owns. Use it only with that renderer.
+using MeshHandle = Handle<MeshTag>;
+
+struct DrawItem {
+    MeshHandle mesh;
+    Mat4 transform;                ///< Object to world space. May mirror and scale unevenly.
+    Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light. Multiplied with the vertex colours.
+    bool lit = true;               ///< Unlit objects show their colour unchanged.
+};
+
 struct FrameInput {
     /// Output size in pixels. For a window, its current framebuffer size.
     Extent extent;
     Colour clear_colour;
+    /// World to clip space, for example from OrbitCamera::view_projection().
+    Mat4 view_projection;
+    /// What to draw, in any order. Only used during the call.
+    std::span<const DrawItem> draws;
 };
 
 enum class FrameOutcome {
@@ -72,6 +91,7 @@ enum class FrameOutcome {
 struct RendererStats {
     std::uint64_t frames_rendered = 0;
     std::uint64_t target_rebuilds = 0; ///< Swapchain or offscreen target re-creations.
+    std::size_t meshes = 0;            ///< Created and not destroyed.
     bool validation_active = false;
     std::uint64_t validation_errors = 0;
     std::uint64_t validation_warnings = 0;
@@ -80,7 +100,7 @@ struct RendererStats {
 /// Lists the GPUs in this machine, including ones NEXFORGE cannot use.
 [[nodiscard]] Result<std::vector<GpuInfo>> list_gpus();
 
-/// Draws frames. At this stage the scene is a single built-in triangle.
+/// Draws frames of opaque meshes with a fixed preview light.
 /// Use from one thread at a time.
 class Renderer {
   public:
@@ -91,6 +111,13 @@ class Renderer {
     /// Waits for the GPU to finish before releasing anything.
     ~Renderer();
 
+    /// Copies a mesh to the GPU and waits for it, so do this while loading rather
+    /// than every frame.
+    [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data);
+    /// Frames already being drawn may still use the mesh; its memory is freed after.
+    [[nodiscard]] Status destroy_mesh(MeshHandle mesh);
+
+    /// Fails without drawing anything if an item's mesh does not exist.
     [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input);
 
     /// Renders a frame, waits for it and returns its pixels. Slow: it is meant

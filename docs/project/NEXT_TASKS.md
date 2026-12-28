@@ -1,39 +1,37 @@
 # Next tasks
 
-## Before new features
+## Before the editor
 
 Only the founder can do these:
 
-1. Run `nexforge_triangle` on a real GPU and record the result in
+1. Run `nexforge_shapes` on a real GPU and record the result in
    [BUILD_STATUS.md](BUILD_STATUS.md). So far only a software GPU has been used.
 2. Create the GitHub repository, push, and check that CI passes. The Visual Studio
    build has never been run.
 3. Deal with the "Founder decisions" in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-## Next: Foundation 0.1, step 2 (meshes and camera)
+## Next: Foundation 0.1, step 3 (scene)
 
-In this order. Each item is one pull request with its tests.
+In this order, all in `engine/scene`. Each item is one pull request with its tests.
 
-1. **GPU memory.** Decide between Vulkan Memory Allocator (MIT) and our own allocator,
-   and record it as ADR-0010. The current `Device::allocate` makes one allocation per
-   resource, and drivers limit how many there can be.
-2. **Vertex and index buffers.** Upload through a staging buffer. Move the triangle
-   into a real vertex buffer.
-   *Test:* the existing triangle tests pass unchanged.
-3. **Math.** Choose GLM (MIT) or a small own library. Fix and write down the
-   conventions: right-handed, Y up, metres, column vectors.
-   *Test:* known values for transforms and projections, and inverse round trips.
-4. **Depth buffer**, using reversed Z.
-   *Test:* two overlapping quads give the same image in either draw order.
-5. **Mesh handles.** A `Renderer` interface to create, draw and destroy meshes, with
-   handles that detect use after destruction.
-   *Test:* using a destroyed handle returns an error.
-6. **Cube, sphere and plane generators.**
-   *Test:* normals have length 1, triangles face outwards, the sphere is closed.
-7. **Camera.** Orbit, pan and zoom. This needs mouse events in `platform`.
-   *Test:* camera math without a window, and a reference image of a cube.
+1. **Decide how entities are stored** and record it as ADR-0013: EnTT (MIT) or our own.
+   Also decide the file format for scenes: a readable text format that merges well in Git.
+2. **Entities with stable IDs.** An ID that stays the same when a scene is saved, loaded
+   or moved to another computer, separate from the fast handle used in memory.
+   *Test:* IDs survive a round trip and never repeat in a million creations.
+3. **Components:** name, transform (position, rotation, scale), mesh, colour. This needs
+   quaternions in `math.hpp`.
+4. **Hierarchy.** Parents and children; world transforms; moving a child to another
+   parent.
+   *Test:* an entity cannot become its own ancestor; destroying a parent destroys its
+   children; changing the parent can keep the world position.
+5. **Saving and loading**, with a format version from the first day.
+   *Test:* save, load and save again gives identical bytes; damaged files give an error
+   that says where, and never a crash.
+6. **Drawing a scene.** Turn entities into draw items, and make the shapes example load
+   its scene from a file.
+   *Test:* the picture is identical to today's.
 
-Step 2 is done when an example shows a cube, a sphere and a plane that you can orbit
-around, with silent validation, on Windows and Linux.
+Step 3 is done when the shapes example shows a scene from a file, on Windows and Linux.
 
-Do not start the editor before this. A viewport with nothing to show cannot be tested.
+Then comes step 4, the first Studio window with Dear ImGui.

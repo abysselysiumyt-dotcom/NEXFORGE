@@ -6,12 +6,12 @@ NEXFORGE is an open-source game engine and 3D creation platform, developed in
 India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
-> **Status: very early.** NEXFORGE opens a window and draws one triangle with
-> Vulkan. There is no editor, no scene and no asset import yet. You cannot make
+> **Status: very early.** NEXFORGE opens a window and draws simple shapes with Vulkan,
+> seen through a camera you can move. There is no editor, no scene and no import yet. You cannot make
 > a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
-![The first triangle](docs/images/first_triangle.png)
+![A cube, a sphere and a plane](docs/images/shapes.png)
 
 ## Build and run
 
@@ -24,7 +24,7 @@ driver. The Vulkan SDK is optional. Everything used is free.
 ```
 cmake --preset vs2022
 cmake --build --preset vs2022-debug
-build\vs2022\bin\Debug\nexforge_triangle.exe
+build\vs2022\bin\Debug\nexforge_shapes.exe
 ```
 
 **Linux** (Ubuntu 24.04; [other systems](docs/building.md)):
@@ -35,19 +35,22 @@ sudo apt install build-essential cmake ninja-build git glslang-tools \
   libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
 cmake --preset debug
 cmake --build --preset debug
-./build/debug/bin/nexforge_triangle
+./build/debug/bin/nexforge_shapes
 ```
 
 Run the tests with `ctest --preset debug` (or `vs2022-debug`).
 
-If it does not start, `nexforge_triangle --list-gpus` says which GPUs were found
+Drag with the left mouse button to orbit and with the right one to pan. The wheel
+zooms. If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
 ## Where things are
 
 | Folder | Contents |
 | --- | --- |
-| `engine/core` | Logging, errors, images. Standard library only. |
+| `engine/core` | Logging, errors, math, images. Standard library only. |
+| `engine/geometry` | Mesh data and shape generators |
+| `engine/scene` | Cameras; later entities and the scene |
 | `engine/platform` | Windows and input |
 | `modules/ray` | NEXFORGE Ray, the renderer |
 | `editor` | NEXFORGE Studio. Not started. |

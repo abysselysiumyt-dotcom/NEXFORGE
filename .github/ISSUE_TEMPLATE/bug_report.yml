@@ -21,7 +21,7 @@ body:
     id: system
     attributes:
       label: Your system
-      description: Operating system, compiler, and the output of `nexforge_triangle --list-gpus`.
+      description: Operating system, compiler, and the output of `nexforge_shapes --list-gpus`.
       render: text
     validations:
       required: true

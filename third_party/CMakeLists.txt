@@ -35,6 +35,14 @@ FetchContent_Declare(glfw
 FetchContent_MakeAvailable(vulkan_headers volk glfw)
 target_link_libraries(volk PUBLIC Vulkan::Headers)
 
+# --- Vulkan Memory Allocator --------------------------------------------------
+set(VMA_ENABLE_INSTALL OFF CACHE INTERNAL "")
+FetchContent_Declare(vma
+  URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/0f1a757da579831283413295cc7f3b47eb521c77.tar.gz
+  URL_HASH SHA256=5e72cb8b7f788cb5c9ae8195936fcbb3f4e9a0b14cdf9abb05e472891e9098cf
+  SYSTEM)
+FetchContent_MakeAvailable(vma)
+
 # --- doctest: test framework (not linked into the engine) --------------------
 if(NEXFORGE_BUILD_TESTS)
   set(DOCTEST_WITH_TESTS OFF CACHE INTERNAL "")

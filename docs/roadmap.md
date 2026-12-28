@@ -13,8 +13,8 @@ A reliable small prototype.
 | Step | Contents | State |
 | --- | --- | --- |
 | 1 | Build system, logging, errors, window, Vulkan, triangle | Done |
-| 2 | Vertex and index buffers, depth, meshes, camera, transforms | **Next** |
-| 3 | Entities with stable IDs, scene hierarchy, serialization | Planned |
+| 2 | Vertex and index buffers, depth, meshes, camera, transforms | Done |
+| 3 | Entities with stable IDs, scene hierarchy, serialization | **Next** |
 | 4 | Studio shell: viewport, hierarchy, inspector, console (Dear ImGui) | Planned |
 | 5 | Selection, move, rotate and scale tools, undo | Planned |
 | 6 | Create, save and open projects | Planned |

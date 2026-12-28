@@ -74,3 +74,23 @@ compute queues will be added when a measurement shows a benefit.
 
 About 100 lines without compression, enough for screenshots and tests. Reading images
 will need a real library, and that library should replace this.
+
+## ADR-0010: Vulkan Memory Allocator
+
+GPU memory comes in large blocks that have to be divided up, because drivers limit the
+number of allocations. Doing this well is difficult, and AMD's allocator (MIT) is widely
+used and documented. It is used in one file, behind `Buffer` and `GpuImage`.
+
+## ADR-0011: Our own math types
+
+Vectors and matrices appear in nearly every public interface, so a library used for them
+could never be replaced. We need little: about 200 lines so far, tested against known
+values. The conventions are part of the types. The alternative was GLM (MIT). If the
+library grows beyond what we can test well, for example with SIMD, reconsider that.
+
+## ADR-0012: Per-object data in push constants
+
+A transform, a normal matrix and a colour fit exactly in the 128 bytes that every Vulkan
+device offers. This needs no descriptor sets or per-frame buffers. It leaves no room for
+materials and is not suited to very many objects, so it will be replaced when textures
+arrive in step 7.

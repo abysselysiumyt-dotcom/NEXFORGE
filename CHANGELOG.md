@@ -10,7 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Core library: logging with console, file and memory sinks; `Result` and `Error`;
   PNG output.
 - Window layer: windows, resizing, and close and key events.
+- Math library, handles that detect use after destruction, and generators for cubes,
+  spheres and planes.
+- Mouse input and an orbit camera.
+- NEXFORGE Ray: meshes with per-object transform and colour, reversed-Z depth buffer,
+  back-face culling, a fixed preview light.
 - NEXFORGE Ray: Vulkan 1.3 device selection, swapchain, frame loop, offscreen
-  rendering, frame capture, and the first triangle.
-- `nexforge_triangle` example.
+  rendering and frame capture.
+- `nexforge_triangle` and `nexforge_shapes` examples.
 - Unit, GPU and window tests, and an architecture check.

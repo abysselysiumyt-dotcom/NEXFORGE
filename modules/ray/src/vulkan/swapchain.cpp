@@ -2,7 +2,7 @@
 #include "vulkan/swapchain.hpp"
 
 #include "nexforge/core/log.hpp"
-#include "vulkan/frame_target.hpp"
+#include "vulkan/allocator.hpp"
 #include "vulkan/swapchain_policy.hpp"
 
 namespace nf::ray::vulkan {
@@ -99,7 +99,8 @@ Result<std::unique_ptr<Swapchain>> Swapchain::create(const Device& device, VkSur
         // Added first and filled in after, so a failure here still cleans up.
         SwapchainImage& entry = swapchain->images_.emplace_back();
         entry.image = image;
-        const auto view = create_colour_view(device, image, format.format);
+        const auto view =
+            create_image_view(device, image, format.format, VK_IMAGE_ASPECT_COLOR_BIT);
         if (!view) {
             return view.error();
         }

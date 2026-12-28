@@ -2,11 +2,13 @@
 #include "nexforge/ray/renderer.hpp"
 
 #include "nexforge/core/log.hpp"
+#include "vulkan/allocator.hpp"
 #include "vulkan/device.hpp"
-#include "vulkan/frame_target.hpp"
 #include "vulkan/instance.hpp"
+#include "vulkan/mesh_pass.hpp"
+#include "vulkan/mesh_store.hpp"
+#include "vulkan/readback.hpp"
 #include "vulkan/swapchain.hpp"
-#include "vulkan/triangle_pass.hpp"
 
 #include <array>
 #include <limits>
@@ -18,6 +20,7 @@ using namespace vulkan;
 
 /// How many frames the CPU may prepare before it waits for the GPU.
 constexpr std::size_t frames_in_flight = 2;
+constexpr VkFormat offscreen_format = VK_FORMAT_R8G8B8A8_SRGB;
 constexpr std::uint64_t no_timeout = std::numeric_limits<std::uint64_t>::max();
 
 /// Resources one in-flight frame uses. Reused once its fence is signalled.
@@ -26,6 +29,7 @@ struct Frame {
     VkCommandBuffer commands = VK_NULL_HANDLE;
     VkSemaphore image_acquired = VK_NULL_HANDLE;
     VkFence finished = VK_NULL_HANDLE;
+    std::uint64_t number = 0; ///< Which frame the fence belongs to, counted from 1.
 };
 
 /// What the current frame draws into.
@@ -43,7 +47,7 @@ struct ImageUse {
 };
 
 void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image, ImageUse from,
-                ImageUse to) {
+                ImageUse to, VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT) {
     VkImageMemoryBarrier2 barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
     barrier.srcStageMask = from.stage;
@@ -55,7 +59,7 @@ void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage ima
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.imageMemoryBarrierCount = 1;
@@ -77,6 +81,13 @@ class Renderer::Impl {
     [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input,
                                               std::optional<Image>* capture);
 
+    [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data) {
+        return meshes_->add(data);
+    }
+    [[nodiscard]] Status destroy_mesh(MeshHandle mesh) {
+        return meshes_->remove(mesh, submitted_frames_);
+    }
+
     [[nodiscard]] const GpuInfo& gpu() const { return device_->gpu().info; }
     [[nodiscard]] RendererStats stats() const;
 
@@ -88,7 +99,8 @@ class Renderer::Impl {
     /// Returns false when the swapchain has to be rebuilt first.
     [[nodiscard]] Result<bool> acquire_image(const Frame& frame);
     [[nodiscard]] Target current_target() const;
-    [[nodiscard]] Status record(const Frame& frame, const Target& target, Colour clear_colour,
+    [[nodiscard]] Status record(const Frame& frame, const Target& target, const FrameInput& input,
+                                std::span<const ResolvedDraw> draws,
                                 const ReadbackBuffer* readback) const;
     [[nodiscard]] Status submit(const Frame& frame);
     [[nodiscard]] Status present();
@@ -97,12 +109,15 @@ class Renderer::Impl {
     std::unique_ptr<Instance> instance_;
     std::unique_ptr<Surface> surface_;
     std::unique_ptr<Device> device_;
-    std::unique_ptr<Swapchain> swapchain_;       // Only with a surface.
-    std::unique_ptr<OffscreenTarget> offscreen_; // Only without one.
-    std::unique_ptr<TrianglePass> triangle_;
+    std::unique_ptr<MeshStore> meshes_;
+    std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
+    std::optional<GpuImage> offscreen_;    // Only without one.
+    std::optional<GpuImage> depth_;
+    std::unique_ptr<MeshPass> mesh_pass_;
 
     std::array<Frame, frames_in_flight> frames_{};
     std::size_t frame_index_ = 0;
+    std::uint64_t submitted_frames_ = 0;
     std::uint32_t image_index_ = 0;
     Extent requested_extent_;
     bool target_outdated_ = true;
@@ -141,6 +156,12 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return device.error();
     }
     device_ = std::move(device).value();
+
+    auto meshes = MeshStore::create(*device_);
+    if (!meshes) {
+        return meshes.error();
+    }
+    meshes_ = std::move(meshes).value();
     return create_frames();
 }
 
@@ -206,13 +227,14 @@ Result<bool> Renderer::Impl::prepare_target(Extent extent) {
                           "Cannot render at {}x{}: this GPU's limit is {}x{}", extent.width,
                           extent.height, max_size, max_size);
     }
-    const bool exists = swapchain_ != nullptr || offscreen_ != nullptr;
+    const bool exists = swapchain_ != nullptr || offscreen_.has_value();
     if (exists && !target_outdated_ && extent == requested_extent_) {
         return true;
     }
 
+    // If anything below fails, the next frame tries again.
+    target_outdated_ = true;
     NF_RETURN_IF_ERROR(device_->wait_idle());
-    VkFormat format = OffscreenTarget::format;
     if (surface_) {
         auto swapchain =
             Swapchain::create(*device_, surface_->handle(), extent, vsync_, swapchain_.get());
@@ -223,29 +245,43 @@ Result<bool> Renderer::Impl::prepare_target(Extent extent) {
             return false;
         }
         swapchain_ = std::move(swapchain).value();
-        format = swapchain_->format();
+        image_index_ = 0; // The new swapchain may have fewer images.
     } else {
         offscreen_.reset();
-        auto offscreen = OffscreenTarget::create(*device_, {extent.width, extent.height});
+        auto offscreen =
+            GpuImage::create(*device_, {extent.width, extent.height}, offscreen_format,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                             VK_IMAGE_ASPECT_COLOR_BIT);
         if (!offscreen) {
             return offscreen.error();
         }
         offscreen_ = std::move(offscreen).value();
     }
+    const Target target = current_target();
+
+    depth_.reset();
+    auto depth =
+        GpuImage::create(*device_, target.extent, depth_format,
+                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    if (!depth) {
+        return depth.error();
+    }
+    depth_ = std::move(depth).value();
+
+    // The pixel format can change when a window moves to another monitor.
+    if (!mesh_pass_ || mesh_pass_->colour_format() != target.format) {
+        auto pass = MeshPass::create(*device_, target.format);
+        if (!pass) {
+            return pass.error();
+        }
+        mesh_pass_ = std::move(pass).value();
+    }
+
     if (exists) {
         ++stats_.target_rebuilds;
     }
     requested_extent_ = extent;
     target_outdated_ = false;
-
-    // The pixel format can change when a window moves to another monitor.
-    if (!triangle_ || triangle_->colour_format() != format) {
-        auto triangle = TrianglePass::create(*device_, format);
-        if (!triangle) {
-            return triangle.error();
-        }
-        triangle_ = std::move(triangle).value();
-    }
     return true;
 }
 
@@ -275,10 +311,11 @@ Target Renderer::Impl::current_target() const {
         const SwapchainImage& image = swapchain_->image(image_index_);
         return {image.image, image.view, swapchain_->format(), swapchain_->extent()};
     }
-    return {offscreen_->image(), offscreen_->view(), OffscreenTarget::format, offscreen_->extent()};
+    return {offscreen_->handle(), offscreen_->view(), offscreen_format, offscreen_->extent()};
 }
 
-Status Renderer::Impl::record(const Frame& frame, const Target& target, Colour clear_colour,
+Status Renderer::Impl::record(const Frame& frame, const Target& target, const FrameInput& input,
+                              std::span<const ResolvedDraw> draws,
                               const ReadbackBuffer* readback) const {
     const VolkDeviceTable& vk = device_->vk();
     const VkCommandBuffer commands = frame.commands;
@@ -312,23 +349,42 @@ Status Renderer::Impl::record(const Frame& frame, const Target& target, Colour c
                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT};
     transition(vk, commands, target.image, previous, drawing);
 
+    // All frames share one depth image, so this also waits for the previous frame
+    // to finish with it.
+    constexpr VkPipelineStageFlags2 depth_stages =
+        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+    constexpr VkAccessFlags2 depth_write = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    constexpr ImageUse previous_depth{VK_IMAGE_LAYOUT_UNDEFINED, depth_stages, depth_write};
+    constexpr ImageUse testing{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stages,
+                               depth_write | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT};
+    transition(vk, commands, depth_->handle(), previous_depth, testing, VK_IMAGE_ASPECT_DEPTH_BIT);
+
     VkRenderingAttachmentInfo attachment{};
     attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
     attachment.imageView = target.view;
     attachment.imageLayout = drawing.layout;
     attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    const Colour clear_colour = input.clear_colour;
     attachment.clearValue.color = {
         {clear_colour.r, clear_colour.g, clear_colour.b, clear_colour.a}};
+    VkRenderingAttachmentInfo depth_attachment{};
+    depth_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    depth_attachment.imageView = depth_->view();
+    depth_attachment.imageLayout = testing.layout;
+    depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth_attachment.clearValue.depthStencil = {0.0F, 0}; // Infinitely far away.
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
     rendering.renderArea = {{0, 0}, target.extent};
     rendering.layerCount = 1;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachments = &attachment;
+    rendering.pDepthAttachment = &depth_attachment;
 
     vk.vkCmdBeginRendering(commands, &rendering);
-    triangle_->record(commands, target.extent);
+    mesh_pass_->record(commands, target.extent, input.view_projection, draws);
     vk.vkCmdEndRendering(commands);
 
     ImageUse last = drawing;
@@ -395,10 +451,24 @@ Status Renderer::Impl::present() {
 Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
                                             std::optional<Image>* capture) {
     const VolkDeviceTable& vk = device_->vk();
-    const Frame& frame = frames_[frame_index_];
+    Frame& frame = frames_[frame_index_];
+
+    std::vector<ResolvedDraw> draws;
+    draws.reserve(input.draws.size());
+    for (const DrawItem& item : input.draws) {
+        const GpuMesh* mesh = meshes_->find(item.mesh);
+        if (mesh == nullptr) {
+            return make_error(ErrorCode::NotFound,
+                              "Draw item {} uses a mesh that does not exist or was destroyed",
+                              draws.size());
+        }
+        draws.push_back({mesh, &item});
+    }
+
     NF_RETURN_IF_ERROR(
         check(vk.vkWaitForFences(device_->handle(), 1, &frame.finished, VK_TRUE, no_timeout),
               "vkWaitForFences"));
+    meshes_->collect(frame.number);
 
     // While a window is being resized the swapchain can go out of date between
     // creating it and using it. Try twice, then leave it for the next frame.
@@ -422,7 +492,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     }
 
     const Target target = current_target();
-    std::unique_ptr<ReadbackBuffer> readback;
+    std::optional<ReadbackBuffer> readback;
     Status readback_status;
     if (capture != nullptr) {
         if (swapchain_ && !swapchain_->can_capture()) {
@@ -437,12 +507,13 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         // and presented. The error is returned after that.
     }
 
-    NF_RETURN_IF_ERROR(record(frame, target, input.clear_colour, readback.get()));
+    NF_RETURN_IF_ERROR(record(frame, target, input, draws, readback ? &*readback : nullptr));
     // Reset only when a submit is certain to follow. Otherwise the next wait on
     // this fence would never end.
     NF_RETURN_IF_ERROR(
         check(vk.vkResetFences(device_->handle(), 1, &frame.finished), "vkResetFences"));
     NF_RETURN_IF_ERROR(submit(frame));
+    frame.number = ++submitted_frames_;
 
     if (readback) {
         // Wait before anything below can return and destroy the buffer.
@@ -467,6 +538,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
 
 RendererStats Renderer::Impl::stats() const {
     RendererStats stats = stats_;
+    stats.meshes = meshes_->size();
     stats.validation_active = instance_->validation_active();
     stats.validation_errors = instance_->validation_errors();
     stats.validation_warnings = instance_->validation_warnings();
@@ -497,6 +569,12 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
     NF_RETURN_IF_ERROR(impl->initialise(desc));
     return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
 }
+
+Result<MeshHandle> Renderer::create_mesh(const geometry::MeshData& data) {
+    return impl_->create_mesh(data);
+}
+
+Status Renderer::destroy_mesh(MeshHandle mesh) { return impl_->destroy_mesh(mesh); }
 
 Result<FrameOutcome> Renderer::render(const FrameInput& input) {
     return impl_->render(input, nullptr);
