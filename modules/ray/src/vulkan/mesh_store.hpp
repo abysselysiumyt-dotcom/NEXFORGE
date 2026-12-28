@@ -5,9 +5,9 @@
 #include "nexforge/geometry/mesh_data.hpp"
 #include "nexforge/ray/renderer.hpp"
 #include "vulkan/allocator.hpp"
+#include "vulkan/uploader.hpp"
 
 #include <cstdint>
-#include <memory>
 #include <vector>
 
 namespace nf::ray::vulkan {
@@ -24,12 +24,13 @@ struct GpuMesh {
 /// kept until the last frame that may use it has finished.
 class MeshStore {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<MeshStore>> create(const Device& device);
+    MeshStore(const Device& device, const Uploader& uploader)
+        : device_(device), uploader_(uploader) {}
 
     MeshStore(const MeshStore&) = delete;
     MeshStore& operator=(const MeshStore&) = delete;
     /// The GPU must be idle.
-    ~MeshStore();
+    ~MeshStore() = default;
 
     /// Uploads a mesh and waits until that is done.
     [[nodiscard]] Result<MeshHandle> add(const geometry::MeshData& data);
@@ -46,13 +47,8 @@ class MeshStore {
         std::uint64_t last_frame;
     };
 
-    explicit MeshStore(const Device& device) : device_(device) {}
-    [[nodiscard]] Status copy(const Buffer& staging, const GpuMesh& mesh) const;
-
     const Device& device_;
-    VkCommandPool pool_ = VK_NULL_HANDLE;
-    VkCommandBuffer commands_ = VK_NULL_HANDLE;
-    VkFence copied_ = VK_NULL_HANDLE;
+    const Uploader& uploader_;
     HandlePool<GpuMesh, MeshTag> meshes_;
     std::vector<Retired> retired_;
 };

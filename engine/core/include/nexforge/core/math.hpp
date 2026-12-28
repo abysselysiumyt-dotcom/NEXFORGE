@@ -16,6 +16,13 @@
 //   * Depth is reversed: 1 at the near plane, 0 at infinity.
 namespace nf {
 
+struct Vec2 {
+    float x = 0.0F;
+    float y = 0.0F;
+
+    friend constexpr bool operator==(const Vec2&, const Vec2&) = default;
+};
+
 struct Vec3 {
     float x = 0.0F;
     float y = 0.0F;

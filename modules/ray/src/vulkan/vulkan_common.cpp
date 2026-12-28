@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "vulkan/vulkan_common.hpp"
+#include "vulkan/image_use.hpp"
 
 namespace nf::ray::vulkan {
 
@@ -41,6 +41,27 @@ Status check(VkResult result, std::string_view call, std::source_location where)
         ErrorCode::Graphics,
         std::format("{} failed: {} ({})", call, result_name(result), static_cast<int>(result)),
         where};
+}
+
+void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image, ImageUse from,
+                ImageUse to, VkImageAspectFlags aspect) {
+    VkImageMemoryBarrier2 barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+    barrier.srcStageMask = from.stage;
+    barrier.srcAccessMask = from.access;
+    barrier.dstStageMask = to.stage;
+    barrier.dstAccessMask = to.access;
+    barrier.oldLayout = from.layout;
+    barrier.newLayout = to.layout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.imageMemoryBarrierCount = 1;
+    dependency.pImageMemoryBarriers = &barrier;
+    vk.vkCmdPipelineBarrier2(commands, &dependency);
 }
 
 } // namespace nf::ray::vulkan

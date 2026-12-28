@@ -66,11 +66,49 @@ struct MeshTag;
 /// Refers to a mesh that a Renderer owns. Use it only with that renderer.
 using MeshHandle = Handle<MeshTag>;
 
+struct TextureTag;
+/// Refers to a texture that a Renderer owns. Use it only with that renderer.
+using TextureHandle = Handle<TextureTag>;
+
 struct DrawItem {
     MeshHandle mesh;
     Mat4 transform;                ///< Object to world space. May mirror and scale unevenly.
     Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light. Multiplied with the vertex colours.
     bool lit = true;               ///< Unlit objects show their colour unchanged.
+};
+
+/// Draws a scene into a texture, which the interface can then show.
+struct OffscreenView {
+    TextureHandle target; ///< From create_render_texture().
+    Colour clear_colour;
+    Mat4 view_projection;
+    std::span<const DrawItem> draws;
+};
+
+struct UiVertex {
+    Vec2 position; ///< Pixels from the top left.
+    Vec2 uv;
+    std::uint32_t colour = 0; ///< sRGB. Red is in the lowest byte, alpha in the highest.
+};
+
+struct UiCommand {
+    TextureHandle texture; ///< Multiplied with the vertex colours.
+    Vec2 clip_min;         ///< Nothing is drawn outside this rectangle.
+    Vec2 clip_max;
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+    std::uint32_t vertex_offset = 0; ///< Added to each index.
+};
+
+struct UiDrawList {
+    std::span<const UiVertex> vertices;
+    std::span<const std::uint16_t> indices;
+    std::span<const UiCommand> commands;
+};
+
+/// Triangles for a user interface, drawn in order over everything else.
+struct UiDrawData {
+    std::span<const UiDrawList> lists;
 };
 
 struct FrameInput {
@@ -81,6 +119,10 @@ struct FrameInput {
     Mat4 view_projection;
     /// What to draw, in any order. Only used during the call.
     std::span<const DrawItem> draws;
+    /// Drawn before the main picture, in order.
+    std::span<const OffscreenView> offscreen_views = {};
+    /// Drawn last.
+    UiDrawData ui = {};
 };
 
 enum class FrameOutcome {
@@ -92,6 +134,7 @@ struct RendererStats {
     std::uint64_t frames_rendered = 0;
     std::uint64_t target_rebuilds = 0; ///< Swapchain or offscreen target re-creations.
     std::size_t meshes = 0;            ///< Created and not destroyed.
+    std::size_t textures = 0;          ///< Created and not destroyed.
     bool validation_active = false;
     std::uint64_t validation_errors = 0;
     std::uint64_t validation_warnings = 0;
@@ -117,7 +160,14 @@ class Renderer {
     /// Frames already being drawn may still use the mesh; its memory is freed after.
     [[nodiscard]] Status destroy_mesh(MeshHandle mesh);
 
-    /// Fails without drawing anything if an item's mesh does not exist.
+    /// Copies an image to the GPU and waits for it.
+    [[nodiscard]] Result<TextureHandle> create_texture(const Image& image);
+    /// Makes a black texture that OffscreenView can draw into.
+    [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent);
+    /// Works like destroy_mesh().
+    [[nodiscard]] Status destroy_texture(TextureHandle texture);
+
+    /// Fails without drawing anything if a mesh or texture does not exist.
     [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input);
 
     /// Renders a frame, waits for it and returns its pixels. Slow: it is meant

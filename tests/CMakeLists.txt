@@ -24,7 +24,8 @@ nexforge_configure_target(nexforge_unit_tests)
 add_test(NAME unit COMMAND nexforge_unit_tests)
 
 add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
-  gpu/test_scene_renderer.cpp)
+  gpu/test_scene_renderer.cpp
+  gpu/test_ui.cpp)
 target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::scene_renderer doctest::doctest)
 nexforge_configure_target(nexforge_gpu_tests)
 add_test(NAME gpu COMMAND nexforge_gpu_tests)
