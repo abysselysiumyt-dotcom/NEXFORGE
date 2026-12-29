@@ -1,6 +1,7 @@
 # Entities, their hierarchy, scene files and cameras. No GPU code.
 
 add_library(nexforge_scene STATIC
+  src/animation.cpp
   src/orbit_camera.cpp
   src/scene.cpp
   src/scene_file.cpp

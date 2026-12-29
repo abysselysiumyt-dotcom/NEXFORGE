@@ -33,6 +33,8 @@ struct Collider {
 
 struct BodyDesc {
     bool moving = false;
+    /// Goes only where move() sends it, and pushes everything out of its way.
+    bool driven = false;
     Pose pose;
     std::vector<Collider> colliders; ///< At least one.
     float mass = 1.0F;               ///< In kilograms. Must be positive.
@@ -56,6 +58,10 @@ class World {
     ~World();
 
     [[nodiscard]] Result<BodyHandle> add(const BodyDesc& desc);
+    /// Sends a driven body to a place, where it arrives after the next step of this length.
+    void move(BodyHandle body, const Pose& pose, float seconds);
+    /// Puts a driven body somewhere else at once, without pushing anything on the way.
+    void place(BodyHandle body, const Pose& pose);
     /// Moves everything on by a fixed time, which should be about 1/60 s.
     void step(float seconds);
 

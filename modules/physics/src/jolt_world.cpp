@@ -235,10 +235,12 @@ class World::Impl {
         if (!shape) {
             return shape.error();
         }
-        JPH::BodyCreationSettings settings(
-            shape.value(), to_jolt(desc.pose.position), to_jolt(desc.pose.rotation),
-            desc.moving ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
-            desc.moving ? moving_layer : fixed_layer);
+        JPH::BodyCreationSettings settings(shape.value(), to_jolt(desc.pose.position),
+                                           to_jolt(desc.pose.rotation),
+                                           desc.moving   ? JPH::EMotionType::Dynamic
+                                           : desc.driven ? JPH::EMotionType::Kinematic
+                                                         : JPH::EMotionType::Static,
+                                           desc.moving || desc.driven ? moving_layer : fixed_layer);
         settings.mFriction = desc.friction;
         settings.mRestitution = desc.bounce;
         // Jolt slows everything down a little by default, as if there were air.
@@ -251,7 +253,8 @@ class World::Impl {
             settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
         }
         const JPH::BodyID id = bodies().CreateAndAddBody(
-            settings, desc.moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+            settings, desc.moving || desc.driven ? JPH::EActivation::Activate
+                                                 : JPH::EActivation::DontActivate);
         if (id.IsInvalid()) {
             return make_error(ErrorCode::Unsupported, "There are more than {} bodies", max_bodies);
         }
@@ -304,6 +307,18 @@ Result<std::unique_ptr<World>> World::create() {
 }
 
 Result<BodyHandle> World::add(const BodyDesc& desc) { return impl_->add(desc); }
+void World::move(BodyHandle body, const Pose& pose, float seconds) {
+    impl_->bodies().MoveKinematic(impl_->find(body), to_jolt(pose.position), to_jolt(pose.rotation),
+                                  seconds);
+}
+
+void World::place(BodyHandle body, const Pose& pose) {
+    const JPH::BodyID id = impl_->find(body);
+    impl_->bodies().SetLinearAndAngularVelocity(id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+    impl_->bodies().SetPositionAndRotation(id, to_jolt(pose.position), to_jolt(pose.rotation),
+                                           JPH::EActivation::Activate);
+}
+
 void World::step(float seconds) { impl_->step(seconds); }
 
 Pose World::pose(BodyHandle body) const {

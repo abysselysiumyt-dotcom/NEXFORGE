@@ -2,7 +2,7 @@
 
 # The scene being edited, with undo, and the tools to change it. No interface, so it can be tested on its own.
 add_library(nexforge_editor_document STATIC
-  src/commands.cpp src/document.cpp src/gizmo.cpp src/recovery.cpp src/settings.cpp)
+  src/commands.cpp src/document.cpp src/gizmo.cpp src/keyframes.cpp src/recovery.cpp src/settings.cpp)
 add_library(nexforge::editor_document ALIAS nexforge_editor_document)
 target_include_directories(nexforge_editor_document PUBLIC include)
 target_link_libraries(nexforge_editor_document
@@ -20,8 +20,11 @@ add_library(nexforge_studio_ui STATIC
   src/panels/hierarchy_panel.cpp
   src/panels/inspector_panel.cpp
   src/panels/viewport_panel.cpp
+  src/panels/timeline_panel.cpp
   src/start_screen.cpp
-  src/studio.cpp)
+  src/studio.cpp
+  src/ui/theme.cpp
+  src/ui/widgets.cpp)
 add_library(nexforge::studio ALIAS nexforge_studio_ui)
 target_include_directories(nexforge_studio_ui PUBLIC include PRIVATE src)
 target_link_libraries(nexforge_studio_ui
@@ -29,7 +32,9 @@ target_link_libraries(nexforge_studio_ui
          nexforge::scene_physics nexforge::scene_renderer
   PRIVATE nexforge_imgui)
 nexforge_configure_target(nexforge_studio_ui)
-nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_UI_FONT} roboto_medium)
+nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_FONT_REGULAR} inter_regular)
+nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_FONT_BOLD} inter_semibold)
+nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_FONT_ICONS} lucide)
 
 add_executable(nexforge_studio src/main.cpp)
 target_link_libraries(nexforge_studio PRIVATE nexforge::studio)

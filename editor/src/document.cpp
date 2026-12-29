@@ -5,6 +5,8 @@
 #include "nexforge/scene/scene_file.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <format>
 #include <limits>
 
@@ -16,6 +18,41 @@ using scene::EntityId;
 
 /// Old steps are forgotten beyond this, so that long sessions do not fill the memory.
 constexpr std::size_t max_history = 1000;
+
+/// The state of an entity after it was moved at a time. Animated channels get keys.
+EntityState moved(const scene::Scene& scene, Entity entity, const scene::Transform& to,
+                  float time) {
+    EntityState state{scene.components(entity), to};
+    if (auto& animation = state.components.animation) {
+        const scene::Transform& from = scene.local(entity);
+        const std::array changed{to.position != from.position, to.rotation != from.rotation,
+                                 to.scale != from.scale};
+        for (const scene::Channel channel : scene::all_channels) {
+            if (changed.at(static_cast<std::size_t>(channel)) && animation->animates(channel)) {
+                animation->set_key(channel, time, to);
+            }
+        }
+    }
+    return state;
+}
+
+/// The same movement, seen from another parent. Nothing if that is impossible.
+std::optional<scene::AnimationComponent> seen_from(const scene::AnimationComponent& animation,
+                                                   const scene::Transform& rest,
+                                                   const Mat4& to_new_parent) {
+    scene::AnimationComponent result;
+    for (const scene::Channel channel : scene::all_channels) {
+        for (const float time : animation.times(channel)) {
+            const auto inside =
+                scene::decompose(to_new_parent * animation.sample(rest, time).matrix());
+            if (!inside) {
+                return std::nullopt;
+            }
+            result.set_key(channel, time, *inside, animation.easing(channel, time));
+        }
+    }
+    return result;
+}
 
 } // namespace
 
@@ -51,6 +88,7 @@ Result<Document> Document::open(const std::filesystem::path& path) {
     Document document;
     document.scene_ = std::move(scene).value();
     document.path_ = path;
+    document.pose();
     return document;
 }
 
@@ -65,11 +103,33 @@ Result<Document> Document::recover(const std::filesystem::path& copy,
 }
 
 Status Document::save(const std::filesystem::path& path) {
-    NF_RETURN_IF_ERROR(scene::save_scene(scene_, path));
+    NF_RETURN_IF_ERROR(scene::save_scene(scene_to_save(), path));
     path_ = path;
     saved_revision_ = revision();
     end_gesture();
     return {};
+}
+
+scene::Scene Document::scene_to_save() const {
+    scene::Scene copy = scene_;
+    copy.animate(0.0F);
+    return copy;
+}
+
+void Document::set_time(float time) {
+    time_ = std::isfinite(time) ? time : 0.0F;
+    pose();
+}
+
+void Document::pose() {
+    time_ = std::clamp(time_, 0.0F, scene_.timeline().length);
+    scene_.animate(time_);
+}
+
+void Document::select_subjects(const Command& command) {
+    if (const auto subjects = command.subjects(); !subjects.empty()) {
+        select_all(subjects);
+    }
 }
 
 bool Document::is_selected(EntityId id) const {
@@ -117,6 +177,7 @@ Result<Entity> Document::find(EntityId id) const {
 
 void Document::execute(std::unique_ptr<Command> command) {
     command->apply(scene_);
+    pose();
     const std::vector<EntityId> subjects = command->subjects();
 
     // Whatever was undone cannot be redone after a new change.
@@ -135,7 +196,9 @@ void Document::execute(std::unique_ptr<Command> command) {
         history_.erase(history_.begin());
         --position_;
     }
-    select_all(subjects);
+    if (!subjects.empty()) {
+        select_all(subjects);
+    }
 }
 
 Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeComponent> shape,
@@ -214,8 +277,9 @@ Status Document::set_transform(EntityId id, const scene::Transform& transform) {
     }
     const scene::Transform before = scene_.local(entity.value());
     if (transform != before) {
-        execute(
-            make_transform_command("Move " + scene_.name(entity.value()), id, before, transform));
+        execute(make_state_command("Move " + scene_.name(entity.value()), id,
+                                   {scene_.components(entity.value()), before},
+                                   moved(scene_, entity.value(), transform, time_)));
     }
     return {};
 }
@@ -237,7 +301,8 @@ Status Document::set_transforms(const std::vector<std::pair<EntityId, scene::Tra
         const scene::Transform before = scene_.local(entity.value());
         changed |= transform != before;
         name = scene_.name(entity.value());
-        commands.push_back(make_transform_command("", id, before, transform));
+        commands.push_back(make_state_command("", id, {scene_.components(entity.value()), before},
+                                              moved(scene_, entity.value(), transform, time_)));
     }
     if (changed) {
         const std::string label = commands.size() == 1
@@ -248,6 +313,60 @@ Status Document::set_transforms(const std::vector<std::pair<EntityId, scene::Tra
         const std::vector<EntityId> selected = selected_;
         execute(make_group_command(label, std::move(commands)));
         select_all(selected);
+    }
+    return {};
+}
+
+Status Document::set_animations(const std::vector<AnimationChange>& changes,
+                                const std::string& label) {
+    std::vector<std::unique_ptr<Command>> commands;
+    bool changed = false;
+    for (const AnimationChange& change : changes) {
+        const auto entity = find(change.entity);
+        if (!entity) {
+            return entity.error();
+        }
+        const EntityState before{scene_.components(entity.value()), scene_.local(entity.value())};
+        EntityState after = before;
+        after.components.animation = change.animation;
+        if (change.animation && change.animation->empty()) {
+            after.components.animation.reset();
+        }
+        NF_RETURN_IF_ERROR(after.components.check());
+        changed |= before != after;
+        commands.push_back(make_state_command("", change.entity, before, after));
+    }
+    if (changed) {
+        const std::vector<EntityId> selected = selected_;
+        execute(make_group_command(label, std::move(commands)));
+        select_all(selected);
+    }
+    return {};
+}
+
+Status Document::add_keys(const std::vector<EntityId>& ids,
+                          const std::vector<scene::Channel>& channels) {
+    std::vector<AnimationChange> changes;
+    for (const EntityId id : ids) {
+        const auto entity = find(id);
+        if (!entity) {
+            return entity.error();
+        }
+        auto animation =
+            scene_.components(entity.value()).animation.value_or(scene::AnimationComponent{});
+        for (const scene::Channel channel : channels) {
+            animation.set_key(channel, time_, scene_.local(entity.value()));
+        }
+        changes.push_back({id, std::move(animation)});
+    }
+    return changes.empty() ? Status() : set_animations(changes, "Add keys");
+}
+
+Status Document::set_timeline(const scene::Timeline& timeline) {
+    const scene::Timeline before = scene_.timeline();
+    NF_RETURN_IF_ERROR(scene::Scene().set_timeline(timeline)); // Only checks it.
+    if (timeline != before) {
+        execute(make_timeline_command("Change timeline", before, timeline));
     }
     return {};
 }
@@ -328,9 +447,10 @@ Status Document::set_components(EntityId id, const scene::Components& components
                            : components.light != before.light ? "light"
                            : components.body != before.body   ? "physics"
                                                               : "model";
-        execute(make_components_command(
-            std::format("Change {} of {}", what, scene_.name(entity.value())), id, before,
-            components));
+        const scene::Transform& local = scene_.local(entity.value());
+        execute(
+            make_state_command(std::format("Change {} of {}", what, scene_.name(entity.value())),
+                               id, {before, local}, {components, local}));
     }
     return {};
 }
@@ -353,13 +473,28 @@ Status Document::reparent(EntityId id, EntityId parent) {
         return {};
     }
     const Placement before{old_parent == Entity{} ? EntityId{} : scene_.id(old_parent),
-                           scene_.sibling_index(entity.value()), scene_.local(entity.value())};
+                           scene_.sibling_index(entity.value()), scene_.local(entity.value()),
+                           scene_.components(entity.value()).animation};
+    auto animation = before.animation;
+    if (animation) {
+        const auto world = [this](Entity e) {
+            return e == Entity{} ? Mat4{} : scene_.world_matrix(e);
+        };
+        const auto to_new = affine_inverse(world(new_parent));
+        animation = to_new ? seen_from(*animation, before.local, *to_new * world(old_parent))
+                           : std::nullopt;
+        if (!animation) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "'{}' cannot keep its animation below something scaled to zero",
+                              scene_.name(entity.value()));
+        }
+    }
     // Scene knows how to keep the place in the world. Let it do the work once, note the
     // result, and put everything back for the command.
     NF_RETURN_IF_ERROR(
         scene_.set_parent(entity.value(), new_parent, scene::ReparentMode::KeepWorld));
     const Placement after{parent, scene_.sibling_index(entity.value()),
-                          scene_.local(entity.value())};
+                          scene_.local(entity.value()), std::move(animation)};
     auto command = make_reparent_command("Move " + scene_.name(entity.value()) + " in hierarchy",
                                          id, before, after);
     command->revert(scene_);
@@ -379,7 +514,8 @@ void Document::undo() {
     if (can_undo()) {
         Command& command = *history_[--position_].command;
         command.revert(scene_);
-        select_all(command.subjects());
+        pose();
+        select_subjects(command);
         end_gesture();
     }
 }
@@ -388,7 +524,8 @@ void Document::redo() {
     if (can_redo()) {
         Command& command = *history_[position_++].command;
         command.apply(scene_);
-        select_all(command.subjects());
+        pose();
+        select_subjects(command);
         end_gesture();
     }
 }

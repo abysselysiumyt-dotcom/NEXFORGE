@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "panels/panels.hpp"
+#include "ui/widgets.hpp"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <utility>
@@ -18,6 +20,33 @@ using scene::EntityId;
 constexpr const char* payload_type = "NEXFORGE_ENTITY";
 /// Deeper levels are not shown, because each one takes up stack space.
 constexpr int max_depth = 200;
+
+/// A symbol for what an entity mainly is.
+const char* icon_of(const scene::Components& components) {
+    if (components.model) {
+        return icon::model;
+    }
+    if (components.light) {
+        return components.light->type == scene::LightComponent::Type::Point ? icon::lamp
+                                                                            : icon::sun;
+    }
+    if (components.shape) {
+        switch (components.shape->shape) {
+        case scene::Shape::Cube:
+            return icon::cube;
+        case scene::Shape::Sphere:
+            return icon::sphere;
+        case scene::Shape::Plane:
+            return icon::plane;
+        }
+    }
+    return icon::group;
+}
+
+bool contains_ignoring_case(const std::string& text, const std::string& part) {
+    const auto lower = [](unsigned char c) { return std::tolower(c); };
+    return !std::ranges::search(text, part, {}, lower, lower).empty();
+}
 
 /// Moves a new shape to the side, so that it does not appear inside another one.
 void find_free_place(const scene::Scene& scene, scene::Transform& place) {
@@ -59,7 +88,8 @@ std::optional<NewEntity> draw_create_items() {
 
     std::optional<NewEntity> chosen;
     const auto item = [&chosen](NewEntity what) {
-        if (ImGui::MenuItem(what.name)) {
+        const std::string label = std::string(icon_of(what.components)) + "   " + what.name;
+        if (ImGui::MenuItem(label.c_str())) {
             chosen = std::move(what);
         }
     };
@@ -98,21 +128,31 @@ void HierarchyPanel::start_renaming(const Document& document) {
 
 void HierarchyPanel::draw(Document& document) {
     if (ImGui::Begin("Hierarchy")) {
-        if (ImGui::Button("Create")) {
-            ImGui::OpenPopup("create");
+        const float button = ui::px(28.0F);
+        ui::search_field("##search", search_, "Search", -button - ImGui::GetStyle().ItemSpacing.x);
+        ImGui::SameLine();
+        if (ui::icon_button(
+                {.icon = icon::add, .id = "create", .help = "Create", .active = true})) {
+            ImGui::OpenPopup("create menu");
         }
-        if (ImGui::BeginPopup("create")) {
+        if (ImGui::BeginPopup("create menu")) {
             if (auto chosen = draw_create_items()) {
                 create(document, std::move(*chosen), {});
             }
             ImGui::EndPopup();
         }
-        ImGui::Separator();
 
         if (ImGui::BeginChild("tree")) {
-            for (const Entity entity : document.scene().children({})) {
-                draw_entity(document, entity, 0);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                                {ImGui::GetStyle().ItemSpacing.x, ui::px(1.0F)});
+            if (search_.empty()) {
+                for (const Entity entity : document.scene().children({})) {
+                    draw_entity(document, entity, 0);
+                }
+            } else {
+                draw_matches(document);
             }
+            ImGui::PopStyleVar();
             // The empty space below: click to select nothing, drop to move an entity to
             // the top level.
             const ImVec2 rest = ImGui::GetContentRegionAvail();
@@ -140,6 +180,28 @@ void HierarchyPanel::draw(Document& document) {
     }
 }
 
+void HierarchyPanel::draw_matches(Document& document) {
+    const scene::Scene& scene = document.scene();
+    int found = 0;
+    scene.visit([&](Entity entity, const Mat4&) {
+        if (!contains_ignoring_case(scene.name(entity), search_)) {
+            return;
+        }
+        const EntityId id = scene.id(entity);
+        ImGui::PushID(++found);
+        const std::string label = std::string(icon_of(scene.components(entity))) + "   " +
+                                  scene.name(entity) + "###match";
+        if (ImGui::Selectable(label.c_str(), document.is_selected(id), 0,
+                              {0.0F, ImGui::GetTextLineHeight() + ui::px(7.0F)})) {
+            document.select(id);
+        }
+        ImGui::PopID();
+    });
+    if (found == 0) {
+        ImGui::TextDisabled("Nothing has this name");
+    }
+}
+
 void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
     const scene::Scene& scene = document.scene();
     const EntityId id = scene.id(entity);
@@ -148,7 +210,7 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
     ImGui::PushID(static_cast<int>(id.high));
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen |
-                               ImGuiTreeNodeFlags_OpenOnArrow |
+                               ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_OpenOnArrow |
                                ImGuiTreeNodeFlags_OpenOnDoubleClick;
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf;
@@ -166,7 +228,25 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
     const std::string& name = scene.name(entity);
     const char* label = renaming ? "" : name.empty() ? "(no name)" : name.c_str();
     // Not part of the format string, since a name may contain anything.
-    const bool open = ImGui::TreeNodeEx("node", flags, "%s", label);
+    const scene::Components& components = scene.components(entity);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {ui::px(4.0F), ui::px(4.0F)});
+    const bool open = ImGui::TreeNodeEx("node", flags, "%s   %s", icon_of(components), label);
+    ImGui::PopStyleVar();
+    // Small symbols on the right for what cannot be seen in the viewport.
+    float edge = ImGui::GetItemRectMax().x - ui::px(20.0F);
+    const float line = ImGui::GetItemRectMin().y + ui::px(4.0F);
+    const auto badge = [&](const char* symbol, ImVec4 tint) {
+        ImGui::GetWindowDrawList()->AddText({edge, line}, ui::packed(ui::faded(tint, 0.8F)),
+                                            symbol);
+        edge -= ui::px(20.0F);
+    };
+    if (components.animation && !renaming) {
+        badge(icon::film, ui::colour::key);
+    }
+    if (components.body && components.body->type == scene::BodyComponent::Type::Moving &&
+        !renaming) {
+        badge(icon::physics, ui::colour::quiet);
+    }
     if (renaming) {
         draw_name_editor(id);
     } else {
@@ -228,7 +308,7 @@ void HierarchyPanel::draw_name_editor(EntityId id) {
     if (focus_name_) {
         ImGui::SetKeyboardFocusHere();
     }
-    ImGui::SetNextItemWidth(-1.0F);
+    ImGui::SetNextItemWidth(-ui::px(4.0F));
     const bool entered =
         ImGui::InputText("##name", &new_name_,
                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);

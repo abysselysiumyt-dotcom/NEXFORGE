@@ -50,7 +50,7 @@ class PropertyCommand final : public Command {
 
     bool can_absorb(const Command& newer) const override {
         const auto* other = dynamic_cast<const PropertyCommand*>(&newer);
-        return other != nullptr && other->id_ == id_;
+        return other != nullptr && other->id_ == id_ && other->label() == label();
     }
     bool absorb(const Command& newer) override {
         if (!can_absorb(newer)) {
@@ -112,17 +112,42 @@ class GroupCommand final : public Command {
 void set_name(Scene& scene, Entity entity, const std::string& name) {
     scene.set_name(entity, name);
 }
-void set_local(Scene& scene, Entity entity, const scene::Transform& local) {
-    require(scene.set_local(entity, local));
-}
-void set_components(Scene& scene, Entity entity, const scene::Components& components) {
-    require(scene.set_components(entity, components));
+void set_state(Scene& scene, Entity entity, const EntityState& state) {
+    require(scene.set_components(entity, state.components));
+    require(scene.set_local(entity, state.local));
 }
 void set_placement(Scene& scene, Entity entity, const Placement& placement) {
     require(scene.set_parent(entity, scene.find(placement.parent), scene::ReparentMode::KeepLocal));
     scene.set_sibling_index(entity, placement.index);
     require(scene.set_local(entity, placement.local));
+    scene::Components components = scene.components(entity);
+    components.animation = placement.animation;
+    require(scene.set_components(entity, components));
 }
+
+class TimelineCommand final : public Command {
+  public:
+    TimelineCommand(std::string label, const scene::Timeline& before, const scene::Timeline& after)
+        : Command(std::move(label)), before_(before), after_(after) {}
+
+    void apply(Scene& scene) override { require(scene.set_timeline(after_)); }
+    void revert(Scene& scene) override { require(scene.set_timeline(before_)); }
+    std::vector<EntityId> subjects() const override { return {}; }
+    bool can_absorb(const Command& newer) const override {
+        return dynamic_cast<const TimelineCommand*>(&newer) != nullptr;
+    }
+    bool absorb(const Command& newer) override {
+        const auto* other = dynamic_cast<const TimelineCommand*>(&newer);
+        if (other != nullptr) {
+            after_ = other->after_;
+        }
+        return other != nullptr;
+    }
+
+  private:
+    scene::Timeline before_;
+    scene::Timeline after_;
+};
 
 } // namespace
 
@@ -191,18 +216,15 @@ std::unique_ptr<Command> make_rename_command(std::string label, EntityId id, std
         std::move(label), id, std::move(before), std::move(after));
 }
 
-std::unique_ptr<Command> make_transform_command(std::string label, EntityId id,
-                                                const scene::Transform& before,
-                                                const scene::Transform& after) {
-    return std::make_unique<PropertyCommand<scene::Transform, set_local>>(std::move(label), id,
-                                                                          before, after);
+std::unique_ptr<Command> make_state_command(std::string label, EntityId id, EntityState before,
+                                            EntityState after) {
+    return std::make_unique<PropertyCommand<EntityState, set_state>>(
+        std::move(label), id, std::move(before), std::move(after));
 }
 
-std::unique_ptr<Command> make_components_command(std::string label, EntityId id,
-                                                 const scene::Components& before,
-                                                 const scene::Components& after) {
-    return std::make_unique<PropertyCommand<scene::Components, set_components>>(std::move(label),
-                                                                                id, before, after);
+std::unique_ptr<Command> make_timeline_command(std::string label, const scene::Timeline& before,
+                                               const scene::Timeline& after) {
+    return std::make_unique<TimelineCommand>(std::move(label), before, after);
 }
 
 std::unique_ptr<Command> make_group_command(std::string label,

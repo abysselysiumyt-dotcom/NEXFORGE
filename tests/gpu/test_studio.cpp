@@ -302,9 +302,9 @@ TEST_CASE("Objects are selected and moved with the mouse in the viewport") {
     const auto image = session.renderer->render_and_capture(input.value());
     Vec2 sum{};
     float count = 0;
-    // Below the toolbar, whose active button is orange too.
-    for (std::uint32_t y = 120; y < session.extent.height; ++y) {
-        for (std::uint32_t x = 0; x < session.extent.width; ++x) {
+    // Below the toolbar, whose active buttons are orange too.
+    for (std::uint32_t y = 120; y < 480; ++y) {
+        for (std::uint32_t x = 240; x < 880; ++x) { // Only the viewport.
             const auto p = image.value()->at(x, y);
             if (p[0] > 90 && p[0] > p[2] + 60) {
                 sum = {sum.x + static_cast<float>(x), sum.y + static_cast<float>(y)};
@@ -544,16 +544,15 @@ TEST_CASE("A model is dragged from the Files panel into the scene") {
         session.frames(1);
     };
     // The panels are where the default layout puts them.
-    const float text = 16.0F;
-    move({355.0F, 614.0F});
+    move({326.0F, 542.0F});
     button(true);
     button(false);
     session.frames(2);
     bool dropped = false;
-    for (float y = 665.0F; y < 780.0F && !dropped; y += text / 2.0F) {
-        move({300.0F, y});
+    for (float x = 280.0F; x < 880.0F && !dropped; x += 60.0F) {
+        move({x, 635.0F});
         button(true);
-        move({320.0F, y - 30.0F});
+        move({x + 10.0F, 600.0F});
         move({560.0F, 420.0F});
         move({561.0F, 421.0F});
         button(false);
@@ -670,5 +669,101 @@ TEST_CASE("Play drops things, and Stop gives back exactly the scene from before"
     session.press({Key::LeftControl, Key::N});
     session.frames(2);
     CHECK_FALSE(session.studio->playing());
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
+    Session session;
+    auto& document = session.document();
+    scene::EntityId cube;
+    document.scene().visit([&](scene::Entity e, const Mat4&) {
+        cube = document.scene().name(e) == "Cube" ? document.scene().id(e) : cube;
+    });
+    const auto times = [&] {
+        const auto& animation = document.scene().components(document.scene().find(cube)).animation;
+        return animation ? animation->times(scene::Channel::Position) : std::vector<float>();
+    };
+    const auto x_of_cube = [&] {
+        const scene::Scene& shown = session.studio->shown_scene();
+        return shown.local(shown.find(cube)).position.x;
+    };
+    const auto move = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(1);
+    };
+    const auto button = [&](bool pressed) {
+        session.studio->on_event(
+            platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+        session.frames(1);
+    };
+    session.press({Key::K}); // Nothing is selected, so nothing happens.
+    CHECK_FALSE(document.can_undo());
+    document.select(cube);
+    session.press({Key::K});
+    CHECK(times() == std::vector{0.0F});
+
+    // The ruler, wherever the layout has put it: dragging in it moves the playhead.
+    float ruler = 0.0F;
+    for (float y = 590.0F; y < 680.0F && ruler == 0.0F; y += 4.0F) {
+        move(600.0F, y);
+        button(true);
+        button(false);
+        ruler = document.time() > 0.0F ? y : 0.0F;
+    }
+    REQUIRE(ruler > 0.0F);
+    const float time = document.time();
+    CHECK(std::abs(time * 20.0F - std::round(time * 20.0F)) < 1e-3F); // On the grid.
+    REQUIRE(document.set_transform(cube, {{4.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}).ok());
+    session.frames(1);
+    CHECK(times() == std::vector{0.0F, time});
+
+    // Preview.
+    document.set_time(0.0F);
+    session.press({Key::Space});
+    CHECK(session.studio->animating());
+    session.frames(30);
+    CHECK(x_of_cube() > 0.0F);
+    CHECK(document.time() > 0.4F);
+    session.press({Key::Space});
+    CHECK_FALSE(session.studio->animating());
+
+    // Find the second key and drag it to the right.
+    bool dragged = false;
+    float row = 0.0F;
+    for (float y = ruler + 14.0F; y < ruler + 50.0F && !dragged; y += 6.0F) {
+        move(600.0F, y);
+        button(true);
+        move(620.0F, y);
+        move(660.0F, y);
+        button(false);
+        dragged = times().size() == 2 && times()[1] > time + 0.1F;
+        row = y;
+    }
+    REQUIRE(dragged);
+    CHECK(document.undo_label() == "Move keys");
+    session.press({Key::LeftControl, Key::Z});
+    CHECK(times() == std::vector{0.0F, time}); // One step, however long the drag.
+    session.press({Key::LeftControl, Key::Y});
+
+    // Delete means the selected keys here, and not the cube.
+    session.press({Key::Delete});
+    CHECK(session.entity_count() == 2);
+    CHECK(times().size() == 2); // Undo has cleared the selection of keys.
+    move(660.0F, row);
+    button(true);
+    button(false);
+    session.press({Key::Delete});
+    CHECK(times() == std::vector{0.0F});
+    CHECK(session.entity_count() == 2);
+
+    // While playing, the timeline only shows.
+    const std::string before = scene::scene_to_text(document.scene_to_save()).value();
+    session.press({Key::F5});
+    session.press({Key::K});
+    move(700.0F, ruler);
+    button(true);
+    button(false);
+    CHECK(scene::scene_to_text(document.scene_to_save()).value() == before);
+    session.press({Key::F5});
     check_no_validation_messages(*session.renderer);
 }

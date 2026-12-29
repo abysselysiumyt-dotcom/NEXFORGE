@@ -105,7 +105,7 @@ Status Components::check() const {
     if (body && (!fraction(body->friction) || !fraction(body->bounce))) {
         return make_error(ErrorCode::InvalidArgument, "Friction and bounce have to be from 0 to 1");
     }
-    return {};
+    return animation ? animation->check() : Status();
 }
 
 Status Scene::set_components(Entity entity, const Components& components) {
@@ -121,6 +121,24 @@ Status Scene::set_shape(Entity entity, std::optional<ShapeComponent> shape) {
     Components changed = components(entity);
     changed.shape = shape;
     return set_components(entity, changed);
+}
+
+Status Scene::set_timeline(const Timeline& timeline) {
+    if (!(timeline.length >= 0.1F && timeline.length <= max_time)) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The timeline has to be from 0.1 to {} seconds long", max_time);
+    }
+    timeline_ = timeline;
+    return {};
+}
+
+void Scene::animate(float time) {
+    for (const auto& [id, entity] : by_id_) {
+        Data& data = get(entity);
+        if (data.components.animation) {
+            data.local = data.components.animation->sample(data.local, time);
+        }
+    }
 }
 
 Mat4 Scene::world_matrix(Entity entity) const {

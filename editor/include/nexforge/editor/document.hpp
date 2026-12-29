@@ -14,6 +14,12 @@ namespace nf::editor {
 
 class Command;
 
+/// What the animation of an entity becomes. Nothing removes it.
+struct AnimationChange {
+    scene::EntityId entity;
+    std::optional<scene::AnimationComponent> animation;
+};
+
 /// An open scene file: the scene, what is selected, and everything that can be undone.
 ///
 /// Panels change the scene only through this class, so that every change can be undone.
@@ -34,7 +40,15 @@ class Document {
     Document& operator=(Document&&) noexcept;
     ~Document();
 
+    /// Animated entities are where they are at time().
     [[nodiscard]] const scene::Scene& scene() const { return scene_; }
+    /// The same at the beginning, which is what files contain.
+    [[nodiscard]] scene::Scene scene_to_save() const;
+
+    /// The place on the timeline that is shown. Moving it is not a change.
+    [[nodiscard]] float time() const { return time_; }
+    /// Limited to the timeline.
+    void set_time(float time);
 
     /// Empty until the scene was saved for the first time.
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
@@ -79,6 +93,7 @@ class Document {
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);
     [[nodiscard]] Status rename(scene::EntityId id, std::string name);
+    /// What is animated already gets a key at time(). The rest changes for all times.
     [[nodiscard]] Status set_transform(scene::EntityId id, const scene::Transform& transform);
     [[nodiscard]] Status set_shape(scene::EntityId id,
                                    const std::optional<scene::ShapeComponent>& shape);
@@ -87,6 +102,14 @@ class Document {
     [[nodiscard]] Status
     set_transforms(const std::vector<std::pair<scene::EntityId, scene::Transform>>& changes,
                    const std::string& verb = "Move");
+    /// Sets keys at time() to where the entities are now.
+    [[nodiscard]] Status add_keys(const std::vector<scene::EntityId>& ids,
+                                  const std::vector<scene::Channel>& channels);
+    /// Several as one step. Entities stay where they are when they lose their animation. The
+    /// selection does not change.
+    [[nodiscard]] Status set_animations(const std::vector<AnimationChange>& changes,
+                                        const std::string& label);
+    [[nodiscard]] Status set_timeline(const scene::Timeline& timeline);
     [[nodiscard]] Status destroy_selected();
     /// Selects the copies.
     [[nodiscard]] Status duplicate_selected();
@@ -118,6 +141,10 @@ class Document {
     /// Applies a command and records it.
     void execute(std::unique_ptr<Command> command);
     void select_all(const std::vector<scene::EntityId>& ids);
+    /// Selects what a command was about, if it was about any entity.
+    void select_subjects(const Command& command);
+    /// Puts animated entities where they belong, after anything may have changed.
+    void pose();
     scene::Scene scene_;
     std::filesystem::path path_;
     std::vector<scene::EntityId> selected_;
@@ -127,6 +154,7 @@ class Document {
     std::uint64_t first_revision_ = 0;
     std::uint64_t saved_revision_ = 0;
     std::uint64_t gesture_ = 0;
+    float time_ = 0.0F;
 };
 
 } // namespace nf::editor

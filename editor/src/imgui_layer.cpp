@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "imgui_layer.hpp"
 
-#include "embedded/roboto_medium.hpp"
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
+#include "ui/theme.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -140,62 +140,6 @@ platform::CursorShape to_cursor_shape(ImGuiMouseCursor cursor) {
     }
 }
 
-void apply_style(float scale) {
-    ImGui::StyleColorsDark();
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 4.0F;
-    style.FrameRounding = 3.0F;
-    style.PopupRounding = 4.0F;
-    style.TabRounding = 3.0F;
-    style.FramePadding = {8.0F, 4.0F};
-    style.ItemSpacing = {8.0F, 6.0F};
-    style.WindowBorderSize = 0.0F;
-    style.ScaleAllSizes(scale);
-    style.FontSizeBase = 16.0F;
-    style.FontScaleDpi = scale;
-
-    ImVec4* colours = style.Colors;
-    const ImVec4 accent{0.96F, 0.55F, 0.16F, 1.0F};
-    const auto with_alpha = [](ImVec4 colour, float alpha) {
-        colour.w = alpha;
-        return colour;
-    };
-    colours[ImGuiCol_Text] = {0.90F, 0.91F, 0.93F, 1.0F};
-    colours[ImGuiCol_TextDisabled] = {0.55F, 0.57F, 0.61F, 1.0F};
-    colours[ImGuiCol_WindowBg] = {0.115F, 0.122F, 0.137F, 1.0F};
-    colours[ImGuiCol_PopupBg] = {0.140F, 0.148F, 0.165F, 1.0F};
-    colours[ImGuiCol_MenuBarBg] = {0.086F, 0.092F, 0.106F, 1.0F};
-    colours[ImGuiCol_TitleBg] = colours[ImGuiCol_MenuBarBg];
-    colours[ImGuiCol_TitleBgActive] = colours[ImGuiCol_MenuBarBg];
-    colours[ImGuiCol_FrameBg] = {0.180F, 0.190F, 0.212F, 1.0F};
-    colours[ImGuiCol_FrameBgHovered] = {0.225F, 0.237F, 0.263F, 1.0F};
-    colours[ImGuiCol_FrameBgActive] = {0.255F, 0.268F, 0.297F, 1.0F};
-    colours[ImGuiCol_Button] = {0.215F, 0.227F, 0.253F, 1.0F};
-    colours[ImGuiCol_ButtonHovered] = {0.275F, 0.290F, 0.322F, 1.0F};
-    colours[ImGuiCol_ButtonActive] = with_alpha(accent, 0.65F);
-    colours[ImGuiCol_Header] = with_alpha(accent, 0.50F);
-    colours[ImGuiCol_HeaderHovered] = {0.225F, 0.237F, 0.263F, 1.0F};
-    colours[ImGuiCol_HeaderActive] = with_alpha(accent, 0.60F);
-    colours[ImGuiCol_CheckMark] = accent;
-    colours[ImGuiCol_SliderGrab] = accent;
-    colours[ImGuiCol_SliderGrabActive] = accent;
-    colours[ImGuiCol_Separator] = {0.200F, 0.210F, 0.235F, 1.0F};
-    colours[ImGuiCol_SeparatorHovered] = with_alpha(accent, 0.6F);
-    colours[ImGuiCol_SeparatorActive] = accent;
-    colours[ImGuiCol_ResizeGripHovered] = with_alpha(accent, 0.6F);
-    colours[ImGuiCol_ResizeGripActive] = accent;
-    colours[ImGuiCol_Tab] = colours[ImGuiCol_MenuBarBg];
-    colours[ImGuiCol_TabHovered] = colours[ImGuiCol_ButtonHovered];
-    colours[ImGuiCol_TabSelected] = colours[ImGuiCol_WindowBg];
-    colours[ImGuiCol_TabSelectedOverline] = accent;
-    colours[ImGuiCol_TabDimmed] = colours[ImGuiCol_MenuBarBg];
-    colours[ImGuiCol_TabDimmedSelected] = colours[ImGuiCol_WindowBg];
-    colours[ImGuiCol_DockingPreview] = with_alpha(accent, 0.5F);
-    colours[ImGuiCol_TextSelectedBg] = with_alpha(accent, 0.35F);
-    colours[ImGuiCol_DragDropTarget] = accent;
-    colours[ImGuiCol_NavCursor] = accent;
-}
-
 } // namespace
 
 ImGuiLayer::ImGuiLayer(ray::Renderer& renderer, platform::Window* window,
@@ -218,12 +162,7 @@ ImGuiLayer::ImGuiLayer(ray::Renderer& renderer, platform::Window* window,
         }
     }
 
-    ImFontConfig font;
-    font.FontDataOwnedByAtlas = false;
-    // ImGui only reads from this, although its interface does not say so.
-    io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(roboto_medium),
-                                   static_cast<int>(sizeof(roboto_medium)), 0.0F, &font);
-    apply_style(scale);
+    ui::apply_theme(scale);
 
     if (window_ != nullptr) {
         ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();

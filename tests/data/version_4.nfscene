@@ -1,0 +1,23 @@
+{
+  "format": "nexforge-scene",
+  "version": 4,
+  "timeline": { "length": 4, "loop": true },
+  "entities": [
+    {
+      "id": "2b94e7d1c0683f5a8e17b3d62f4ca905",
+      "name": "Lift",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [2, 0.2, 2],
+      "shape": { "type": "cube", "colour": [1, 0.7, 0.3], "metallic": 0, "roughness": 0.6, "glow": 0 },
+      "body": { "type": "fixed", "mass": 1, "friction": 0.5, "bounce": 0 },
+      "animation": {
+        "position": [
+          { "time": 0, "value": [0, 0, 0], "easing": "smooth" },
+          { "time": 2, "value": [0, 3, 0], "easing": "linear" },
+          { "time": 4, "value": [0, 0, 0], "easing": "smooth" }
+        ]
+      }
+    }
+  ]
+}

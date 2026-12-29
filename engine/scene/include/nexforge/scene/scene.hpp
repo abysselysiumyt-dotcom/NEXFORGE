@@ -3,6 +3,7 @@
 
 #include "nexforge/core/handle_pool.hpp"
 #include "nexforge/core/result.hpp"
+#include "nexforge/scene/animation.hpp"
 #include "nexforge/scene/entity_id.hpp"
 #include "nexforge/scene/transform.hpp"
 
@@ -73,6 +74,7 @@ struct Components {
     std::optional<LightComponent> light;
     std::optional<ModelComponent> model;
     std::optional<BodyComponent> body;
+    std::optional<AnimationComponent> animation;
 
     /// Fails if a number is not finite or out of its range, or an ID is not valid.
     [[nodiscard]] Status check() const;
@@ -126,6 +128,12 @@ class Scene {
     /// Changes only the shape. Fails like set_components().
     [[nodiscard]] Status set_shape(Entity entity, std::optional<ShapeComponent> shape);
 
+    [[nodiscard]] const Timeline& timeline() const { return timeline_; }
+    /// Fails, without changing anything, if the length is not from 0.1 s to max_time.
+    [[nodiscard]] Status set_timeline(const Timeline& timeline);
+    /// Moves all animated entities to where they are at this time.
+    void animate(float time);
+
     /// The default handle for entities at the top level.
     [[nodiscard]] Entity parent(Entity entity) const { return get(entity).parent; }
     /// Valid until the hierarchy changes. The default handle gives the top level.
@@ -165,6 +173,7 @@ class Scene {
     HandlePool<Data, EntityTag> entities_;
     std::unordered_map<EntityId, Entity, EntityIdHash> by_id_;
     std::vector<Entity> top_level_;
+    Timeline timeline_;
 };
 
 } // namespace nf::scene

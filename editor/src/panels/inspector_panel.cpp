@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "panels/panels.hpp"
+#include "ui/widgets.hpp"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
 #include <array>
 #include <cmath>
+#include <string>
 
 namespace nf::editor {
 namespace {
 
 using scene::Entity;
 
-/// A label on the left with the next widget filling the rest of the row.
-void row(const char* label) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
-    ImGui::SameLine(ImGui::GetFontSize() * 5.0F);
-    ImGui::SetNextItemWidth(-1.0F);
-}
+using ui::row;
 
 constexpr std::array shape_names{"Cube", "Sphere", "Plane"}; // In the order of scene::Shape.
 constexpr std::array body_names{"Fixed", "Moving"}; // In the order of scene::BodyComponent::Type.
@@ -28,19 +24,95 @@ constexpr std::array light_names{"Sun", "Lamp"};    // In the order of scene::Li
 bool edit_colour(Vec3& linear) {
     Vec3 colour = srgb_from_linear(linear);
     row("Colour");
-    if (!ImGui::ColorEdit3("##colour", &colour.x)) {
+    if (!ImGui::ColorEdit3("##colour", &colour.x,
+                           ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB)) {
         return false;
     }
     linear = linear_from_srgb(colour);
     return true;
 }
 
+/// A slider from 0 to 1 whose filled part shows the value.
 bool edit_fraction(const char* label, const char* id, float& number, const char* help) {
     row(label);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.0F, 0.0F, 0.0F, 0.0F});
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.0F, 0.0F, 0.0F, 0.0F});
+    const float before = number;
+    const ImVec2 low = ImGui::GetCursorScreenPos();
+    const ImVec2 size{ImGui::CalcItemWidth(), ImGui::GetFrameHeight()};
     const bool changed =
         ImGui::SliderFloat(id, &number, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopStyleColor(2);
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    list.PushClipRect(low, {low.x + size.x * before, low.y + size.y}, true);
+    list.AddRectFilled(low, {low.x + size.x, low.y + size.y},
+                       ui::packed(ui::faded(ui::colour::accent, 0.28F)),
+                       ImGui::GetStyle().FrameRounding);
+    list.PopClipRect();
     ImGui::SetItemTooltip("%s", help);
     return changed;
+}
+
+/// A choice between a few words, side by side.
+template <std::size_t Count>
+std::optional<std::size_t> choose(const std::array<const char*, Count>& names,
+                                  std::size_t current) {
+    std::optional<std::size_t> chosen;
+    const float gap = ui::px(3.0F);
+    const float width = (ImGui::GetContentRegionAvail().x - gap * static_cast<float>(Count - 1)) /
+                        static_cast<float>(Count);
+    for (std::size_t i = 0; i < Count; ++i) {
+        if (i > 0) {
+            ImGui::SameLine(0.0F, gap);
+        }
+        const bool active = i == current;
+        ImGui::PushStyleColor(ImGuiCol_Button,
+                              active ? ui::faded(ui::colour::accent, 0.30F) : ui::colour::field);
+        ImGui::PushStyleColor(ImGuiCol_Text, active ? ui::colour::text : ui::colour::quiet);
+        if (ImGui::Button(names.at(i), {width, 0.0F}) && !active) {
+            chosen = i;
+        }
+        ImGui::PopStyleColor(2);
+    }
+    return chosen;
+}
+
+/// Says whether a channel is animated, and adds or removes its key at the playhead.
+void key_button(Document& document, scene::EntityId id, scene::Channel channel) {
+    const scene::Scene& scene = document.scene();
+    const auto& animation = scene.components(scene.find(id)).animation;
+    const bool animated = animation && animation->animates(channel);
+    const bool here = animated && animation->easing(channel, document.time()).has_value();
+    ImGui::SameLine(0.0F, ui::px(4.0F));
+    const std::string name = "key" + std::to_string(static_cast<int>(channel));
+    const float size = ImGui::GetFrameHeight() * 15.0F / ImGui::GetFontSize();
+    const bool pressed =
+        ui::icon_button({.icon = icon::key,
+                         .id = name.c_str(),
+                         .help = here       ? "Remove the key at the playhead"
+                                 : animated ? "Animated. Add a key at the playhead"
+                                            : "Animate this: add a key at the playhead",
+                         .active = animated,
+                         .active_colour = ui::colour::key,
+                         .size = size});
+    if (here) { // Filled.
+        const ImVec2 low = ImGui::GetItemRectMin();
+        const ImVec2 high = ImGui::GetItemRectMax();
+        const ImVec2 c{(low.x + high.x) * 0.5F, (low.y + high.y) * 0.5F};
+        const float r = ui::px(4.5F);
+        ImGui::GetWindowDrawList()->AddQuadFilled({c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r},
+                                                  {c.x - r, c.y}, ui::packed(ui::colour::key));
+    }
+    if (!pressed) {
+        return;
+    }
+    if (here) {
+        scene::AnimationComponent changed = *animation;
+        changed.remove_key(channel, document.time());
+        report(document.set_animations({{id, std::move(changed)}}, "Delete key"));
+    } else {
+        report(document.add_keys({id}, {channel}));
+    }
 }
 
 } // namespace
@@ -50,30 +122,37 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files) {
         const scene::Scene& scene = document.scene();
         const Entity entity = scene.find(document.selection());
         if (entity == Entity{}) {
-            ImGui::TextDisabled("Select something to see its properties");
+            ui::empty_note(icon::cursor, "Select something to see and change its properties");
             edited_ = {};
         } else {
             // Keeps widgets of different entities apart, so that a half-typed number
             // is not applied to the next selected entity.
             ImGui::PushID(document.selection().to_string().c_str());
             edited_ = document.selection();
-            if (document.selected().size() > 1) {
-                ImGui::TextDisabled("%zu selected. Shown and changed here: the last one",
-                                    document.selected().size());
-            }
-            row("Name");
             if (!ImGui::IsAnyItemActive()) {
                 name_ = scene.name(entity);
             }
+            ImGui::PushFont(ui::bold(), 0.0F);
+            ImGui::SetNextItemWidth(-0.001F);
             ImGui::InputText("##name", &name_);
+            ImGui::PopFont();
             if (ImGui::IsItemDeactivatedAfterEdit()) {
                 report(document.rename(edited_, name_));
             }
+            if (document.selected().size() > 1) {
+                ImGui::PushTextWrapPos(0.0F);
+                ImGui::TextDisabled("%zu objects are selected. This is the last one, and only it "
+                                    "is changed here.",
+                                    document.selected().size());
+                ImGui::PopTextWrapPos();
+            }
             draw_transform(document, entity);
+            // Each asks again what is there, since the one before may have changed it.
             draw_model(document, entity, files);
             draw_shape(document, entity);
-            draw_body(document, entity);
             draw_light(document, entity);
+            draw_body(document, entity);
+            draw_add_button(document, entity);
             ImGui::PopID();
         }
     }
@@ -81,7 +160,9 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files) {
 }
 
 void InspectorPanel::draw_transform(Document& document, Entity entity) {
-    ImGui::SeparatorText("Transform");
+    if (!ui::begin_card(icon::transform, "Transform")) {
+        return;
+    }
     scene::Transform transform = document.scene().local(entity);
     if (transform.rotation != degrees_rotation_) {
         constexpr float to_degrees = 1.0F / radians(1.0F);
@@ -93,41 +174,41 @@ void InspectorPanel::draw_transform(Document& document, Entity entity) {
     }
 
     bool changed = false;
+    const float key = ImGui::GetFrameHeight() + ui::px(4.0F);
     row("Position");
-    changed |= ImGui::DragFloat3("##position", &transform.position.x, 0.02F, 0.0F, 0.0F, "%.3f");
+    changed |= ui::edit_vector("position", transform.position, 0.02F, "%.2f", key);
+    key_button(document, edited_, scene::Channel::Position);
     row("Rotation");
-    if (ImGui::DragFloat3("##rotation", &degrees_.x, 0.5F, 0.0F, 0.0F, "%.1f")) {
+    if (ui::edit_vector("rotation", degrees_, 0.5F, "%.1f", key)) {
         transform.rotation = quat_from_euler(degrees_ * radians(1.0F));
         degrees_rotation_ = transform.rotation;
         changed = true;
     }
+    key_button(document, edited_, scene::Channel::Rotation);
     row("Scale");
-    changed |= ImGui::DragFloat3("##scale", &transform.scale.x, 0.02F, 0.0F, 0.0F, "%.3f");
+    changed |= ui::edit_vector("scale", transform.scale, 0.02F, "%.2f", key);
+    key_button(document, edited_, scene::Channel::Scale);
     if (changed) {
         report(document.set_transform(edited_, transform));
     }
+    ui::end_card();
 }
 
 void InspectorPanel::draw_shape(Document& document, Entity entity) {
-    ImGui::SeparatorText("Shape");
     std::optional<scene::ShapeComponent> shape = document.scene().shape(entity);
-    row("Shape");
-    const auto current = shape ? static_cast<std::size_t>(shape->shape) : shape_names.size();
-    if (ImGui::BeginCombo("##shape", shape ? shape_names[current] : "None")) {
-        if (ImGui::Selectable("None", !shape)) {
-            report(document.set_shape(edited_, std::nullopt));
+    if (!shape) {
+        return;
+    }
+    bool removed = false;
+    const bool open = ui::begin_card(icon::shape, "Shape", &removed);
+    if (open) {
+        row("Form");
+        bool changed = false;
+        if (const auto chosen = choose(shape_names, static_cast<std::size_t>(shape->shape))) {
+            shape->shape = static_cast<scene::Shape>(*chosen);
+            changed = true;
         }
-        for (std::size_t i = 0; i < shape_names.size(); ++i) {
-            if (ImGui::Selectable(shape_names[i], i == current)) {
-                scene::ShapeComponent changed = shape.value_or(scene::ShapeComponent{});
-                changed.shape = static_cast<scene::Shape>(i);
-                report(document.set_shape(edited_, changed));
-            }
-        }
-        ImGui::EndCombo();
-    } else if (shape) {
-        ImGui::PushID("shape");
-        bool changed = edit_colour(shape->colour);
+        changed |= edit_colour(shape->colour);
         changed |= edit_fraction("Metallic", "##metallic", shape->metallic,
                                  "0 for plastic, wood or stone, 1 for metals");
         changed |= edit_fraction("Roughness", "##roughness", shape->roughness,
@@ -136,89 +217,86 @@ void InspectorPanel::draw_shape(Document& document, Entity entity) {
         changed |= ImGui::DragFloat("##glow", &shape->glow, 0.02F, 0.0F, 1000.0F, "%.2f",
                                     ImGuiSliderFlags_AlwaysClamp);
         ImGui::SetItemTooltip("Shines by itself. It does not light up other things.");
-        ImGui::PopID();
         if (changed) {
             report(document.set_shape(edited_, shape));
         }
+        ui::end_card();
+    }
+    if (removed) {
+        report(document.set_shape(edited_, std::nullopt));
     }
 }
 
 void InspectorPanel::draw_body(Document& document, Entity entity) {
-    ImGui::SeparatorText("Physics");
     scene::Components components = document.scene().components(entity);
     std::optional<scene::BodyComponent>& body = components.body;
-    bool changed = false;
-    row("Physics");
-    const auto current = body ? static_cast<std::size_t>(body->type) : body_names.size();
-    const bool open = ImGui::BeginCombo("##body", body ? body_names[current] : "None");
-    if (!open) {
-        ImGui::SetItemTooltip("Fixed: others collide with it\n"
-                              "Moving: falls and is pushed around\n"
-                              "None: others pass through it");
+    if (!body) {
+        return;
     }
-    if (open) {
-        if (ImGui::Selectable("None", !body)) {
-            body.reset();
+    bool removed = false;
+    bool changed = false;
+    if (ui::begin_card(icon::physics, "Physics", &removed)) {
+        row("Kind");
+        if (const auto chosen = choose(body_names, static_cast<std::size_t>(body->type))) {
+            body->type = static_cast<scene::BodyComponent::Type>(*chosen);
             changed = true;
         }
-        for (std::size_t i = 0; i < body_names.size(); ++i) {
-            if (ImGui::Selectable(body_names[i], i == current)) {
-                scene::BodyComponent chosen = body.value_or(scene::BodyComponent{});
-                chosen.type = static_cast<scene::BodyComponent::Type>(i);
-                body = chosen;
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
-    } else if (body) {
         if (body->type == scene::BodyComponent::Type::Moving) {
             row("Mass");
-            changed |= ImGui::DragFloat("##mass", &body->mass, 0.05F, 0.001F, 1.0e6F, "%.3f kg",
+            changed |= ImGui::DragFloat("##mass", &body->mass, 0.05F, 0.001F, 1.0e6F, "%.2f kg",
                                         ImGuiSliderFlags_AlwaysClamp);
         }
         changed |= edit_fraction("Friction", "##friction", body->friction,
                                  "0 is like ice, 1 is like rubber");
         changed |= edit_fraction("Bounce", "##bounce", body->bounce,
                                  "0 stays down, 1 bounces back as high as it fell");
+        if (components.animation && body->type == scene::BodyComponent::Type::Moving) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::warning);
+            ImGui::TextWrapped("Moving things follow physics when played, not their animation.");
+            ImGui::PopStyleColor();
+            if (ImGui::Button("Follow the animation")) {
+                body->type = scene::BodyComponent::Type::Fixed;
+                changed = true;
+            }
+            ImGui::SetItemTooltip("Makes it Fixed: it moves like a lift, and pushes others");
+        }
+        ui::end_card();
     }
-    if (changed) {
+    if (removed) {
+        body.reset();
+    }
+    if (changed || removed) {
         report(document.set_components(edited_, components));
     }
 }
 
 void InspectorPanel::draw_light(Document& document, Entity entity) {
-    ImGui::SeparatorText("Light");
     scene::Components components = document.scene().components(entity);
     std::optional<scene::LightComponent>& light = components.light;
+    if (!light) {
+        return;
+    }
+    bool removed = false;
     bool changed = false;
-    row("Light");
-    const auto current = light ? static_cast<std::size_t>(light->type) : light_names.size();
-    if (ImGui::BeginCombo("##light", light ? light_names[current] : "None")) {
-        if (ImGui::Selectable("None", !light)) {
-            light.reset();
+    if (ui::begin_card(icon::sun, "Light", &removed)) {
+        row("Kind");
+        if (const auto chosen = choose(light_names, static_cast<std::size_t>(light->type))) {
+            light->type = static_cast<scene::LightComponent::Type>(*chosen);
             changed = true;
         }
-        for (std::size_t i = 0; i < light_names.size(); ++i) {
-            if (ImGui::Selectable(light_names[i], i == current)) {
-                scene::LightComponent chosen = light.value_or(scene::LightComponent{});
-                chosen.type = static_cast<scene::LightComponent::Type>(i);
-                light = chosen;
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
-    } else if (light) {
-        ImGui::PushID("light");
         changed |= edit_colour(light->colour);
         row("Strength");
         changed |= ImGui::DragFloat("##strength", &light->strength, 0.02F, 0.0F, 100000.0F, "%.2f",
                                     ImGuiSliderFlags_AlwaysClamp);
-        ImGui::PopID();
         if (light->type == scene::LightComponent::Type::Directional) {
             ImGui::TextDisabled("Turn it to change where it shines.");
         }
+        ui::end_card();
     }
-    if (changed) {
+    if (removed) {
+        light.reset();
+    }
+    if (changed || removed) {
         report(document.set_components(edited_, components));
     }
 }
@@ -226,38 +304,69 @@ void InspectorPanel::draw_light(Document& document, Entity entity) {
 void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFiles& files) {
     scene::Components components = document.scene().components(entity);
     if (!components.model) {
-        return; // Models come from the Files panel, so there is nothing to choose here.
+        return;
     }
-    ImGui::SeparatorText("Model");
     const AssetId id = components.model->model;
     const ModelCache::Model* model = files.models.get(id);
     const auto path = files.library != nullptr ? files.library->find(id) : std::nullopt;
-    row("File");
-    ImGui::TextUnformatted(path ? display_path(path->filename()).c_str() : "Missing");
-    if (model != nullptr) {
-        std::size_t triangles = 0;
-        for (const model::Part& part : model->data.parts) {
-            triangles += model->data.meshes[part.mesh].indices.size() / 3;
+    bool removed = false;
+    if (ui::begin_card(icon::model, "Model", &removed)) {
+        row("File");
+        ImGui::TextUnformatted(path ? display_path(path->filename()).c_str() : "Missing");
+        if (model != nullptr) {
+            std::size_t triangles = 0;
+            for (const model::Part& part : model->data.parts) {
+                triangles += model->data.meshes[part.mesh].indices.size() / 3;
+            }
+            const Vec3 size = model->data.bounds.max - model->data.bounds.min;
+            row("Size");
+            ImGui::Text("%.2f x %.2f x %.2f m", static_cast<double>(size.x),
+                        static_cast<double>(size.y), static_cast<double>(size.z));
+            row("Triangles");
+            ImGui::Text("%zu", triangles);
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::warning);
+            for (const std::string& warning : model->data.warnings) {
+                ImGui::TextWrapped("%s", warning.c_str());
+            }
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::error);
+            ImGui::TextWrapped("%s", files.models.problem(id).c_str());
         }
-        const Vec3 size = model->data.bounds.max - model->data.bounds.min;
-        row("Size");
-        ImGui::Text("%.2f x %.2f x %.2f m", static_cast<double>(size.x),
-                    static_cast<double>(size.y), static_cast<double>(size.z));
-        row("Triangles");
-        ImGui::Text("%zu", triangles);
-        for (const std::string& warning : model->data.warnings) {
-            ImGui::PushStyleColor(ImGuiCol_Text, {1.0F, 0.8F, 0.35F, 1.0F});
-            ImGui::TextWrapped("%s", warning.c_str());
-            ImGui::PopStyleColor();
-        }
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Text, {1.0F, 0.45F, 0.4F, 1.0F});
-        ImGui::TextWrapped("%s", files.models.problem(id).c_str());
         ImGui::PopStyleColor();
+        ui::end_card();
     }
-    if (ImGui::Button("Remove model")) {
+    if (removed) {
         components.model.reset();
         report(document.set_components(edited_, components));
+    }
+}
+
+void InspectorPanel::draw_add_button(Document& document, Entity entity) {
+    scene::Components components = document.scene().components(entity);
+    if (components.shape && components.light && components.body) {
+        return;
+    }
+    ImGui::Dummy({0.0F, ui::px(2.0F)});
+    if (ui::text_button(icon::add, "Add", "Give this object something more", false, -0.001F)) {
+        ImGui::OpenPopup("add");
+    }
+    if (ImGui::BeginPopup("add")) {
+        bool changed = false;
+        const auto item = [&changed](const char* symbol, const char* name, auto& component,
+                                     auto value) {
+            const std::string label = std::string(symbol) + "   " + name;
+            if (!component && ImGui::MenuItem(label.c_str())) {
+                component = value;
+                changed = true;
+            }
+        };
+        item(icon::shape, "Shape", components.shape, scene::ShapeComponent{});
+        item(icon::sun, "Light", components.light, scene::LightComponent{});
+        item(icon::physics, "Physics", components.body, scene::BodyComponent{});
+        if (changed) {
+            report(document.set_components(edited_, components));
+        }
+        ImGui::EndPopup();
     }
 }
 

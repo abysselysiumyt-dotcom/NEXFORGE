@@ -3,9 +3,12 @@
 #include "nexforge/core/file.hpp"
 #include "panels/panels.hpp"
 
+#include "ui/widgets.hpp"
+
 #include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string_view>
 #include <vector>
@@ -60,8 +63,16 @@ Status ViewportPanel::draw(Document& document, bool playing) {
         move_camera(size.y);
         if (playing) {
             // Nobody should wonder later why changes are gone.
+            const char* note = "Playing. Changes are not possible now.";
+            const ImVec2 text = ImGui::CalcTextSize(note);
+            const ImVec2 at{corner.x + (size.x - text.x) * 0.5F, corner.y + ui::px(14.0F)};
+            ImGui::GetWindowDrawList()->AddRectFilled(
+                {at.x - ui::px(12.0F), at.y - ui::px(6.0F)},
+                {at.x + text.x + ui::px(12.0F), at.y + text.y + ui::px(6.0F)},
+                ui::packed(ui::faded(ui::colour::bar, 0.9F)), ui::px(14.0F));
+            ImGui::GetWindowDrawList()->AddText(at, ui::packed(ui::colour::play), note);
             ImGui::GetWindowDrawList()->AddRect(corner, {corner.x + size.x, corner.y + size.y},
-                                                IM_COL32(110, 205, 75, 255), 0.0F,
+                                                ui::packed(ui::colour::play), 0.0F,
                                                 ImGui::GetFontSize() / 5.0F);
         } else {
             accept_drop(document.scene());
@@ -173,7 +184,8 @@ void ViewportPanel::use_mouse(Document& document) {
             document.cancel_gesture();
         } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             gizmo_.end();
-        } else if (const auto changes = gizmo_.drag(pointer(), io.KeyCtrl); !changes.empty()) {
+        } else if (const auto changes = gizmo_.drag(pointer(), io.KeyCtrl != snap);
+                   !changes.empty()) {
             const char* verb = gizmo_.tool == Tool::Rotate  ? "Rotate"
                                : gizmo_.tool == Tool::Scale ? "Scale"
                                                             : "Move";
@@ -332,51 +344,80 @@ void ViewportPanel::draw_overlay(const Document& document) const {
 
     const float margin = ImGui::GetStyle().WindowPadding.x;
     const char* hint = gizmo_.dragging()
-                           ? "Ctrl: snap    Esc: cancel"
+                           ? "Ctrl: even steps    Esc: cancel"
                            : "WASD, Q, E: move (Shift: faster)    Right drag: look around    "
                              "Wheel: zoom    F: focus    Click: select";
-    list.AddText(
-        {map.corner.x + margin, map.corner.y + map.size.y - ImGui::GetTextLineHeight() - margin},
-        ImGui::GetColorU32(ImGuiCol_Text, 0.6F), hint);
+    const ImVec2 text = ImGui::CalcTextSize(hint);
+    const ImVec2 at{map.corner.x + margin + ui::px(8.0F),
+                    map.corner.y + map.size.y - text.y - margin - ui::px(4.0F)};
+    if (text.x + margin * 4.0F < map.size.x) {
+        list.AddRectFilled({at.x - ui::px(10.0F), at.y - ui::px(5.0F)},
+                           {at.x + text.x + ui::px(10.0F), at.y + text.y + ui::px(5.0F)},
+                           ui::packed(ui::faded(ui::colour::bar, 0.72F)), ui::px(8.0F));
+        list.AddText(at, ui::packed(ui::faded(ui::colour::text, 0.72F)), hint);
+    }
 }
 
 void ViewportPanel::draw_toolbar() {
-    const float margin = ImGui::GetStyle().WindowPadding.x;
-    ImGui::SetCursorScreenPos({corner_.x + margin, corner_.y + margin});
-    const auto button = [](const char* label, bool active, const char* help) {
-        if (active) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-        const bool pressed = ImGui::Button(label);
-        if (active) {
-            ImGui::PopStyleColor();
-        }
-        ImGui::SetItemTooltip("%s", help);
-        ImGui::SameLine();
-        return pressed;
+    const float margin = ui::px(12.0F);
+    const float size = ui::px(28.0F);
+    const float gap = ui::px(2.0F);
+    float x = corner_.x + margin;
+    const float y = corner_.y + margin;
+    const auto group = [&](int buttons) {
+        ImGui::SetCursorScreenPos({x, y});
+        const float width = ui::group_width(buttons);
+        ui::begin_group({width, size});
+        x += width + ui::px(16.0F);
     };
-    if (button("Select  1", gizmo_.tool == Tool::Select, "Select only. Key: 1")) {
-        set_tool(Tool::Select);
+
+    group(4);
+    struct ToolButton {
+        Tool tool;
+        ui::IconButton look;
+    };
+    const std::array tools{
+        ToolButton{Tool::Select,
+                   {.icon = icon::cursor, .id = "Select", .help = "Select. Key: 1", .key = "1"}},
+        ToolButton{Tool::Move,
+                   {.icon = icon::move, .id = "Move", .help = "Move. Key: 2", .key = "2"}},
+        ToolButton{Tool::Rotate,
+                   {.icon = icon::rotate, .id = "Rotate", .help = "Rotate. Key: 3", .key = "3"}},
+        ToolButton{Tool::Scale,
+                   {.icon = icon::scale,
+                    .id = "Scale",
+                    .help = "Scale, always along the object's own axes. Key: 4",
+                    .key = "4"}}};
+    for (ToolButton button : tools) {
+        button.look.active = gizmo_.tool == button.tool;
+        if (ui::icon_button(button.look)) {
+            set_tool(button.tool);
+        }
+        ImGui::SameLine(0.0F, gap);
     }
-    if (button("Move  2", gizmo_.tool == Tool::Move, "Move. Key: 2")) {
-        set_tool(Tool::Move);
-    }
-    if (button("Rotate  3", gizmo_.tool == Tool::Rotate, "Rotate. Key: 3")) {
-        set_tool(Tool::Rotate);
-    }
-    if (button("Scale  4", gizmo_.tool == Tool::Scale,
-               "Scale, always along the object's own axes. Key: 4")) {
-        set_tool(Tool::Scale);
-    }
+
+    group(3);
     const bool local = gizmo_.axes == Axes::Local;
-    if (button(local ? "Local axes###axes" : "World axes###axes", false,
-               "Whether the handles follow the world or the object")) {
+    if (ui::icon_button({.icon = local ? icon::local : icon::world,
+                         .id = "axes",
+                         .help = local ? "The handles follow the object. Click for the world"
+                                       : "The handles follow the world. Click for the object"})) {
         gizmo_.axes = local ? Axes::World : Axes::Local;
     }
-    if (button("Grid", show_grid, "Show the ground grid")) {
+    ImGui::SameLine(0.0F, gap);
+    if (ui::icon_button({.icon = icon::snap,
+                         .id = "snap",
+                         .help = "Move, rotate and scale in even steps. Ctrl does the opposite",
+                         .active = snap})) {
+        snap = !snap;
+    }
+    ImGui::SameLine(0.0F, gap);
+    if (ui::icon_button({.icon = icon::grid,
+                         .id = "grid",
+                         .help = "Show the ground grid",
+                         .active = show_grid})) {
         show_grid = !show_grid;
     }
-    ImGui::NewLine();
 }
 
 void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {

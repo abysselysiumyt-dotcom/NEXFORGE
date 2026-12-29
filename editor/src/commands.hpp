@@ -22,7 +22,7 @@ class Command {
 
     virtual void apply(scene::Scene& scene) = 0;
     virtual void revert(scene::Scene& scene) = 0;
-    /// The entities to select afterwards, if they exist then.
+    /// The entities to select afterwards, if they exist then. None keeps the selection.
     [[nodiscard]] virtual std::vector<scene::EntityId> subjects() const = 0;
     /// Takes over the result of a newer command, which was applied already, if both can
     /// be undone together. Returns whether it did.
@@ -65,13 +65,18 @@ class Subtree {
 [[nodiscard]] std::unique_ptr<Command> make_destroy_command(std::string label, Subtree subtree);
 [[nodiscard]] std::unique_ptr<Command> make_rename_command(std::string label, scene::EntityId id,
                                                            std::string before, std::string after);
-[[nodiscard]] std::unique_ptr<Command> make_transform_command(std::string label, scene::EntityId id,
-                                                              const scene::Transform& before,
-                                                              const scene::Transform& after);
-[[nodiscard]] std::unique_ptr<Command> make_components_command(std::string label,
-                                                               scene::EntityId id,
-                                                               const scene::Components& before,
-                                                               const scene::Components& after);
+/// Everything about an entity apart from its name and place in the hierarchy.
+struct EntityState {
+    scene::Components components;
+    scene::Transform local;
+    friend bool operator==(const EntityState&, const EntityState&) = default;
+};
+/// Only absorbs newer commands with the same label.
+[[nodiscard]] std::unique_ptr<Command> make_state_command(std::string label, scene::EntityId id,
+                                                          EntityState before, EntityState after);
+[[nodiscard]] std::unique_ptr<Command> make_timeline_command(std::string label,
+                                                             const scene::Timeline& before,
+                                                             const scene::Timeline& after);
 
 /// Does several things as one step. Reverts them in the opposite order.
 [[nodiscard]] std::unique_ptr<Command>
@@ -82,6 +87,8 @@ struct Placement {
     scene::EntityId parent;
     std::size_t index = 0;
     scene::Transform local;
+    /// Keys are relative to the parent, so they change with it.
+    std::optional<scene::AnimationComponent> animation;
 };
 [[nodiscard]] std::unique_ptr<Command> make_reparent_command(std::string label, scene::EntityId id,
                                                              Placement before, Placement after);

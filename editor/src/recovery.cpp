@@ -52,7 +52,7 @@ Status Recovery::update(const Document& document, const fs::path& project) {
     NF_RETURN_IF_ERROR(
         write_file_atomic(details_of(own_copy()),
                           details.dump(2, ' ', false, Json::error_handler_t::replace) + "\n"));
-    NF_RETURN_IF_ERROR(scene::save_scene(document.scene(), own_copy()));
+    NF_RETURN_IF_ERROR(scene::save_scene(document.scene_to_save(), own_copy()));
     has_copy_ = true;
     copied_revision_ = document.revision();
     return {};

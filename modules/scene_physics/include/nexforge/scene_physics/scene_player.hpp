@@ -7,17 +7,21 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace nf {
 
-/// Plays a scene: things fall and collide. It works on a copy, so the original scene stays
-/// as it is.
+/// Plays a scene: animations run, and things fall and collide. It works on a copy, so the original
+/// scene stays as it is.
 ///
 /// Entities with a body are solid in the form of their shape and model. A fixed body below a
 /// moving one becomes a part of it. Entities without a body are not solid, and follow their
 /// parents.
+///
+/// An animated entity with a fixed body pushes others, like a lift or a door. So do fixed ones
+/// below an animated parent. A moving body follows physics instead of its animation.
 class ScenePlayer {
   public:
     /// Gives null for a model that cannot be loaded.
@@ -55,6 +59,11 @@ class ScenePlayer {
         physics::Pose before;
         physics::Pose now;
     };
+    /// A body that follows an animation.
+    struct Driven {
+        scene::Entity entity;
+        physics::BodyHandle body;
+    };
     struct Plan;
 
     ScenePlayer(scene::Scene scene, std::unique_ptr<physics::World> world)
@@ -63,10 +72,13 @@ class ScenePlayer {
     void simulate();
     /// Puts the entities between the last two steps. At 1 they are at the last one.
     void show(float fraction);
+    /// Where a body belongs, given its entity. Nothing if that is scaled to zero.
+    [[nodiscard]] std::optional<scene::Transform> place_of(scene::Entity entity) const;
 
     scene::Scene scene_;
     std::unique_ptr<physics::World> world_;
     std::vector<Moving> moving_; ///< Parents come before their children.
+    std::vector<Driven> driven_;
     std::vector<std::string> warnings_;
     std::uint64_t steps_ = 0;
     float left_over_ = 0.0F; ///< Time that was too short for another step.

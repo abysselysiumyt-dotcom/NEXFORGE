@@ -9,7 +9,9 @@
 #include "nexforge/platform/system.hpp"
 #include "nexforge/scene_physics/scene_player.hpp"
 #include "panels/panels.hpp"
+#include "panels/timeline_panel.hpp"
 #include "start_screen.hpp"
+#include "ui/widgets.hpp"
 
 #include <imgui.h>
 // For arranging the panels the first time. ImGui has no public way to do that.
@@ -84,7 +86,9 @@ class Studio::Impl {
 
     [[nodiscard]] Document& document() { return document_; }
     [[nodiscard]] bool should_close() const { return should_close_; }
-    [[nodiscard]] bool animating() const { return viewport_.flying() || (player_ && !paused_); }
+    [[nodiscard]] bool animating() const {
+        return viewport_.flying() || (player_ && !paused_) || timeline_.previewing();
+    }
     [[nodiscard]] bool playing() const { return player_ != nullptr; }
     [[nodiscard]] const scene::Scene& shown_scene() const {
         return player_ ? player_->scene() : document_.scene();
@@ -107,10 +111,13 @@ class Studio::Impl {
     /// Starts playing, or stops.
     void toggle_play();
     void stop() {
+        timeline_.stop_preview();
         player_.reset();
         paused_ = false;
     }
     void draw_play_buttons();
+    void draw_quick_buttons();
+    void draw_status_bar();
     void show_open_dialog();
     void show_start_screen();
     [[nodiscard]] Status open_scene(const std::filesystem::path& path);
@@ -156,12 +163,14 @@ class Studio::Impl {
     InspectorPanel inspector_;
     ConsolePanel console_;
     ViewportPanel viewport_;
+    TimelinePanel timeline_;
     FilesPanel files_;
     FileBrowser file_browser_;
     StartScreen start_screen_;
 
     std::unique_ptr<ScenePlayer> player_; ///< Null when not playing.
     bool paused_ = false;
+    float smooth_seconds_ = 1.0F / 60.0F; ///< For the frame rate.
 
     std::filesystem::path settings_folder_;
     Settings settings_;
@@ -195,19 +204,28 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         if (player_ && !paused_) {
             player_->advance(seconds);
         }
+        timeline_.advance(document_, seconds);
+        smooth_seconds_ += (seconds - smooth_seconds_) * 0.1F;
+        const std::uint64_t revision = document_.revision();
         // While playing, changes would seem to be lost or would come at the wrong time.
         ImGui::BeginDisabled(playing());
         hierarchy_.draw(document_);
         update_assets(seconds);
         inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr});
         ImGui::EndDisabled();
-        console_.draw();
+        // In the order of their tabs.
+        timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
         draw_files();
+        console_.draw();
         viewport = viewport_.draw(document_, playing());
         if (const auto drop = viewport_.take_drop()) {
             report_visibly(add_model(drop->file, drop->place));
         }
         draw_file_browser();
+        draw_status_bar();
+        if (document_.revision() != revision && ImGui::IsAnyItemActive()) {
+            timeline_.stop_preview(); // Or keys would end up all over the timeline.
+        }
     }
     draw_unsaved_dialog();
     draw_recovery_dialog();
@@ -223,6 +241,8 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
 
     ray::FrameInput input;
     input.extent = extent;
+    const Vec3 gap = linear_from_srgb({ui::colour::gap.x, ui::colour::gap.y, ui::colour::gap.z});
+    input.clear_colour = {gap.x, gap.y, gap.z, 1.0F};
     input.ui = ui.value();
     if (showing_start_) {
         return input;
@@ -337,6 +357,7 @@ void Studio::Impl::toggle_play() {
         report_visibly(player.error());
         return;
     }
+    timeline_.stop_preview();
     player_ = std::move(player).value();
     for (const std::string& warning : player_->warnings()) {
         log::warning("play", "{}", warning);
@@ -348,36 +369,137 @@ void Studio::Impl::toggle_play() {
 }
 
 void Studio::Impl::draw_play_buttons() {
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const char* play = player_ ? "Stop  F5###play" : "Play  F5###play";
-    const char* pause = paused_ ? "Continue  F6###pause" : "Pause  F6###pause";
-    const float width = ImGui::CalcTextSize("Play  F5Pause  F6Step  F7").x +
-                        style.FramePadding.x * 6.0F + style.ItemSpacing.x * 2.0F;
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x * 2.0F,
-                                  (ImGui::GetWindowWidth() - width) * 0.5F));
-    if (player_) {
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(70, 140, 50, 255));
-    }
-    const bool toggled = ImGui::SmallButton(play);
-    if (player_) {
-        ImGui::PopStyleColor();
-    }
-    ImGui::BeginDisabled(!player_);
-    if (ImGui::SmallButton(pause)) {
+    const float size = 26.0F;
+    const float width = ui::group_width(3, size);
+    ImGui::SetCursorPosX(
+        std::max(ImGui::GetCursorPosX() + ui::px(16.0F), (ImGui::GetWindowWidth() - width) * 0.5F));
+    const float y = (ImGui::GetWindowHeight() - ui::px(size)) * 0.5F;
+    const auto next = [y] {
+        ImGui::SameLine(0.0F, ui::px(2.0F));
+        ImGui::SetCursorPosY(y);
+    };
+    ImGui::SetCursorPosY(y);
+    bool toggled = ui::icon_button({.icon = player_ ? icon::stop : icon::play,
+                                    .id = "play",
+                                    .help = player_ ? "Stop, and go back to how it was. Key: F5"
+                                                    : "Play with physics. Key: F5",
+                                    .active = true,
+                                    .active_colour = player_ ? ui::colour::error : ui::colour::play,
+                                    .size = size});
+    next();
+    if (ui::icon_button({.icon = icon::pause,
+                         .id = "pause",
+                         .help = paused_ ? "Go on. Key: F6" : "Pause. Key: F6",
+                         .active = paused_,
+                         .enabled = playing(),
+                         .size = size})) {
         paused_ = !paused_;
     }
-    ImGui::BeginDisabled(!paused_);
-    if (ImGui::SmallButton("Step  F7")) {
+    next();
+    if (ui::icon_button({.icon = icon::step,
+                         .id = "step",
+                         .help = "One step, while paused. Key: F7",
+                         .enabled = playing() && paused_,
+                         .size = size})) {
         player_->step();
     }
-    ImGui::EndDisabled();
-    ImGui::EndDisabled();
+    if (player_) {
+        ImGui::SameLine(0.0F, ui::px(8.0F));
+        const ImVec2 at{ImGui::GetCursorScreenPos().x,
+                        ImGui::GetWindowPos().y +
+                            (ImGui::GetWindowHeight() - ImGui::GetTextLineHeight()) * 0.5F};
+        ImGui::GetWindowDrawList()->AddText(at, ui::packed(ui::colour::quiet),
+                                            std::format("{:.1f} s", player_->time()).c_str());
+        ImGui::NewLine();
+    }
     if (toggled) {
         toggle_play();
     }
-    if (player_) {
-        ImGui::TextDisabled("%.1f s", player_->time());
+}
+
+void Studio::Impl::draw_quick_buttons() {
+    const float size = 26.0F;
+    ImGui::SameLine(ImGui::GetWindowWidth() - ui::group_width(3, size) - ui::px(12.0F));
+    const float y = (ImGui::GetWindowHeight() - ui::px(size)) * 0.5F;
+    const auto next = [y] {
+        ImGui::SameLine(0.0F, ui::px(2.0F));
+        ImGui::SetCursorPosY(y);
+    };
+    ImGui::SetCursorPosY(y);
+    const std::string undo = "Undo " + document_.undo_label() + ". Keys: Ctrl+Z";
+    const std::string redo = "Redo " + document_.redo_label() + ". Keys: Ctrl+Y";
+    if (ui::icon_button({.icon = icon::undo,
+                         .id = "undo",
+                         .help = undo.c_str(),
+                         .enabled = !player_ && document_.can_undo(),
+                         .size = size})) {
+        document_.undo();
     }
+    next();
+    if (ui::icon_button({.icon = icon::redo,
+                         .id = "redo",
+                         .help = redo.c_str(),
+                         .enabled = !player_ && document_.can_redo(),
+                         .size = size})) {
+        document_.redo();
+    }
+    next();
+    if (ui::icon_button({.icon = icon::save,
+                         .id = "save",
+                         .help = "Save the scene. Keys: Ctrl+S",
+                         .active = document_.has_unsaved_changes(),
+                         .size = size})) {
+        save();
+    }
+}
+
+void Studio::Impl::draw_status_bar() {
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::colour::bar);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {ui::px(12.0F), ui::px(4.0F)});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {0.0F, 0.0F});
+    const bool shown = ImGui::BeginViewportSideBar(
+        "##status", ImGui::GetMainViewport(), ImGuiDir_Down,
+        ImGui::GetTextLineHeight() + ui::px(9.0F),
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor();
+    if (shown) {
+        std::string facts = std::format("{} objects", document_.scene().size());
+        if (const std::size_t count = document_.selected().size(); count > 0) {
+            facts = std::format("{} selected    ", count) + facts;
+        }
+        if (animating()) {
+            facts += std::format("    {:.0f} fps", 1.0F / std::max(smooth_seconds_, 0.001F));
+        }
+        const float width = ImGui::CalcTextSize(facts.c_str()).x;
+        const float space = ImGui::GetContentRegionAvail().x;
+        if (const LogRecord* record = console_.latest()) {
+            const bool bad = record->level >= LogLevel::Error;
+            const bool odd = record->level == LogLevel::Warning;
+            const ImVec4 tint = bad   ? ui::colour::error
+                                : odd ? ui::colour::warning
+                                      : ui::colour::quiet;
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImDrawList& list = *ImGui::GetWindowDrawList();
+            list.AddText(at, ui::packed(tint),
+                         bad   ? icon::error
+                         : odd ? icon::warning
+                               : icon::info);
+            ui::fitted_text(list, {at.x + ui::px(22.0F), at.y}, space - width - ui::px(60.0F),
+                            ui::packed(tint), record->message.c_str());
+            if (ImGui::InvisibleButton("message", {std::max(space - width - ui::px(40.0F), 1.0F),
+                                                   ImGui::GetTextLineHeight()})) {
+                ImGui::SetWindowFocus("Console");
+            }
+            ImGui::SetItemTooltip("Open the console");
+            ImGui::SameLine();
+        }
+        ImGui::SameLine(ImGui::GetWindowWidth() - width - ui::px(12.0F));
+        ImGui::TextDisabled("%s", facts.c_str());
+    }
+    ImGui::End();
 }
 
 Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
@@ -708,7 +830,19 @@ bool Studio::Impl::handle_shortcuts() {
     const bool typing = ImGui::GetIO().WantTextInput;
     if (!typing && !ImGui::IsAnyItemActive()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
-            delete_selected();
+            if (timeline_.focused()) {
+                timeline_.delete_selected_keys(document_);
+            } else {
+                delete_selected();
+            }
+        }
+        if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K, false)) {
+            report(document_.add_keys(document_.selected(),
+                                      {scene::all_channels.begin(), scene::all_channels.end()}));
+        }
+        // With the keyboard cursor on a button, Space presses that.
+        if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().NavVisible) {
+            timeline_.toggle_preview(document_);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
             hierarchy_.start_renaming(document_);
@@ -728,8 +862,24 @@ bool Studio::Impl::handle_shortcuts() {
 }
 
 void Studio::Impl::draw_menu() {
-    if (!ImGui::BeginMainMenuBar()) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {ui::px(9.0F), ui::px(10.0F)});
+    const bool shown = ImGui::BeginMainMenuBar();
+    ImGui::PopStyleVar();
+    if (!shown) {
         return;
+    }
+    {
+        // The mark: a glowing piece of iron on its edge.
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 c{at.x + ui::px(14.0F), at.y + ImGui::GetWindowHeight() * 0.5F};
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        const float r = ui::px(9.0F);
+        list.AddQuadFilled({c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r}, {c.x - r, c.y},
+                           ui::packed(ui::colour::accent));
+        const float i = ui::px(3.6F);
+        list.AddQuadFilled({c.x, c.y - i}, {c.x + i, c.y}, {c.x, c.y + i}, {c.x - i, c.y},
+                           ui::packed(ui::colour::bar));
+        ImGui::Dummy({ui::px(28.0F), 1.0F});
     }
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("New", "Ctrl+N")) {
@@ -786,7 +936,8 @@ void Studio::Impl::draw_menu() {
             editor::create(document_, std::move(*chosen), {});
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Import model...", nullptr, false, assets_.has_value())) {
+        if (ImGui::MenuItem((std::string(icon::import) + "   Import model...").c_str(), nullptr,
+                            false, assets_.has_value())) {
             show_import_dialog();
         }
         ImGui::EndMenu();
@@ -796,12 +947,17 @@ void Studio::Impl::draw_menu() {
             viewport_.focus_on(document_, document_.selection());
         }
         ImGui::MenuItem("Ground grid", nullptr, &viewport_.show_grid);
+        ImGui::MenuItem("Move in even steps", nullptr, &viewport_.snap);
+        if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
+            timeline_.toggle_preview(document_);
+        }
         if (ImGui::MenuItem("Reset panel layout")) {
             reset_layout_ = true;
         }
         ImGui::EndMenu();
     }
     draw_play_buttons();
+    draw_quick_buttons();
     ImGui::EndMainMenuBar();
 }
 
@@ -814,19 +970,25 @@ void Studio::Impl::draw_layout() {
         ImGui::DockBuilderSetNodeSize(root, ImGui::GetMainViewport()->WorkSize);
         ImGuiID centre = root;
         const ImGuiID left =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.18F, nullptr, &centre);
+            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.17F, nullptr, &centre);
         const ImGuiID right =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.28F, nullptr, &centre);
+            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.285F, nullptr, &centre);
         const ImGuiID bottom =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.25F, nullptr, &centre);
+            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.31F, nullptr, &centre);
         ImGui::DockBuilderDockWindow("Hierarchy", left);
         ImGui::DockBuilderDockWindow("Inspector", right);
+        ImGui::DockBuilderDockWindow("Timeline", bottom);
         ImGui::DockBuilderDockWindow("Files", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
         ImGui::DockBuilderDockWindow("Viewport", centre);
         ImGui::DockBuilderFinish(root);
+        if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) {
+            node->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr("Timeline"));
+        }
     }
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::colour::gap);
     ImGui::DockSpaceOverViewport(root, ImGui::GetMainViewport());
+    ImGui::PopStyleColor();
 }
 
 void Studio::Impl::draw_unsaved_dialog() {

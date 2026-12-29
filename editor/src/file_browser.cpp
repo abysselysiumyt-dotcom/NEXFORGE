@@ -6,6 +6,8 @@
 #include "nexforge/platform/system.hpp"
 #include "nexforge/project/asset_library.hpp"
 
+#include "ui/widgets.hpp"
+
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
@@ -155,11 +157,11 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     }
 
     std::optional<std::filesystem::path> result;
-    if (ImGui::Button("Up")) {
+    if (ui::icon_button({.icon = icon::up, .id = "Up", .help = "The folder above"})) {
         enter(folder_.parent_path());
     }
     ImGui::SameLine();
-    if (ImGui::Button("Home")) {
+    if (ui::icon_button({.icon = icon::home, .id = "Home", .help = "Your own folder"})) {
         if (const auto home = platform::home_directory()) {
             enter(home.value());
         }
@@ -175,7 +177,8 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     std::optional<std::filesystem::path> enter_folder;
     if (ImGui::BeginChild("files", {0.0F, -footer}, ImGuiChildFlags_Borders)) {
         for (const Item& item : items_) {
-            const std::string label = (item.is_folder ? "[ ] " : "      ") + item.name;
+            const std::string label =
+                std::string(item.is_folder ? icon::folder : icon::file) + "   " + item.name;
             if (ImGui::Selectable(label.c_str(), !item.is_folder && item.name == name_,
                                   ImGuiSelectableFlags_AllowDoubleClick |
                                       ImGuiSelectableFlags_NoAutoClosePopups)) {

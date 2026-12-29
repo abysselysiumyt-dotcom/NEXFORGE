@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+/// Symbols from the Lucide font, as UTF-8. Put one in any text.
+/// The numbers are in codepoints.json of the lucide-static package.
+namespace nf::editor::icon {
+
+inline constexpr const char* add = "\xEE\x84\xBD";         // plus
+inline constexpr const char* clock = "\xEE\x82\x87";       // clock
+inline constexpr const char* close = "\xEE\x86\xB2";       // x
+inline constexpr const char* console = "\xEE\x86\x81";     // terminal
+inline constexpr const char* copy = "\xEE\x82\x9E";        // copy
+inline constexpr const char* cube = "\xEE\x81\xA1";        // box
+inline constexpr const char* cursor = "\xEE\x87\x83";      // mouse-pointer-2
+inline constexpr const char* down = "\xEE\x81\xAD";        // chevron-down
+inline constexpr const char* error = "\xEE\x82\x84";       // circle-x
+inline constexpr const char* file = "\xEE\x83\x80";        // file
+inline constexpr const char* files = "\xEE\x83\x8F";       // files
+inline constexpr const char* film = "\xEE\x83\x90";        // film
+inline constexpr const char* flag = "\xEE\x83\x91";        // flag
+inline constexpr const char* focus = "\xEE\x8A\x9E";       // focus
+inline constexpr const char* folder = "\xEE\x83\x97";      // folder
+inline constexpr const char* folder_new = "\xEE\x83\x99";  // folder-plus
+inline constexpr const char* folder_open = "\xEE\x89\x87"; // folder-open
+inline constexpr const char* grid = "\xEE\x83\xA9";        // grid-3x3
+inline constexpr const char* group = "\xEE\x94\xA9";       // layers
+inline constexpr const char* hierarchy = "\xEE\x90\x88";   // list-tree
+inline constexpr const char* home = "\xEE\x83\xB5";        // house
+inline constexpr const char* image = "\xEE\x83\xB6";       // image
+inline constexpr const char* import = "\xEE\x88\xAF";      // import
+inline constexpr const char* info = "\xEE\x83\xB9";        // info
+inline constexpr const char* inspector = "\xEE\x8A\x9A";   // sliders-horizontal
+inline constexpr const char* key = "\xEE\x8B\x92";         // diamond
+inline constexpr const char* key_add = "\xEE\x97\xA2";     // diamond-plus
+inline constexpr const char* lamp = "\xEE\x87\x82";        // lightbulb
+inline constexpr const char* local = "\xEE\x8B\xBE";       // axis-3d
+inline constexpr const char* loop = "\xEE\x85\x86";        // repeat
+inline constexpr const char* magic = "\xEE\x8D\x97";       // wand-sparkles
+inline constexpr const char* model = "\xEE\x84\xA9";       // package
+inline constexpr const char* move = "\xEE\x84\xA1";        // move
+inline constexpr const char* next = "\xEE\x8F\xAA";        // step-forward
+inline constexpr const char* pause = "\xEE\x84\xAE";       // pause
+inline constexpr const char* physics = "\xEE\x8F\x97";     // atom
+inline constexpr const char* plane = "\xEE\x87\x8B";       // square-dashed
+inline constexpr const char* play = "\xEE\x84\xBC";        // play
+inline constexpr const char* previous = "\xEE\x8F\xA9";    // step-back
+inline constexpr const char* project = "\xEE\x83\xAD";     // hard-drive
+inline constexpr const char* redo = "\xEE\x8A\xA0";        // redo-2
+inline constexpr const char* remove = "\xEE\x86\x8E";      // trash-2
+inline constexpr const char* rename = "\xEE\x87\xB9";      // pencil
+inline constexpr const char* right = "\xEE\x81\xAF";       // chevron-right
+inline constexpr const char* rotate = "\xEE\x8B\xAA";      // rotate-3d
+inline constexpr const char* save = "\xEE\x85\x8D";        // save
+inline constexpr const char* scale = "\xEE\x8B\xAC";       // scaling
+inline constexpr const char* scene = "\xEE\x8A\x9B";       // clapperboard
+inline constexpr const char* scene_new = "\xEE\x83\x89";   // file-plus
+inline constexpr const char* search = "\xEE\x85\x91";      // search
+inline constexpr const char* shape = "\xEE\x94\xA4";       // cuboid
+inline constexpr const char* snap = "\xEE\x8A\xB5";        // magnet
+inline constexpr const char* sphere = "\xEE\x81\xB6";      // circle
+inline constexpr const char* step = "\xEE\x8F\xAA";        // step-forward
+inline constexpr const char* stop = "\xEE\x85\xA7";        // square
+inline constexpr const char* sun = "\xEE\x85\xB8";         // sun
+inline constexpr const char* timeline = "\xEE\x83\x90";    // film
+inline constexpr const char* to_end = "\xEE\x85\xA0";      // skip-forward
+inline constexpr const char* to_start = "\xEE\x85\x9F";    // skip-back
+inline constexpr const char* transform = "\xEE\x8B\xA5";   // move-3d
+inline constexpr const char* triangles = "\xEE\x86\x92";   // triangle
+inline constexpr const char* undo = "\xEE\x8A\xA1";        // undo-2
+inline constexpr const char* up = "\xEE\x81\x8A";          // arrow-up
+inline constexpr const char* viewport = "\xEE\x81\xA4";    // camera
+inline constexpr const char* warning = "\xEE\x86\x93";     // triangle-alert
+inline constexpr const char* world = "\xEE\x83\xA8";       // globe
+
+} // namespace nf::editor::icon

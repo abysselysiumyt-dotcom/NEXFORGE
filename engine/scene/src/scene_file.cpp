@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <initializer_list>
+#include <type_traits>
 
 namespace nf::scene {
 namespace {
@@ -36,6 +37,13 @@ struct BodyName {
 };
 constexpr std::array body_names{BodyName{BodyComponent::Type::Fixed, "fixed"},
                                 BodyName{BodyComponent::Type::Moving, "moving"}};
+struct EasingName {
+    Easing easing;
+    std::string_view name;
+};
+constexpr std::array easing_names{EasingName{Easing::Smooth, "smooth"},
+                                  EasingName{Easing::Linear, "linear"},
+                                  EasingName{Easing::Hold, "hold"}};
 
 // --- Writing. Done by hand, because each vector should stay on one line, which
 // --- keeps files short and makes changes easy to compare and merge.
@@ -50,6 +58,37 @@ std::string text_of(Vec3 v) {
 }
 std::string text_of(Quat q) {
     return std::format("[{}, {}, {}, {}]", text_of(q.x), text_of(q.y), text_of(q.z), text_of(q.w));
+}
+
+template <typename T>
+std::string text_of(const char* channel, const std::vector<Key<T>>& keys) {
+    std::string text = std::format("\n        \"{}\": [", channel);
+    bool first = true;
+    for (const Key<T>& key : keys) {
+        const auto easing = std::ranges::find(easing_names, key.easing, &EasingName::easing);
+        text += std::format("{}\n          {{ \"time\": {}, \"value\": {}, \"easing\": \"{}\" }}",
+                            first ? "" : ",", text_of(key.time), text_of(key.value), easing->name);
+        first = false;
+    }
+    return text + "\n        ]";
+}
+
+std::string text_of(const AnimationComponent& animation) {
+    std::vector<std::string> channels;
+    if (!animation.position.empty()) {
+        channels.push_back(text_of("position", animation.position));
+    }
+    if (!animation.rotation.empty()) {
+        channels.push_back(text_of("rotation", animation.rotation));
+    }
+    if (!animation.scale.empty()) {
+        channels.push_back(text_of("scale", animation.scale));
+    }
+    std::string text;
+    for (const std::string& channel : channels) {
+        text += (text.empty() ? "" : ",") + channel;
+    }
+    return "{" + text + "\n      }";
 }
 
 std::string_view name_of(Shape shape) {
@@ -138,6 +177,46 @@ const typename Table::value_type* find_type(const Json& object, const Table& tab
     return found == table.end() ? nullptr : &*found;
 }
 
+template <typename T>
+Status read_keys(const Json& animation, const char* channel, const std::string& where,
+                 std::vector<Key<T>>& out) {
+    const auto found = animation.find(channel);
+    if (found == animation.end()) {
+        return {};
+    }
+    const std::string place = where + "." + channel;
+    if (!found->is_array()) {
+        return problem(place, "should be a list of keys");
+    }
+    for (const Json& item : *found) {
+        const std::string at = std::format("{}[{}]", place, out.size());
+        NF_RETURN_IF_ERROR(check_fields(item, at, {"time", "value", "easing"}));
+        if (!item.contains("time") || !item.contains("value")) {
+            return problem(at, "should have a \"time\" and a \"value\"");
+        }
+        Key<T>& key = out.emplace_back();
+        NF_RETURN_IF_ERROR(read_number(item, "time", at, key.time));
+        if constexpr (std::is_same_v<T, Quat>) {
+            NF_RETURN_IF_ERROR(read_numbers(
+                item, "value", at, {&key.value.x, &key.value.y, &key.value.z, &key.value.w}));
+        } else {
+            NF_RETURN_IF_ERROR(
+                read_numbers(item, "value", at, {&key.value.x, &key.value.y, &key.value.z}));
+        }
+        if (const auto easing = item.find("easing"); easing != item.end()) {
+            const auto known = std::ranges::find_if(easing_names, [&](const EasingName& entry) {
+                return easing->is_string() &&
+                       easing->template get_ref<const std::string&>() == entry.name;
+            });
+            if (known == easing_names.end()) {
+                return problem(at + ".easing", R"(should be "smooth", "linear" or "hold")");
+            }
+            key.easing = known->easing;
+        }
+    }
+    return {};
+}
+
 Status read_components(const Json& object, const std::string& where, Components& out) {
     if (const auto found = object.find("shape"); found != object.end()) {
         const std::string place = where + ".shape";
@@ -188,6 +267,17 @@ Status read_components(const Json& object, const std::string& where, Components&
         NF_RETURN_IF_ERROR(read_number(*found, "friction", place, body.friction));
         NF_RETURN_IF_ERROR(read_number(*found, "bounce", place, body.bounce));
     }
+    if (const auto found = object.find("animation"); found != object.end()) {
+        const std::string place = where + ".animation";
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"position", "rotation", "scale"}));
+        AnimationComponent animation;
+        NF_RETURN_IF_ERROR(read_keys(*found, "position", place, animation.position));
+        NF_RETURN_IF_ERROR(read_keys(*found, "rotation", place, animation.rotation));
+        NF_RETURN_IF_ERROR(read_keys(*found, "scale", place, animation.scale));
+        if (!animation.empty()) {
+            out.animation = std::move(animation);
+        }
+    }
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
 }
@@ -205,7 +295,7 @@ struct EntityRecord {
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
     NF_RETURN_IF_ERROR(check_fields(object, where,
                                     {"id", "name", "parent", "position", "rotation", "scale",
-                                     "shape", "light", "model", "body"}));
+                                     "shape", "light", "model", "body", "animation"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -255,7 +345,7 @@ Status check_header(const Json& root) {
                           "and this version reads up to {}",
                           version->dump(), scene_format_version);
     }
-    NF_RETURN_IF_ERROR(check_fields(root, "scene", {"format", "version", "entities"}));
+    NF_RETURN_IF_ERROR(check_fields(root, "scene", {"format", "version", "timeline", "entities"}));
     const auto entities = root.find("entities");
     if (entities == root.end() || !entities->is_array()) {
         return problem("entities", "should be a list");
@@ -329,9 +419,10 @@ std::string clean_message(const Json::exception& exception) {
 } // namespace
 
 Result<std::string> scene_to_text(const Scene& scene) {
-    std::string text =
-        std::format("{{\n  \"format\": \"{}\",\n  \"version\": {},\n  \"entities\": [", format_name,
-                    scene_format_version);
+    std::string text = std::format(
+        "{{\n  \"format\": \"{}\",\n  \"version\": {},\n  \"timeline\": {{ \"length\": {}, "
+        "\"loop\": {} }},\n  \"entities\": [",
+        format_name, scene_format_version, text_of(scene.timeline().length), scene.timeline().loop);
     std::optional<Error> error;
     bool first = true;
     scene.visit([&](Entity entity, const Mat4&) {
@@ -380,6 +471,9 @@ Result<std::string> scene_to_text(const Scene& scene) {
                                 body_names.at(moving ? 1 : 0).name, text_of(body->mass),
                                 text_of(body->friction), text_of(body->bounce));
         }
+        if (const auto& animation = components.animation; animation && !animation->empty()) {
+            text += ",\n      \"animation\": " + text_of(*animation);
+        }
         text += "\n    }";
     });
     if (error) {
@@ -410,7 +504,23 @@ Result<Scene> scene_from_text(std::string_view text) {
         }
         records.push_back(std::move(record).value());
     }
-    return build_scene(records);
+    auto scene = build_scene(records);
+    if (scene && root.contains("timeline")) {
+        const Json& object = root["timeline"];
+        NF_RETURN_IF_ERROR(check_fields(object, "timeline", {"length", "loop"}));
+        Timeline timeline;
+        NF_RETURN_IF_ERROR(read_number(object, "length", "timeline", timeline.length));
+        if (const auto loop = object.find("loop"); loop != object.end()) {
+            if (!loop->is_boolean()) {
+                return problem("timeline.loop", "should be true or false");
+            }
+            timeline.loop = loop->get<bool>();
+        }
+        if (const auto set = scene.value().set_timeline(timeline); !set) {
+            return problem("timeline.length", set.error().message);
+        }
+    }
+    return scene;
 }
 
 Status save_scene(const Scene& scene, const std::filesystem::path& path) {

@@ -96,7 +96,7 @@ Status run(const Options& options, const std::shared_ptr<MemorySink>& console,
     studio_desc.log = console;
     // Pictures for documentation should always show the standard layout.
     if (!settings.empty() && !options.capture) {
-        studio_desc.layout_file = settings / "studio-layout.ini";
+        studio_desc.layout_file = settings / "studio-layout-2.ini";
         studio_desc.settings_folder = settings;
     }
     studio_desc.start_screen = !options.scene;

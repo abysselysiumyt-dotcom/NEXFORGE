@@ -105,7 +105,18 @@ if(NEXFORGE_BUILD_EDITOR)
   target_compile_definitions(nexforge_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS IMGUI_DISABLE_DEMO_WINDOWS)
   target_compile_features(nexforge_imgui PUBLIC cxx_std_20)
-  set(NEXFORGE_UI_FONT ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf CACHE INTERNAL "")
+
+  # --- Inter and Lucide: letters and symbols of the editor -----------------------
+  FetchContent_Declare(inter
+    URL https://registry.npmjs.org/@expo-google-fonts/inter/-/inter-0.4.3.tgz
+    URL_HASH SHA256=ce7557da2ece87820d79ca4dc58d6f34765d00292361c303e8311acd3eba8884)
+  FetchContent_Declare(lucide
+    URL https://registry.npmjs.org/lucide-static/-/lucide-static-1.96.0.tgz
+    URL_HASH SHA256=55faf332b704730797ac13af8158324f35ac6e700076f9850c537d342a21ee58)
+  FetchContent_MakeAvailable(inter lucide)
+  set(NEXFORGE_FONT_REGULAR ${inter_SOURCE_DIR}/400Regular/Inter_400Regular.ttf CACHE INTERNAL "")
+  set(NEXFORGE_FONT_BOLD ${inter_SOURCE_DIR}/600SemiBold/Inter_600SemiBold.ttf CACHE INTERNAL "")
+  set(NEXFORGE_FONT_ICONS ${lucide_SOURCE_DIR}/font/lucide.ttf CACHE INTERNAL "")
 endif()
 
 # --- doctest: test framework (not linked into the engine) --------------------

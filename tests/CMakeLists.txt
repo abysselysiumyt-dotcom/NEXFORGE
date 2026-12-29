@@ -10,6 +10,7 @@ add_executable(nexforge_unit_tests
   unit/test_image.cpp
   unit/test_log.cpp
   unit/test_math.cpp
+  unit/test_animation.cpp
   unit/test_asset_library.cpp
   unit/test_model.cpp
   unit/test_orbit_camera.cpp
@@ -42,7 +43,7 @@ nexforge_configure_target(nexforge_window_tests)
 add_test(NAME window COMMAND nexforge_window_tests)
 
 if(NEXFORGE_BUILD_EDITOR)
-  target_sources(nexforge_unit_tests PRIVATE unit/test_document.cpp unit/test_gizmo.cpp unit/test_recovery.cpp)
+  target_sources(nexforge_unit_tests PRIVATE unit/test_document.cpp unit/test_gizmo.cpp unit/test_keyframes.cpp unit/test_recovery.cpp)
   target_link_libraries(nexforge_unit_tests PRIVATE nexforge::editor_document)
   target_sources(nexforge_gpu_tests PRIVATE gpu/test_studio.cpp)
   target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::studio)

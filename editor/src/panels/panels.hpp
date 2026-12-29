@@ -45,6 +45,8 @@ class HierarchyPanel {
   private:
     void draw_entity(Document& document, scene::Entity entity, int depth);
     void draw_name_editor(scene::EntityId id);
+    /// A plain list of the entities whose name contains what was searched for.
+    void draw_matches(Document& document);
     void accept_drop(scene::EntityId new_parent);
 
     bool focused_ = false;
@@ -52,6 +54,7 @@ class HierarchyPanel {
     scene::EntityId renaming_;
     bool focus_name_ = false;
     std::string new_name_;
+    std::string search_;
     /// A change to make after the tree was drawn, since it must not change during that.
     std::function<void(Document&)> change_;
 };
@@ -72,6 +75,7 @@ class InspectorPanel {
     void draw_light(Document& document, scene::Entity entity);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
+    void draw_add_button(Document& document, scene::Entity entity);
 
     scene::EntityId edited_;
     std::string name_;
@@ -85,8 +89,12 @@ class ConsolePanel {
   public:
     explicit ConsolePanel(std::shared_ptr<MemorySink> log) : log_(std::move(log)) {}
     void draw();
+    /// The newest message, for the status bar. Null if there is none.
+    [[nodiscard]] const LogRecord* latest();
 
   private:
+    void update();
+
     std::shared_ptr<MemorySink> log_;
     std::uint64_t revision_ = 0;
     std::vector<LogRecord> records_;
@@ -112,6 +120,7 @@ class FilesPanel {
     /// Goes to a folder of the project.
     void show(const std::filesystem::path& folder) {
         folder_ = folder;
+        search_.clear();
         refresh();
     }
 
@@ -125,11 +134,15 @@ class FilesPanel {
         bool is_model = false;
     };
     void scan(const project::Project& project);
+    void draw_path(const project::Project& project);
+    /// Returns whether the item was double-clicked.
+    bool draw_tile(const Item& item, bool is_start, float width);
     void draw_new_dialog(const project::Project& project);
 
     std::filesystem::path root_;
     std::filesystem::path folder_;
     std::vector<Item> items_;
+    std::string search_;
     float seconds_until_scan_ = 0.0F;
     bool new_is_scene_ = false;
     bool open_new_dialog_ = false;
@@ -168,6 +181,8 @@ class ViewportPanel {
         }
     }
     bool show_grid = true;
+    /// Drag in even steps without holding Ctrl.
+    bool snap = false;
     /// Moves the camera while W, A, S, D, Q or E are held. Call it in every frame.
     /// `allowed` is false when the keys mean something else, for example while typing.
     void fly(bool allowed);

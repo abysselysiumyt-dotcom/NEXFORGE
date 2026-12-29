@@ -8,6 +8,7 @@
 #include <format>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace nf {
 namespace {
@@ -133,6 +134,7 @@ Result<std::unique_ptr<ScenePlayer>> ScenePlayer::create(const scene::Scene& sce
         return world.error();
     }
     std::unique_ptr<ScenePlayer> player(new ScenePlayer(scene, std::move(world).value()));
+    player->scene_.animate(0.0F);
     NF_RETURN_IF_ERROR(player->build(models));
     return player;
 }
@@ -143,8 +145,31 @@ Status ScenePlayer::build(const ModelFinder& models) {
     std::unordered_map<std::uint64_t, std::size_t> owners;
     const auto key = [](Entity e) { return (std::uint64_t{e.index} << 32U) | e.generation; };
 
+    // Physics decides where moving bodies are.
+    std::vector<Entity> free;
+    scene_.visit([&](Entity entity, const Mat4&) {
+        const scene::Components& components = scene_.components(entity);
+        if (components.animation && components.body &&
+            components.body->type == scene::BodyComponent::Type::Moving) {
+            free.push_back(entity);
+        }
+    });
+    for (const Entity entity : free) {
+        scene::Components components = scene_.components(entity);
+        components.animation.reset();
+        NF_RETURN_IF_ERROR(scene_.set_components(entity, components));
+        warnings_.push_back(std::format(
+            "'{}' follows physics instead of its animation, because its physics is Moving",
+            scene_.name(entity)));
+    }
+    /// Entities that an animation moves, directly or through their parents.
+    std::unordered_set<std::uint64_t> animated;
+
     scene_.visit([&](Entity entity, const Mat4& world) {
         const scene::Components& components = scene_.components(entity);
+        if (components.animation || animated.contains(key(scene_.parent(entity)))) {
+            animated.insert(key(entity));
+        }
         const auto owner = owners.find(key(scene_.parent(entity)));
         std::optional<std::size_t> plan;
         if (owner != owners.end()) {
@@ -152,10 +177,7 @@ Status ScenePlayer::build(const ModelFinder& models) {
         }
         const auto& body = components.body;
         if (body && (body->type == scene::BodyComponent::Type::Moving || !plan)) {
-            // Entities at the top level keep exactly their numbers, however strange.
-            const auto place = scene_.parent(entity) == Entity{}
-                                   ? std::optional(scene_.local(entity))
-                                   : scene::decompose(world);
+            const auto place = place_of(entity);
             if (!place) {
                 warnings_.push_back(std::format("'{}' is not solid, because it is scaled to zero",
                                                 scene_.name(entity)));
@@ -164,8 +186,9 @@ Status ScenePlayer::build(const ModelFinder& models) {
             const physics::Pose pose{place->position, normalise(place->rotation)};
             const bool moving = body->type == scene::BodyComponent::Type::Moving;
             plan = plans.size();
+            const bool driven = !moving && animated.contains(key(entity));
             plans.push_back({entity,
-                             {moving, pose, {}, body->mass, body->friction, body->bounce},
+                             {moving, driven, pose, {}, body->mass, body->friction, body->bounce},
                              place->scale,
                              affine_inverse(matrix(pose)).value_or(Mat4{})});
         }
@@ -202,14 +225,31 @@ Status ScenePlayer::build(const ModelFinder& models) {
         if (plan.desc.moving) {
             moving_.push_back(
                 {plan.entity, body.value(), plan.scale, plan.desc.pose, plan.desc.pose});
+        } else if (plan.desc.driven) {
+            driven_.push_back({plan.entity, body.value()});
         }
     }
     return {};
 }
 
 void ScenePlayer::simulate() {
-    world_->step(step_seconds);
     ++steps_;
+    const scene::Timeline& timeline = scene_.timeline();
+    const float time = timeline.at(this->time());
+    const bool jumped = time < timeline.at(this->time() - double{step_seconds});
+    scene_.animate(time);
+    for (const Driven& driven : driven_) {
+        const auto place = place_of(driven.entity);
+        if (place) {
+            const physics::Pose pose{place->position, normalise(place->rotation)};
+            if (jumped) { // Back to the start. That must not hit anything like a hammer.
+                world_->place(driven.body, pose);
+            } else {
+                world_->move(driven.body, pose, step_seconds);
+            }
+        }
+    }
+    world_->step(step_seconds);
     for (Moving& moving : moving_) {
         moving.before = moving.now;
         moving.now = world_->pose(moving.body);
@@ -233,7 +273,17 @@ void ScenePlayer::step() {
     show(1.0F);
 }
 
+std::optional<scene::Transform> ScenePlayer::place_of(Entity entity) const {
+    // Entities at the top level keep exactly their numbers, however strange.
+    return scene_.parent(entity) == Entity{} ? std::optional(scene_.local(entity))
+                                             : scene::decompose(scene_.world_matrix(entity));
+}
+
 void ScenePlayer::show(float fraction) {
+    if (steps_ > 0) {
+        const double seconds = (static_cast<double>(steps_ - 1) + double{fraction}) * step_seconds;
+        scene_.animate(scene_.timeline().at(seconds));
+    }
     for (const Moving& moving : moving_) {
         const physics::Pose pose = between(moving.before, moving.now, fraction);
         scene::Transform local{pose.position, pose.rotation, moving.scale};
