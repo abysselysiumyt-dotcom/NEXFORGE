@@ -4,6 +4,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
 #include "nexforge/platform/system.hpp"
+#include "nexforge/project/asset_library.hpp"
 
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -29,8 +30,15 @@ const char* title_for(FileBrowser::Mode mode) {
         return "Open project";
     case FileBrowser::Mode::Folder:
         return "Choose a folder";
+    case FileBrowser::Mode::Model:
+        return "Import a model (.glb or .gltf)";
     }
     return "";
+}
+
+bool can_choose(FileBrowser::Mode mode, const std::filesystem::path& file) {
+    return mode == FileBrowser::Mode::Model ? project::is_model_file(file)
+                                            : file.extension() == extension_for(mode);
 }
 
 } // namespace
@@ -65,8 +73,7 @@ void FileBrowser::enter(const std::filesystem::path& folder) {
         const bool is_folder = it->is_directory(ignored);
         std::string name = display_path(it->path().filename());
         if (!name.starts_with('.') &&
-            (is_folder ||
-             (mode_ != Mode::Folder && it->path().extension() == extension_for(mode_)))) {
+            (is_folder || (mode_ != Mode::Folder && can_choose(mode_, it->path())))) {
             items.push_back({it->path(), std::move(name), is_folder});
         }
     }
@@ -99,12 +106,25 @@ std::optional<std::filesystem::path> FileBrowser::confirm() {
         enter(file);
         return std::nullopt;
     }
-    if (file.extension() != extension_for(mode_)) {
+    if (mode_ == Mode::Model && !can_choose(mode_, file)) {
+        for (const char* extension : {".glb", ".gltf"}) {
+            std::filesystem::path complete = file;
+            complete += extension;
+            if (std::filesystem::exists(complete, error)) {
+                file = complete;
+                break;
+            }
+        }
+    } else if (!can_choose(mode_, file)) {
         file += extension_for(mode_);
     }
     const bool exists = std::filesystem::exists(file, error);
     if (mode_ != Mode::Save && !exists) {
         problem_ = "This file does not exist";
+        return std::nullopt;
+    }
+    if (!can_choose(mode_, file)) {
+        problem_ = "Models have to be GLB or glTF files";
         return std::nullopt;
     }
     if (mode_ == Mode::Save && exists && !ask_replace_) {
@@ -176,6 +196,7 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
         if (items_.empty()) {
             ImGui::TextDisabled(mode_ == Mode::Folder    ? "No folders in here"
                                 : mode_ == Mode::Project ? "No project in this folder"
+                                : mode_ == Mode::Model   ? "No models in this folder"
                                                          : "No scenes in this folder");
         }
     }
@@ -205,10 +226,11 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
     } else {
         ImGui::TextUnformatted(problem_.c_str());
     }
-    const char* action = mode_ == Mode::Folder ? "Choose"
-                         : mode_ != Mode::Save ? "Open"
-                         : ask_replace_        ? "Replace"
-                                               : "Save";
+    const char* action = mode_ == Mode::Folder  ? "Choose"
+                         : mode_ == Mode::Model ? "Import"
+                         : mode_ != Mode::Save  ? "Open"
+                         : ask_replace_         ? "Replace"
+                                                : "Save";
     if (std::exchange(focus_action_, false)) {
         ImGui::SetKeyboardFocusHere();
     }

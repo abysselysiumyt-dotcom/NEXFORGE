@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "gpu_test.hpp"
 
+#include "../support/gltf_builder.hpp"
+#include "nexforge/core/file.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/editor/studio.hpp"
 
@@ -303,7 +305,7 @@ TEST_CASE("Objects are selected and moved with the mouse in the viewport") {
     for (std::uint32_t y = 120; y < session.extent.height; ++y) {
         for (std::uint32_t x = 0; x < session.extent.width; ++x) {
             const auto p = image.value()->at(x, y);
-            if (p[0] > 150 && p[1] > 60 && p[1] < 170 && p[2] < 90) {
+            if (p[0] > 90 && p[0] > p[2] + 60) {
                 sum = {sum.x + static_cast<float>(x), sum.y + static_cast<float>(y)};
                 count += 1;
             }
@@ -518,4 +520,64 @@ TEST_CASE("Unsaved changes are offered again after a crash") {
         CHECK(session.studio->should_close());
     }
     CHECK(copies() == 0);
+}
+
+TEST_CASE("A model is dragged from the Files panel into the scene") {
+    const TemporaryFolder temporary("nexforge_studio_model");
+    const auto folder = temporary.path / "Game";
+    REQUIRE(project::Project::create(folder, "Game").ok());
+    REQUIRE(editor::Document().save(folder / "scenes" / "main.nfscene").ok());
+    // At the top of the project, where the panel begins.
+    REQUIRE(write_file_atomic(folder / "a sign.glb", test::square_glb()).ok());
+    REQUIRE(write_file_atomic(folder / "broken.glb", "not a model").ok());
+    Session session;
+    REQUIRE(session.studio->open(folder).ok());
+    session.frames(3);
+    const auto move = [&](Vec2 to) {
+        session.studio->on_event(platform::MouseMoved{to.x, to.y});
+        session.frames(1);
+    };
+    const auto button = [&](bool pressed) {
+        session.studio->on_event(
+            platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+        session.frames(1);
+    };
+    // The panels are where the default layout puts them.
+    const float text = 16.0F;
+    move({355.0F, 614.0F});
+    button(true);
+    button(false);
+    session.frames(2);
+    bool dropped = false;
+    for (float y = 665.0F; y < 780.0F && !dropped; y += text / 2.0F) {
+        move({300.0F, y});
+        button(true);
+        move({320.0F, y - 30.0F});
+        move({560.0F, 420.0F});
+        move({561.0F, 421.0F});
+        button(false);
+        session.frames(2);
+        dropped = session.entity_count() == 3;
+    }
+    REQUIRE(dropped);
+    const auto& scene = session.document().scene();
+    const auto entity = scene.find(session.document().selection());
+    CHECK(scene.name(entity) == "a sign");
+    REQUIRE(scene.components(entity).model.has_value());
+    CHECK(session.document().undo_label() == "Create a sign");
+
+    // Renaming the file does not break the scene, also after opening it again.
+    session.press({Key::LeftControl, Key::S});
+    std::filesystem::rename(folder / "a sign.glb", folder / "assets" / "shield.glb");
+    session.frames(150);
+    CHECK(session.renderer->stats().textures > 0);
+    const auto draws = [&] {
+        return session.studio->frame(session.extent, 0.0F).value().offscreen_views[0].draws.size();
+    };
+    CHECK(draws() == 3);
+    REQUIRE(session.studio->open(folder).ok());
+    CHECK(draws() == 3);
+    session.press({Key::LeftControl, Key::Z}); // There is nothing to undo any more.
+    CHECK(session.entity_count() == 3);
+    check_no_validation_messages(*session.renderer);
 }

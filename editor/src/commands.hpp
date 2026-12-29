@@ -39,8 +39,8 @@ class Subtree {
   public:
     [[nodiscard]] static Subtree copy_from(const scene::Scene& scene, scene::Entity root);
     [[nodiscard]] static Subtree single(std::string name, const scene::Transform& local,
-                                        std::optional<scene::ShapeComponent> shape,
-                                        scene::EntityId parent, std::size_t index);
+                                        const scene::Components& components, scene::EntityId parent,
+                                        std::size_t index);
     /// Gives every entity a new ID, so that it can be added as a copy.
     void renew_ids();
     void set_index(std::size_t index) { index_ = index; }
@@ -55,7 +55,7 @@ class Subtree {
         scene::EntityId parent;
         std::string name;
         scene::Transform local;
-        std::optional<scene::ShapeComponent> shape;
+        scene::Components components;
     };
     std::vector<Data> entities_; ///< Parents come before their children.
     std::size_t index_ = 0;      ///< Of the root among its siblings.
@@ -68,10 +68,10 @@ class Subtree {
 [[nodiscard]] std::unique_ptr<Command> make_transform_command(std::string label, scene::EntityId id,
                                                               const scene::Transform& before,
                                                               const scene::Transform& after);
-[[nodiscard]] std::unique_ptr<Command>
-make_shape_command(std::string label, scene::EntityId id,
-                   const std::optional<scene::ShapeComponent>& before,
-                   const std::optional<scene::ShapeComponent>& after);
+[[nodiscard]] std::unique_ptr<Command> make_components_command(std::string label,
+                                                               scene::EntityId id,
+                                                               const scene::Components& before,
+                                                               const scene::Components& after);
 
 /// Does several things as one step. Reverts them in the opposite order.
 [[nodiscard]] std::unique_ptr<Command>

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <vector>
 
 namespace nf {
@@ -18,6 +19,15 @@ struct Image {
 
     [[nodiscard]] std::array<std::uint8_t, 4> at(std::uint32_t x, std::uint32_t y) const;
 };
+
+/// What a surface shows beyond the edge of a picture.
+enum class Wrap { Clamp, Repeat, Mirror };
+
+/// Images larger than this in either direction are refused.
+inline constexpr std::uint32_t max_image_size = 16384;
+
+/// Reads a PNG or JPEG file. Safe for files from strangers: damaged ones are errors.
+[[nodiscard]] Result<Image> decode_image(std::span<const std::uint8_t> file);
 
 /// Encodes a PNG. The data is stored without compression, which keeps this
 /// small and dependency-free. It is meant for screenshots and tests.

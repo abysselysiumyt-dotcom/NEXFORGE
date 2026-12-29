@@ -21,10 +21,30 @@ void row(const char* label) {
 }
 
 constexpr std::array shape_names{"Cube", "Sphere", "Plane"}; // In the order of scene::Shape.
+constexpr std::array light_names{"Sun", "Lamp"}; // In the order of scene::LightComponent::Type.
+
+/// Colours are stored as linear light, but people choose them as they look.
+bool edit_colour(Vec3& linear) {
+    Vec3 colour = srgb_from_linear(linear);
+    row("Colour");
+    if (!ImGui::ColorEdit3("##colour", &colour.x)) {
+        return false;
+    }
+    linear = linear_from_srgb(colour);
+    return true;
+}
+
+bool edit_fraction(const char* label, const char* id, float& number, const char* help) {
+    row(label);
+    const bool changed =
+        ImGui::SliderFloat(id, &number, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("%s", help);
+    return changed;
+}
 
 } // namespace
 
-void InspectorPanel::draw(Document& document) {
+void InspectorPanel::draw(Document& document, const ModelFiles& files) {
     if (ImGui::Begin("Inspector")) {
         const scene::Scene& scene = document.scene();
         const Entity entity = scene.find(document.selection());
@@ -49,7 +69,9 @@ void InspectorPanel::draw(Document& document) {
                 report(document.rename(edited_, name_));
             }
             draw_transform(document, entity);
+            draw_model(document, entity, files);
             draw_shape(document, entity);
+            draw_light(document, entity);
             ImGui::PopID();
         }
     }
@@ -102,13 +124,95 @@ void InspectorPanel::draw_shape(Document& document, Entity entity) {
         }
         ImGui::EndCombo();
     } else if (shape) {
-        // Colours are stored as linear light, but people choose them as they look.
-        Vec3 colour = srgb_from_linear(shape->colour);
-        row("Colour");
-        if (ImGui::ColorEdit3("##colour", &colour.x)) {
-            shape->colour = linear_from_srgb(colour);
+        ImGui::PushID("shape");
+        bool changed = edit_colour(shape->colour);
+        changed |= edit_fraction("Metallic", "##metallic", shape->metallic,
+                                 "0 for plastic, wood or stone, 1 for metals");
+        changed |= edit_fraction("Roughness", "##roughness", shape->roughness,
+                                 "0 is like a mirror, 1 is like chalk");
+        row("Glow");
+        changed |= ImGui::DragFloat("##glow", &shape->glow, 0.02F, 0.0F, 1000.0F, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("Shines by itself. It does not light up other things.");
+        ImGui::PopID();
+        if (changed) {
             report(document.set_shape(edited_, shape));
         }
+    }
+}
+
+void InspectorPanel::draw_light(Document& document, Entity entity) {
+    ImGui::SeparatorText("Light");
+    scene::Components components = document.scene().components(entity);
+    std::optional<scene::LightComponent>& light = components.light;
+    bool changed = false;
+    row("Light");
+    const auto current = light ? static_cast<std::size_t>(light->type) : light_names.size();
+    if (ImGui::BeginCombo("##light", light ? light_names[current] : "None")) {
+        if (ImGui::Selectable("None", !light)) {
+            light.reset();
+            changed = true;
+        }
+        for (std::size_t i = 0; i < light_names.size(); ++i) {
+            if (ImGui::Selectable(light_names[i], i == current)) {
+                scene::LightComponent chosen = light.value_or(scene::LightComponent{});
+                chosen.type = static_cast<scene::LightComponent::Type>(i);
+                light = chosen;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    } else if (light) {
+        ImGui::PushID("light");
+        changed |= edit_colour(light->colour);
+        row("Strength");
+        changed |= ImGui::DragFloat("##strength", &light->strength, 0.02F, 0.0F, 100000.0F, "%.2f",
+                                    ImGuiSliderFlags_AlwaysClamp);
+        ImGui::PopID();
+        if (light->type == scene::LightComponent::Type::Directional) {
+            ImGui::TextDisabled("Turn it to change where it shines.");
+        }
+    }
+    if (changed) {
+        report(document.set_components(edited_, components));
+    }
+}
+
+void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFiles& files) {
+    scene::Components components = document.scene().components(entity);
+    if (!components.model) {
+        return; // Models come from the Files panel, so there is nothing to choose here.
+    }
+    ImGui::SeparatorText("Model");
+    const AssetId id = components.model->model;
+    const ModelCache::Model* model = files.models.get(id);
+    const auto path = files.library != nullptr ? files.library->find(id) : std::nullopt;
+    row("File");
+    ImGui::TextUnformatted(path ? display_path(path->filename()).c_str() : "Missing");
+    if (model != nullptr) {
+        std::size_t triangles = 0;
+        for (const model::Part& part : model->data.parts) {
+            triangles += model->data.meshes[part.mesh].indices.size() / 3;
+        }
+        const Vec3 size = model->data.bounds.max - model->data.bounds.min;
+        row("Size");
+        ImGui::Text("%.2f x %.2f x %.2f m", static_cast<double>(size.x),
+                    static_cast<double>(size.y), static_cast<double>(size.z));
+        row("Triangles");
+        ImGui::Text("%zu", triangles);
+        for (const std::string& warning : model->data.warnings) {
+            ImGui::PushStyleColor(ImGuiCol_Text, {1.0F, 0.8F, 0.35F, 1.0F});
+            ImGui::TextWrapped("%s", warning.c_str());
+            ImGui::PopStyleColor();
+        }
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, {1.0F, 0.45F, 0.4F, 1.0F});
+        ImGui::TextWrapped("%s", files.models.problem(id).c_str());
+        ImGui::PopStyleColor();
+    }
+    if (ImGui::Button("Remove model")) {
+        components.model.reset();
+        report(document.set_components(edited_, components));
     }
 }
 

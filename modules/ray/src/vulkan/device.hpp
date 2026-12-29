@@ -15,12 +15,16 @@ using VmaAllocation = VmaAllocation_T*;
 
 namespace nf::ray::vulkan {
 
+/// How many frames the CPU may prepare before it waits for the GPU.
+inline constexpr std::size_t frames_in_flight = 2;
+
 /// A physical device together with what NEXFORGE needs to know about it.
 struct PhysicalGpu {
     VkPhysicalDevice handle = VK_NULL_HANDLE;
     GpuInfo info;
     std::uint32_t queue_family = 0; ///< Valid only when info.rejection_reason is empty.
     std::uint32_t max_image_size = 0;
+    std::uint32_t max_storage_buffer = 0; ///< In bytes.
 };
 
 /// Reversed depth needs floating point to benefit from it.

@@ -12,9 +12,11 @@ namespace {
 void add_quad(MeshData& mesh, Vec3 centre, Vec3 right, Vec3 up) {
     const auto first = static_cast<std::uint32_t>(mesh.vertices.size());
     const Vec3 normal = normalise(cross(right, up));
-    for (const Vec3 corner : {-right - up, right - up, right + up, -right + up}) {
-        mesh.vertices.push_back({centre + corner, normal});
-    }
+    constexpr Vec3 white{1.0F, 1.0F, 1.0F};
+    mesh.vertices.push_back({centre - right - up, normal, white, {0.0F, 1.0F}});
+    mesh.vertices.push_back({centre + right - up, normal, white, {1.0F, 1.0F}});
+    mesh.vertices.push_back({centre + right + up, normal, white, {1.0F, 0.0F}});
+    mesh.vertices.push_back({centre - right + up, normal, white, {0.0F, 0.0F}});
     for (const std::uint32_t offset : {0U, 1U, 2U, 0U, 2U, 3U}) {
         mesh.indices.push_back(first + offset);
     }

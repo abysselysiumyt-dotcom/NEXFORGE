@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/geometry/mesh_data.hpp"
 
+#include <cmath>
 #include <limits>
 
 namespace nf::geometry {
@@ -27,7 +28,8 @@ Status validate(const MeshData& mesh) {
     }
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
         const Vertex& vertex = mesh.vertices[i];
-        if (!is_finite(vertex.position) || !is_finite(vertex.normal) || !is_finite(vertex.colour)) {
+        if (!is_finite(vertex.position) || !is_finite(vertex.normal) || !is_finite(vertex.colour) ||
+            !std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
             return make_error(ErrorCode::InvalidArgument,
                               "Vertex {} contains a number that is not finite", i);
         }

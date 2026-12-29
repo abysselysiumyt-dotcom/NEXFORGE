@@ -11,21 +11,14 @@
 namespace nf::ray::vulkan {
 namespace {
 
-/// Per-object data, sent as push constants. Must match the mesh shaders.
-struct ObjectConstants {
-    Mat4 clip_from_object;
-    std::array<Vec4, 3> normal_columns;
-    Vec4 colour;
-};
-// Every Vulkan device accepts 128 bytes, but not all accept more.
-static_assert(sizeof(ObjectConstants) == 128);
-
 constexpr VkShaderStageFlags constant_stages =
     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 } // namespace
 
-Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, VkFormat colour_format) {
+Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const SceneBuffers& scene,
+                                                   const MaterialStore& materials,
+                                                   VkFormat colour_format) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<MeshPass> pass(new MeshPass(device, colour_format));
 
@@ -36,9 +29,12 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, VkForma
     const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
-    const VkPushConstantRange constants{constant_stages, 0, sizeof(ObjectConstants)};
+    const VkPushConstantRange constants{constant_stages, 0, sizeof(std::uint32_t)};
+    const std::array set_layouts{scene.descriptor_layout(), materials.descriptor_layout()};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layout_info.setLayoutCount = static_cast<std::uint32_t>(set_layouts.size());
+    layout_info.pSetLayouts = set_layouts.data();
     layout_info.pushConstantRangeCount = 1;
     layout_info.pPushConstantRanges = &constants;
     NF_RETURN_IF_ERROR(
@@ -48,10 +44,11 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, VkForma
     const VkVertexInputBindingDescription binding{0, sizeof(geometry::Vertex),
                                                   VK_VERTEX_INPUT_RATE_VERTEX};
     constexpr VkFormat vec3_format = VK_FORMAT_R32G32B32_SFLOAT;
-    const std::array<VkVertexInputAttributeDescription, 3> attributes{{
+    const std::array<VkVertexInputAttributeDescription, 4> attributes{{
         {0, 0, vec3_format, offsetof(geometry::Vertex, position)},
         {1, 0, vec3_format, offsetof(geometry::Vertex, normal)},
         {2, 0, vec3_format, offsetof(geometry::Vertex, colour)},
+        {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(geometry::Vertex, uv)},
     }};
     VkPipelineVertexInputStateCreateInfo vertex_input{};
     vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -72,7 +69,6 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, VkForma
     VkPipelineRasterizationStateCreateInfo rasterization{};
     rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
     rasterization.polygonMode = VK_POLYGON_MODE_FILL;
-    rasterization.cullMode = VK_CULL_MODE_BACK_BIT;
     rasterization.lineWidth = 1.0F;
 
     VkPipelineMultisampleStateCreateInfo multisample{};
@@ -96,7 +92,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, VkForma
     // Dynamic, so that resizing the output or drawing a mirrored object does not
     // need another pipeline.
     const std::array dynamic_states{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR,
-                                    VK_DYNAMIC_STATE_FRONT_FACE};
+                                    VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_CULL_MODE};
     VkPipelineDynamicStateCreateInfo dynamic{};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
     dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size());
@@ -134,7 +130,8 @@ MeshPass::~MeshPass() {
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
 }
 
-void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, const Mat4& view_projection,
+void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorSet scene,
+                      std::uint32_t view, std::uint32_t first_object,
                       std::span<const ResolvedDraw> draws) const {
     const VolkDeviceTable& vk = device_.vk();
     const VkViewport viewport{
@@ -144,29 +141,34 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, const Mat4& v
     vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vk.vkCmdSetViewport(commands, 0, 1, &viewport);
     vk.vkCmdSetScissor(commands, 0, 1, &scissor);
+    vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &scene, 0,
+                               nullptr);
+    vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(view), &view);
 
+    const GpuMaterial* bound_material = nullptr;
+    const GpuMesh* bound_mesh = nullptr;
+    std::uint32_t object = first_object;
     for (const ResolvedDraw& draw : draws) {
         const DrawItem& item = *draw.item;
-        const auto normals = normal_matrix(item.transform);
-        ObjectConstants constants;
-        constants.clip_from_object = view_projection * item.transform;
-        for (std::size_t i = 0; i < normals.size(); ++i) {
-            constants.normal_columns[i] = {normals[i].x, normals[i].y, normals[i].z, 0.0F};
-        }
-        constants.normal_columns[0].w = item.lit ? 1.0F : 0.0F;
-        constants.colour = {item.colour.x, item.colour.y, item.colour.z, 1.0F};
-        vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(constants), &constants);
-
         // Mirroring an object turns its triangles around.
         vk.vkCmdSetFrontFace(commands, determinant3(item.transform) < 0.0F
                                            ? VK_FRONT_FACE_CLOCKWISE
                                            : VK_FRONT_FACE_COUNTER_CLOCKWISE);
-
-        const VkBuffer vertices = draw.mesh->vertices.handle();
-        const VkDeviceSize offset = 0;
-        vk.vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
-        vk.vkCmdBindIndexBuffer(commands, draw.mesh->indices.handle(), 0, VK_INDEX_TYPE_UINT32);
-        vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, 1, 0, 0, 0);
+        vk.vkCmdSetCullMode(commands,
+                            item.surface.double_sided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+        if (draw.material != bound_material) {
+            bound_material = draw.material;
+            vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1,
+                                       &draw.material->descriptor, 0, nullptr);
+        }
+        if (draw.mesh != bound_mesh) {
+            bound_mesh = draw.mesh;
+            const VkBuffer vertices = draw.mesh->vertices.handle();
+            const VkDeviceSize offset = 0;
+            vk.vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
+            vk.vkCmdBindIndexBuffer(commands, draw.mesh->indices.handle(), 0, VK_INDEX_TYPE_UINT32);
+        }
+        vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, 1, 0, 0, object++);
     }
 }
 

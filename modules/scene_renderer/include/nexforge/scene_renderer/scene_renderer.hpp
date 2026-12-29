@@ -3,9 +3,11 @@
 
 #include "nexforge/ray/renderer.hpp"
 #include "nexforge/scene/scene.hpp"
+#include "nexforge/scene_renderer/model_cache.hpp"
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -22,15 +24,30 @@ class SceneRenderer {
     SceneRenderer& operator=(const SceneRenderer&) = delete;
     ~SceneRenderer();
 
-    /// One item for each entity that has a shape. Valid until the next call.
-    [[nodiscard]] std::span<const ray::DrawItem> collect(const scene::Scene& scene);
+    struct Picture {
+        std::span<const ray::DrawItem> draws;
+        /// Nothing if the scene has no lights. Then Ray uses a light of its own, so that
+        /// a scene without lights is not dark.
+        std::optional<ray::Lighting> lighting;
+    };
+    /// Everything that a scene shows. Valid until the next call.
+    [[nodiscard]] Picture collect(const scene::Scene& scene);
+
+    /// Where the models come from. Without a finder, none are shown.
+    [[nodiscard]] ModelCache& models() { return models_; }
 
   private:
-    explicit SceneRenderer(ray::Renderer& renderer) : renderer_(renderer) {}
+    void add_model(const ModelCache::Model& model, const Mat4& world);
+    explicit SceneRenderer(ray::Renderer& renderer) : renderer_(renderer), models_(renderer) {}
 
     ray::Renderer& renderer_;
     std::array<ray::MeshHandle, 3> meshes_; ///< Indexed by scene::Shape.
+    ModelCache models_;
     std::vector<ray::DrawItem> draws_;
+    std::vector<ray::Light> lights_;
 };
+
+/// Where a directional light with this world matrix shines to.
+[[nodiscard]] Vec3 light_direction(const Mat4& world);
 
 } // namespace nf

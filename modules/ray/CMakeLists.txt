@@ -10,9 +10,11 @@ add_library(nexforge_ray STATIC
   src/vulkan/gpu_selection.cpp
   src/vulkan/grid_pass.cpp
   src/vulkan/instance.cpp
+  src/vulkan/material_store.cpp
   src/vulkan/mesh_pass.cpp
   src/vulkan/mesh_store.cpp
   src/vulkan/renderer.cpp
+  src/vulkan/scene_buffers.cpp
   src/vulkan/swapchain.cpp
   src/vulkan/swapchain_policy.cpp
   src/vulkan/texture_store.cpp

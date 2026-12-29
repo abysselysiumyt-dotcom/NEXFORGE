@@ -10,6 +10,8 @@ add_executable(nexforge_unit_tests
   unit/test_image.cpp
   unit/test_log.cpp
   unit/test_math.cpp
+  unit/test_asset_library.cpp
+  unit/test_model.cpp
   unit/test_orbit_camera.cpp
   unit/test_project.cpp
   unit/test_ray.cpp
@@ -18,14 +20,14 @@ add_executable(nexforge_unit_tests
   unit/test_scene_file.cpp
   unit/test_swapchain_policy.cpp)
 target_link_libraries(nexforge_unit_tests
-  PRIVATE nexforge::project nexforge::scene_renderer volk doctest::doctest)
+  PRIVATE nexforge::model nexforge::project nexforge::scene_renderer volk doctest::doctest)
 target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
 target_compile_definitions(nexforge_unit_tests PRIVATE
   NEXFORGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 nexforge_configure_target(nexforge_unit_tests)
 add_test(NAME unit COMMAND nexforge_unit_tests)
 
-add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
+add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
   gpu/test_scene_renderer.cpp
   gpu/test_ui.cpp)
 target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::scene_renderer doctest::doctest)

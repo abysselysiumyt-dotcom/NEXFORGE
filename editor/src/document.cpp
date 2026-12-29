@@ -134,6 +134,13 @@ void Document::execute(std::unique_ptr<Command> command) {
 
 Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeComponent> shape,
                                   EntityId parent, const scene::Transform& local) {
+    scene::Components components;
+    components.shape = shape;
+    return create(std::move(name), components, parent, local);
+}
+
+Result<EntityId> Document::create(std::string name, const scene::Components& components,
+                                  EntityId parent, const scene::Transform& local) {
     Entity parent_entity;
     if (parent.valid()) {
         const auto found = find(parent);
@@ -142,15 +149,13 @@ Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeCo
         }
         parent_entity = found.value();
     }
-    if (shape && !is_finite(shape->colour)) {
-        return make_error(ErrorCode::InvalidArgument, "The colour is not finite");
-    }
+    NF_RETURN_IF_ERROR(components.check());
     if (!local.valid()) {
         return make_error(ErrorCode::InvalidArgument,
                           "The position, rotation or scale is not valid");
     }
     std::string label = "Create " + name;
-    Subtree subtree = Subtree::single(std::move(name), local, shape, parent,
+    Subtree subtree = Subtree::single(std::move(name), local, components, parent,
                                       scene_.children(parent_entity).size());
     const EntityId id = subtree.root();
     execute(make_create_command(std::move(label), std::move(subtree)));
@@ -300,13 +305,25 @@ Status Document::set_shape(EntityId id, const std::optional<scene::ShapeComponen
     if (!entity) {
         return entity.error();
     }
-    if (shape && !is_finite(shape->colour)) {
-        return make_error(ErrorCode::InvalidArgument, "The colour is not finite");
+    scene::Components changed = scene_.components(entity.value());
+    changed.shape = shape;
+    return set_components(id, changed);
+}
+
+Status Document::set_components(EntityId id, const scene::Components& components) {
+    const auto entity = find(id);
+    if (!entity) {
+        return entity.error();
     }
-    const auto before = scene_.shape(entity.value());
-    if (shape != before) {
-        execute(make_shape_command("Change shape of " + scene_.name(entity.value()), id, before,
-                                   shape));
+    NF_RETURN_IF_ERROR(components.check());
+    const scene::Components before = scene_.components(entity.value());
+    if (components != before) {
+        const char* what = components.shape != before.shape   ? "shape"
+                           : components.light != before.light ? "light"
+                                                              : "model";
+        execute(make_components_command(
+            std::format("Change {} of {}", what, scene_.name(entity.value())), id, before,
+            components));
     }
     return {};
 }

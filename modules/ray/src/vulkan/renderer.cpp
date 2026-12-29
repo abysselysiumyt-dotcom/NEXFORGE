@@ -7,9 +7,11 @@
 #include "vulkan/grid_pass.hpp"
 #include "vulkan/image_use.hpp"
 #include "vulkan/instance.hpp"
+#include "vulkan/material_store.hpp"
 #include "vulkan/mesh_pass.hpp"
 #include "vulkan/mesh_store.hpp"
 #include "vulkan/readback.hpp"
+#include "vulkan/scene_buffers.hpp"
 #include "vulkan/swapchain.hpp"
 #include "vulkan/texture_store.hpp"
 #include "vulkan/ui_pass.hpp"
@@ -52,6 +54,9 @@ struct Picture {
     Colour clear_colour;
     const Mat4* view_projection = nullptr;
     std::vector<ResolvedDraw> draws;
+    const std::optional<Lighting>* lighting = nullptr;
+    std::uint32_t view_index = 0;   ///< Of its data in the SceneBuffers.
+    std::uint32_t first_object = 0; ///< The same.
     std::optional<Vec3> grid_eye;
     const UiDrawData* ui = nullptr;
 };
@@ -76,8 +81,15 @@ class Renderer::Impl {
     [[nodiscard]] Status destroy_mesh(MeshHandle mesh) {
         return meshes_->remove(mesh, submitted_frames_);
     }
-    [[nodiscard]] Result<TextureHandle> create_texture(const Image& image) {
-        return textures_->add(image);
+    [[nodiscard]] Result<TextureHandle> create_texture(const Image& image,
+                                                       const TextureOptions& options) {
+        return textures_->add(image, options);
+    }
+    [[nodiscard]] Result<MaterialHandle> create_material(const MaterialTextures& textures) {
+        return materials_->add(textures);
+    }
+    [[nodiscard]] Status destroy_material(MaterialHandle material) {
+        return materials_->remove(material, submitted_frames_);
     }
     [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent) {
         return textures_->add_render_target({extent.width, extent.height});
@@ -100,6 +112,8 @@ class Renderer::Impl {
     [[nodiscard]] Result<std::vector<ResolvedDraw>> resolve(std::span<const DrawItem> items) const;
     [[nodiscard]] Result<std::vector<Picture>>
     resolve_views(std::span<const OffscreenView> views) const;
+    /// Collects what the shaders need to know about these pictures, and copies it to the GPU.
+    [[nodiscard]] Status upload_scene(std::span<Picture* const> pictures);
     /// Makes sure that there is a pass that draws meshes to images of this format.
     [[nodiscard]] Status prepare_mesh_pass(VkFormat format);
     void record_picture(VkCommandBuffer commands, const Picture& picture) const;
@@ -110,11 +124,13 @@ class Renderer::Impl {
 
     // Destroyed in reverse order, so each object outlives the ones that use it.
     std::unique_ptr<Instance> instance_;
-    std::unique_ptr<Surface> surface_;
+    std::unique_ptr<vulkan::Surface> surface_;
     std::unique_ptr<Device> device_;
     std::unique_ptr<Uploader> uploader_;
     std::unique_ptr<MeshStore> meshes_;
     std::unique_ptr<TextureStore> textures_;
+    std::unique_ptr<MaterialStore> materials_;
+    std::unique_ptr<SceneBuffers> scene_;
     std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
     std::optional<GpuImage> offscreen_;    // Only without one.
     std::optional<GpuImage> depth_;
@@ -150,7 +166,7 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
     instance_ = std::move(instance).value();
 
     if (desc.surface != nullptr) {
-        auto surface = Surface::create(*instance_, *desc.surface);
+        auto surface = vulkan::Surface::create(*instance_, *desc.surface);
         if (!surface) {
             return surface.error();
         }
@@ -175,6 +191,16 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return textures.error();
     }
     textures_ = std::move(textures).value();
+    auto materials = MaterialStore::create(*device_, *textures_);
+    if (!materials) {
+        return materials.error();
+    }
+    materials_ = std::move(materials).value();
+    auto scene = SceneBuffers::create(*device_);
+    if (!scene) {
+        return scene.error();
+    }
+    scene_ = std::move(scene).value();
     // For offscreen views. Windows may need another one for their own format.
     NF_RETURN_IF_ERROR(prepare_mesh_pass(texture_format));
     auto grid = GridPass::create(*device_, texture_format);
@@ -345,7 +371,13 @@ Result<std::vector<ResolvedDraw>> Renderer::Impl::resolve(std::span<const DrawIt
                               "Draw item {} uses a mesh that does not exist or was destroyed",
                               draws.size());
         }
-        draws.push_back({mesh, &item});
+        const GpuMaterial* material = materials_->find(item.material);
+        if (material == nullptr) {
+            return make_error(ErrorCode::NotFound,
+                              "Draw item {} uses a material that does not exist or was destroyed",
+                              draws.size());
+        }
+        draws.push_back({mesh, material, &item});
     }
     return draws;
 }
@@ -376,9 +408,56 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.clear_colour = view.clear_colour;
         picture.view_projection = &view.view_projection;
         picture.draws = std::move(draws).value();
+        picture.lighting = &view.lighting;
         picture.grid_eye = view.grid_eye;
     }
     return pictures;
+}
+
+Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
+    // For pictures without lighting of their own: a sun from the front left.
+    static const Light preview{
+        Light::Type::Directional, {}, normalise(Vec3{0.40F, -0.80F, -0.45F}), {0.9F, 0.9F, 0.9F}};
+    static const Lighting preview_lighting{{&preview, 1}};
+
+    std::vector<ViewData> views;
+    std::vector<ObjectData> objects;
+    std::vector<LightData> lights;
+    for (Picture* picture : pictures) {
+        picture->view_index = static_cast<std::uint32_t>(views.size());
+        picture->first_object = static_cast<std::uint32_t>(objects.size());
+        const Lighting& lighting = *picture->lighting ? **picture->lighting : preview_lighting;
+        ViewData& view = views.emplace_back();
+        view.clip_from_world = *picture->view_projection;
+        view.eye = eye_from(view.clip_from_world);
+        view.sky = {lighting.sky.x, lighting.sky.y, lighting.sky.z, lighting.exposure};
+        view.ground = {lighting.ground.x, lighting.ground.y, lighting.ground.z, 0.0F};
+        view.lights = {static_cast<std::uint32_t>(lights.size()),
+                       static_cast<std::uint32_t>(lighting.lights.size()), 0, 0};
+        for (const Light& light : lighting.lights) {
+            const bool point = light.type == Light::Type::Point;
+            const Vec3 place = point ? light.position : -light.direction;
+            lights.push_back({{place.x, place.y, place.z, point ? 1.0F : 0.0F},
+                              {light.strength.x, light.strength.y, light.strength.z, 0.0F}});
+        }
+        for (const ResolvedDraw& draw : picture->draws) {
+            const DrawItem& item = *draw.item;
+            const ray::Surface& surface = item.surface;
+            const auto normals = normal_matrix(item.transform);
+            ObjectData& object = objects.emplace_back();
+            object.world_from_object = item.transform;
+            for (std::size_t i = 0; i < normals.size(); ++i) {
+                object.normal_columns[i] = {normals[i].x, normals[i].y, normals[i].z, 0.0F};
+            }
+            object.normal_columns[0].w = item.lit ? 1.0F : 0.0F;
+            object.colour = {item.colour.x, item.colour.y, item.colour.z, surface.alpha_cutoff};
+            object.emission = {surface.emission.x, surface.emission.y, surface.emission.z, 0.0F};
+            object.surface = {surface.metallic, surface.roughness,
+                              draw.material->has_normal_map ? surface.normal_strength : 0.0F,
+                              surface.occlusion_strength};
+        }
+    }
+    return scene_->upload(frame_index_, views, objects, lights);
 }
 
 Status Renderer::Impl::prepare_mesh_pass(VkFormat format) {
@@ -387,7 +466,7 @@ Status Renderer::Impl::prepare_mesh_pass(VkFormat format) {
             return {};
         }
     }
-    auto pass = MeshPass::create(*device_, format);
+    auto pass = MeshPass::create(*device_, *scene_, *materials_, format);
     if (!pass) {
         return pass.error();
     }
@@ -436,7 +515,8 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     vk.vkCmdBeginRendering(commands, &rendering);
     for (const auto& pass : mesh_passes_) {
         if (pass->colour_format() == picture.target.format) {
-            pass->record(commands, picture.target.extent, *picture.view_projection, picture.draws);
+            pass->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
+                         picture.view_index, picture.first_object, picture.draws);
         }
     }
     if (picture.grid_eye) {
@@ -552,7 +632,19 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         check(vk.vkWaitForFences(device_->handle(), 1, &frame.finished, VK_TRUE, no_timeout),
               "vkWaitForFences"));
     meshes_->collect(frame.number);
+    materials_->collect(frame.number);
     textures_->collect(frame.number);
+
+    Picture main;
+    main.view_projection = &input.view_projection;
+    main.lighting = &input.lighting;
+    main.draws = std::move(draws).value();
+    std::vector<Picture*> pictures;
+    for (Picture& view : views.value()) {
+        pictures.push_back(&view);
+    }
+    pictures.push_back(&main);
+    NF_RETURN_IF_ERROR(upload_scene(pictures));
 
     // While a window is being resized the swapchain can go out of date between
     // creating it and using it. Try twice, then leave it for the next frame.
@@ -580,7 +672,6 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     }
 
     const Target target = current_target();
-    Picture main;
     main.target = target;
     main.depth = depth_->handle();
     main.depth_view = depth_->view();
@@ -591,8 +682,6 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     main.previous_use = {VK_IMAGE_LAYOUT_UNDEFINED, use::drawing.stage | use::copy_source.stage,
                          use::drawing.access};
     main.clear_colour = input.clear_colour;
-    main.view_projection = &input.view_projection;
-    main.draws = std::move(draws).value();
     main.ui = &input.ui;
 
     std::optional<ReadbackBuffer> readback;
@@ -642,7 +731,8 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
 RendererStats Renderer::Impl::stats() const {
     RendererStats stats = stats_;
     stats.meshes = meshes_->size();
-    stats.textures = textures_->size();
+    stats.textures = textures_->size() - 1; // Without the white one that materials use.
+    stats.materials = materials_->size();
     stats.validation_active = instance_->validation_active();
     stats.validation_errors = instance_->validation_errors();
     stats.validation_warnings = instance_->validation_warnings();
@@ -680,8 +770,8 @@ Result<MeshHandle> Renderer::create_mesh(const geometry::MeshData& data) {
 
 Status Renderer::destroy_mesh(MeshHandle mesh) { return impl_->destroy_mesh(mesh); }
 
-Result<TextureHandle> Renderer::create_texture(const Image& image) {
-    return impl_->create_texture(image);
+Result<TextureHandle> Renderer::create_texture(const Image& image, const TextureOptions& options) {
+    return impl_->create_texture(image, options);
 }
 
 Result<TextureHandle> Renderer::create_render_texture(Extent extent) {
@@ -689,6 +779,14 @@ Result<TextureHandle> Renderer::create_render_texture(Extent extent) {
 }
 
 Status Renderer::destroy_texture(TextureHandle texture) { return impl_->destroy_texture(texture); }
+
+Result<MaterialHandle> Renderer::create_material(const MaterialTextures& textures) {
+    return impl_->create_material(textures);
+}
+
+Status Renderer::destroy_material(MaterialHandle material) {
+    return impl_->destroy_material(material);
+}
 
 Result<FrameOutcome> Renderer::render(const FrameInput& input) {
     return impl_->render(input, nullptr);

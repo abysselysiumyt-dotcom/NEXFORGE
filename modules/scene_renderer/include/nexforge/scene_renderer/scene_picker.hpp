@@ -3,6 +3,7 @@
 
 #include "nexforge/geometry/ray.hpp"
 #include "nexforge/scene/scene.hpp"
+#include "nexforge/scene_renderer/model_cache.hpp"
 
 #include <array>
 #include <optional>
@@ -11,7 +12,7 @@
 
 namespace nf {
 
-/// Answers what is where in a scene, without the GPU. Uses the same meshes as
+/// Answers what is where in a scene, without asking the GPU. Uses the same meshes as
 /// SceneRenderer.
 class ScenePicker {
   public:
@@ -20,17 +21,26 @@ class ScenePicker {
         float distance = 0.0F;
     };
 
-    ScenePicker();
+    /// `models` must outlive the picker. Without it, models are ignored.
+    explicit ScenePicker(ModelCache* models = nullptr);
 
     /// The nearest visible entity that the ray meets.
     [[nodiscard]] std::optional<Hit> pick(const scene::Scene& scene,
                                           const geometry::Ray& ray) const;
 
-    /// The edges to draw as the outline of an entity. None if it has no shape.
+    /// The edges to draw as the outline of an entity. None if it is not visible. A model
+    /// gets the box around it.
     [[nodiscard]] std::vector<std::pair<Vec3, Vec3>> outline(const scene::Scene& scene,
                                                              scene::Entity entity, Vec3 eye) const;
 
+    /// The middle of what an entity shows, or its position if that is nothing.
+    [[nodiscard]] Vec3 centre(const scene::Scene& scene, scene::Entity entity) const;
+
   private:
+    [[nodiscard]] const model::Model* find_model(const scene::Scene& scene,
+                                                 scene::Entity entity) const;
+
+    ModelCache* models_;
     std::array<geometry::MeshData, 3> meshes_; ///< Indexed by scene::Shape.
     std::array<geometry::SilhouetteFinder, 3> silhouettes_;
 };

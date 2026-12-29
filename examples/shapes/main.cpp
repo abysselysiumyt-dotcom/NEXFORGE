@@ -6,6 +6,8 @@
 
 #include "nexforge/core/log.hpp"
 #include "nexforge/platform/system.hpp"
+#include "nexforge/project/asset_library.hpp"
+#include "nexforge/project/project.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
 #include "nexforge/scene/scene_file.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
@@ -55,6 +57,10 @@ class ShapesExample final : public nf::examples::Example {
             return scene_renderer.error();
         }
         scene_renderer_ = std::move(scene_renderer).value();
+        if (const auto folder = nf::project::Project::find_folder(file_)) {
+            scene_renderer_->models().set_finder([library = nf::project::AssetLibrary(*folder)](
+                                                     nf::AssetId id) { return library.find(id); });
+        }
         return {};
     }
 
@@ -78,10 +84,11 @@ class ShapesExample final : public nf::examples::Example {
         const float aspect = extent.height == 0 ? 1.0F
                                                 : static_cast<float>(extent.width) /
                                                       static_cast<float>(extent.height);
-        return {extent,
-                {0.045F, 0.055F, 0.075F, 1.0F},
-                camera_.view_projection(aspect),
-                scene_renderer_->collect(scene_)};
+        const auto picture = scene_renderer_->collect(scene_);
+        nf::ray::FrameInput input{
+            extent, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), picture.draws};
+        input.lighting = picture.lighting;
+        return input;
     }
 
   private:

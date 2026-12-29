@@ -19,9 +19,9 @@ struct Ray {
 
 /// The distance to the nearest triangle of a transformed mesh. Only the sides that are
 /// drawn count, so a ray passes through the back of a plane. Works for mirrored and
-/// flattened objects as well.
+/// flattened objects as well. With `both_sides`, backs count too.
 [[nodiscard]] std::optional<float> intersect(const Ray& ray, const MeshData& mesh,
-                                             const Mat4& transform);
+                                             const Mat4& transform, bool both_sides = false);
 
 /// The distance at which the ray meets a plane. Nothing if it runs along the plane or
 /// the plane is behind the origin.

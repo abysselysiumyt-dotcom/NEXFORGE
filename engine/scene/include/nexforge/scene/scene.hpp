@@ -20,16 +20,50 @@ struct EntityTag;
 /// in a file or in another scene; use EntityId for that.
 using Entity = Handle<EntityTag>;
 
-/// Built-in shapes, all about one metre in size. Imported meshes will be added
-/// together with the asset database.
+/// Built-in shapes, all about one metre in size.
 enum class Shape { Cube, Sphere, Plane };
 
-/// Makes an entity visible.
+/// Shows a built-in shape.
 struct ShapeComponent {
     Shape shape = Shape::Cube;
     Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light.
+    float metallic = 0.0F;         ///< From 0 to 1.
+    float roughness = 0.6F;        ///< From 0 to 1.
+    float glow = 0.0F;             ///< How much light of its own colour it gives off.
 
     friend bool operator==(const ShapeComponent&, const ShapeComponent&) = default;
+};
+
+struct LightComponent {
+    enum class Type {
+        Directional, ///< Like the sun: shines along the entity's -Z axis, everywhere.
+        Point,       ///< Shines from the entity to all sides.
+    } type = Type::Directional;
+    Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light.
+    /// At 1, a white surface facing the light looks white. For a point light this is at a
+    /// distance of one metre.
+    float strength = 1.0F;
+
+    friend bool operator==(const LightComponent&, const LightComponent&) = default;
+};
+
+/// Shows an imported model.
+struct ModelComponent {
+    AssetId model;
+
+    friend bool operator==(const ModelComponent&, const ModelComponent&) = default;
+};
+
+/// What an entity is, apart from its name and place.
+struct Components {
+    std::optional<ShapeComponent> shape;
+    std::optional<LightComponent> light;
+    std::optional<ModelComponent> model;
+
+    /// Fails if a number is not finite or out of its range, or an ID is not valid.
+    [[nodiscard]] Status check() const;
+
+    friend bool operator==(const Components&, const Components&) = default;
 };
 
 enum class ReparentMode {
@@ -67,11 +101,15 @@ class Scene {
     [[nodiscard]] Status set_local(Entity entity, const Transform& transform);
     [[nodiscard]] Mat4 world_matrix(Entity entity) const;
 
-    [[nodiscard]] const std::optional<ShapeComponent>& shape(Entity entity) const {
-        return get(entity).shape;
+    [[nodiscard]] const Components& components(Entity entity) const {
+        return get(entity).components;
     }
-    /// Nothing makes the entity invisible. Fails, without changing anything, when the
-    /// colour is not finite.
+    /// Fails, without changing anything, when they do not pass Components::check().
+    [[nodiscard]] Status set_components(Entity entity, const Components& components);
+    [[nodiscard]] const std::optional<ShapeComponent>& shape(Entity entity) const {
+        return get(entity).components.shape;
+    }
+    /// Changes only the shape. Fails like set_components().
     [[nodiscard]] Status set_shape(Entity entity, std::optional<ShapeComponent> shape);
 
     /// The default handle for entities at the top level.
@@ -101,7 +139,7 @@ class Scene {
         EntityId id;
         std::string name;
         Transform local;
-        std::optional<ShapeComponent> shape;
+        Components components;
         Entity parent;
         std::vector<Entity> children;
     };

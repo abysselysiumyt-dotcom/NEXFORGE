@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "imgui_layer.hpp"
+#include "nexforge/core/file.hpp"
 #include "panels/panels.hpp"
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <vector>
 
 namespace nf::editor {
@@ -55,6 +57,7 @@ Status ViewportPanel::draw(Document& document) {
                                ImGuiButtonFlags_MouseButtonLeft |
                                    ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
+        accept_drop(document.scene());
         move_camera(size.y);
         use_mouse(document);
         draw_overlay(document);
@@ -144,11 +147,15 @@ void ViewportPanel::use_mouse(Document& document) {
         if (handle != Gizmo::Handle::None) {
             (void)gizmo_.begin(document, handle, pointer());
         } else {
-            const auto hit = picker_.pick(document.scene(), pointer().ray);
-            const scene::EntityId id = hit ? document.scene().id(hit->entity) : scene::EntityId{};
+            // The symbols of lights are in front of everything.
+            scene::EntityId id = light_at(document.scene(), {io.MousePos.x, io.MousePos.y});
+            if (!id.valid()) {
+                const auto hit = picker_.pick(document.scene(), pointer().ray);
+                id = hit ? document.scene().id(hit->entity) : scene::EntityId{};
+            }
             if (!io.KeyCtrl && !io.KeyShift) {
                 document.select(id);
-            } else if (hit) {
+            } else if (id.valid()) {
                 document.toggle_selected(id);
             }
         }
@@ -169,6 +176,77 @@ void ViewportPanel::use_mouse(Document& document) {
     gizmo_.update(document, mapping()); // The selection or its place may have changed.
 }
 
+void ViewportPanel::accept_drop(const scene::Scene& scene) {
+    if (!ImGui::BeginDragDropTarget()) {
+        return;
+    }
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(model_payload)) {
+        const std::string_view file(static_cast<const char*>(payload->Data),
+                                    static_cast<std::size_t>(payload->DataSize));
+        drop_ = Drop{path_from_utf8(file), place_at(scene, pointer().ray)};
+    }
+    ImGui::EndDragDropTarget();
+}
+
+Vec3 ViewportPanel::place_at(const scene::Scene& scene, const geometry::Ray& ray) const {
+    if (const auto hit = picker_.pick(scene, ray)) {
+        return ray.at(hit->distance);
+    }
+    // Not at the horizon, where nobody would find it again.
+    const auto ground = geometry::intersect_plane(ray, {}, {0.0F, 1.0F, 0.0F});
+    return ray.at(ground && *ground < 10.0F * camera_.distance() ? *ground : camera_.distance());
+}
+
+Vec3 ViewportPanel::middle(const scene::Scene& scene) const {
+    return place_at(scene, {camera_.position(), camera_.ray_direction(0.0F, 0.0F, 1.0F)});
+}
+
+scene::EntityId ViewportPanel::light_at(const scene::Scene& scene, Vec2 point) const {
+    const ViewportMapping map = mapping();
+    const float radius = ImGui::GetFontSize() * 0.7F;
+    scene::EntityId found;
+    scene.visit([&](scene::Entity entity, const Mat4& world) {
+        const auto place = scene.components(entity).light
+                               ? map.to_screen(transform_point(world, {}))
+                               : std::nullopt;
+        if (place && std::hypot(place->x - point.x, place->y - point.y) <= radius) {
+            found = scene.id(entity);
+        }
+    });
+    return found;
+}
+
+void ViewportPanel::draw_lights(const Document& document) const {
+    const ViewportMapping map = mapping();
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    const float unit = ImGui::GetFontSize() / 16.0F;
+    document.scene().visit([&](scene::Entity entity, const Mat4& world) {
+        const auto& light = document.scene().components(entity).light;
+        const Vec3 position = transform_point(world, {});
+        const auto place = light ? map.to_screen(position) : std::nullopt;
+        if (!place) {
+            return;
+        }
+        const bool selected = document.is_selected(document.scene().id(entity));
+        const ImU32 colour = selected ? IM_COL32(255, 170, 60, 255) : IM_COL32(255, 235, 160, 230);
+        const ImVec2 centre{place->x, place->y};
+        list.AddCircleFilled(centre, 5.0F * unit, colour);
+        for (int ray = 0; ray < 8; ++ray) {
+            const float angle = static_cast<float>(ray) * radians(45.0F);
+            const float x = std::cos(angle) * unit;
+            const float y = std::sin(angle) * unit;
+            list.AddLine({centre.x + x * 7.5F, centre.y + y * 7.5F},
+                         {centre.x + x * 11.0F, centre.y + y * 11.0F}, colour, 2.0F * unit);
+        }
+        if (selected && light->type == scene::LightComponent::Type::Directional) {
+            const float length = 60.0F * unit * map.metres_per_pixel(position);
+            if (const auto end = map.to_screen(position + light_direction(world) * length)) {
+                list.AddLine(centre, {end->x, end->y}, colour, 2.0F * unit);
+            }
+        }
+    });
+}
+
 void ViewportPanel::draw_overlay(const Document& document) const {
     const ViewportMapping map = mapping();
     ImDrawList& list = *ImGui::GetWindowDrawList();
@@ -187,6 +265,8 @@ void ViewportPanel::draw_overlay(const Document& document) const {
             }
         }
     }
+
+    draw_lights(document);
 
     const Gizmo::Handle active =
         gizmo_.dragging() ? gizmo_.dragged_handle()
@@ -295,17 +375,18 @@ void ViewportPanel::draw_toolbar() {
 void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {
     const scene::Entity entity = document.scene().find(id);
     if (entity != scene::Entity{}) {
-        camera_.set_target(transform_point(document.scene().world_matrix(entity), {}));
+        camera_.set_target(picker_.centre(document.scene(), entity));
     }
 }
 
-std::optional<ray::OffscreenView> ViewportPanel::view(std::span<const ray::DrawItem> draws) const {
+std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Picture& picture) const {
     if (!shown_) {
         return std::nullopt;
     }
     const float aspect = static_cast<float>(extent_.width) / static_cast<float>(extent_.height);
     ray::OffscreenView view{
-        texture_, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), draws};
+        texture_, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), picture.draws};
+    view.lighting = picture.lighting;
     if (show_grid) {
         view.grid_eye = camera_.position();
     }

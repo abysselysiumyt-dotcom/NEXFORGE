@@ -1,0 +1,30 @@
+{
+  "format": "nexforge-scene",
+  "version": 2,
+  "entities": [
+    {
+      "id": "2b94e7d1c0683f5a8e17b3d62f4ca905",
+      "name": "Ball",
+      "position": [0, 0.5, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "shape": { "type": "sphere", "colour": [1, 0.7, 0.3], "metallic": 1, "roughness": 0.2, "glow": 0.5 }
+    },
+    {
+      "id": "7d1f0c5e9a3b4486b2c81e6f05d794a1",
+      "name": "Sun",
+      "position": [0, 4, 0],
+      "rotation": [-0.5, 0, 0, 0.8660254],
+      "scale": [1, 1, 1],
+      "light": { "type": "directional", "colour": [1, 1, 1], "strength": 1.5 }
+    },
+    {
+      "id": "c4a6012f7be94d3589d0e2f1a7b36c58",
+      "name": "Rock",
+      "position": [2, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "model": "91f2e0c37a5d4b6688ab13cd57e902f4"
+    }
+  ]
+}

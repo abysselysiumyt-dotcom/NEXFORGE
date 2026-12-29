@@ -70,11 +70,67 @@ struct TextureTag;
 /// Refers to a texture that a Renderer owns. Use it only with that renderer.
 using TextureHandle = Handle<TextureTag>;
 
+struct MaterialTag;
+/// Refers to a set of textures that a Renderer owns. Use it only with that renderer.
+using MaterialHandle = Handle<MaterialTag>;
+
+struct TextureOptions {
+    /// Colours are sRGB. Everything else, such as normals and roughness, is plain numbers.
+    bool srgb = true;
+    /// Smaller copies for things far away. Without these they flicker.
+    bool mipmaps = false;
+    bool smooth = true; ///< Off shows the pixels as squares.
+    Wrap wrap_u = Wrap::Clamp;
+    Wrap wrap_v = Wrap::Clamp;
+};
+
+/// The pictures on a surface. All follow the glTF 2.0 material model. Leave out what is
+/// not needed. Each is multiplied with the values in Surface.
+struct MaterialTextures {
+    TextureHandle colour = {};             ///< sRGB. Alpha is used for cut-outs.
+    TextureHandle metallic_roughness = {}; ///< Roughness in green, metallic in blue.
+    TextureHandle normal = {};             ///< In tangent space, with +Y up.
+    TextureHandle occlusion = {};          ///< In red.
+    TextureHandle emission = {};           ///< sRGB.
+};
+
+/// How a surface reacts to light.
+struct Surface {
+    float metallic = 0.0F;  ///< 0 for plastic, wood or skin; 1 for metals.
+    float roughness = 0.6F; ///< 0 is a mirror, 1 is chalk.
+    Vec3 emission;          ///< Light that the surface gives off itself.
+    float normal_strength = 1.0F;
+    float occlusion_strength = 1.0F;
+    /// Points whose alpha is below this are not drawn.
+    float alpha_cutoff = 0.0F;
+    bool double_sided = false;
+};
+
+struct Light {
+    enum class Type { Directional, Point } type = Type::Directional;
+    Vec3 position;                     ///< Of a point light.
+    Vec3 direction{0.0F, -1.0F, 0.0F}; ///< Where a directional light shines to. Length 1.
+    /// Colour and strength. A white surface that faces a directional light of strength 1
+    /// looks white. A point light of strength 1 does the same at a distance of 1 m, and
+    /// gets weaker with the square of the distance.
+    Vec3 strength{1.0F, 1.0F, 1.0F};
+};
+
+struct Lighting {
+    std::span<const Light> lights;
+    /// Light from all around: from above and from below.
+    Vec3 sky{0.32F, 0.34F, 0.38F};
+    Vec3 ground{0.16F, 0.15F, 0.14F};
+    float exposure = 1.0F; ///< Multiplies everything.
+};
+
 struct DrawItem {
     MeshHandle mesh;
     Mat4 transform;                ///< Object to world space. May mirror and scale unevenly.
     Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light. Multiplied with the vertex colours.
     bool lit = true;               ///< Unlit objects show their colour unchanged.
+    Surface surface = {};
+    MaterialHandle material = {}; ///< May be left out.
 };
 
 /// Draws a scene into a texture, which the interface can then show.
@@ -86,6 +142,7 @@ struct OffscreenView {
     /// Draws a grid of one metre squares on the ground, with the X axis in red and the Z
     /// axis in blue. Needs the position of the camera.
     std::optional<Vec3> grid_eye = {};
+    std::optional<Lighting> lighting = {}; ///< See FrameInput.
 };
 
 struct UiVertex {
@@ -126,6 +183,8 @@ struct FrameInput {
     std::span<const OffscreenView> offscreen_views = {};
     /// Drawn last.
     UiDrawData ui = {};
+    /// Without this, a fixed light makes shapes readable.
+    std::optional<Lighting> lighting = {};
 };
 
 enum class FrameOutcome {
@@ -138,6 +197,7 @@ struct RendererStats {
     std::uint64_t target_rebuilds = 0; ///< Swapchain or offscreen target re-creations.
     std::size_t meshes = 0;            ///< Created and not destroyed.
     std::size_t textures = 0;          ///< Created and not destroyed.
+    std::size_t materials = 0;         ///< Created and not destroyed.
     bool validation_active = false;
     std::uint64_t validation_errors = 0;
     std::uint64_t validation_warnings = 0;
@@ -146,7 +206,7 @@ struct RendererStats {
 /// Lists the GPUs in this machine, including ones NEXFORGE cannot use.
 [[nodiscard]] Result<std::vector<GpuInfo>> list_gpus();
 
-/// Draws frames of opaque meshes with a fixed preview light.
+/// Draws frames of opaque meshes with physically based materials and lights.
 /// Use from one thread at a time.
 class Renderer {
   public:
@@ -164,13 +224,18 @@ class Renderer {
     [[nodiscard]] Status destroy_mesh(MeshHandle mesh);
 
     /// Copies an image to the GPU and waits for it.
-    [[nodiscard]] Result<TextureHandle> create_texture(const Image& image);
+    [[nodiscard]] Result<TextureHandle> create_texture(const Image& image,
+                                                       const TextureOptions& options = {});
     /// Makes a black texture that OffscreenView can draw into.
     [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent);
-    /// Works like destroy_mesh().
+    /// Works like destroy_mesh(). Fails while a material uses the texture.
     [[nodiscard]] Status destroy_texture(TextureHandle texture);
 
-    /// Fails without drawing anything if a mesh or texture does not exist.
+    [[nodiscard]] Result<MaterialHandle> create_material(const MaterialTextures& textures);
+    /// Works like destroy_mesh(). The textures stay.
+    [[nodiscard]] Status destroy_material(MaterialHandle material);
+
+    /// Fails without drawing anything if a mesh, texture or material does not exist.
     [[nodiscard]] Result<FrameOutcome> render(const FrameInput& input);
 
     /// Renders a frame, waits for it and returns its pixels. Slow: it is meant

@@ -27,7 +27,8 @@ bool may_hit(const Ray& ray, const std::vector<Vec3>& positions) {
 
 } // namespace
 
-std::optional<float> intersect(const Ray& ray, const MeshData& mesh, const Mat4& transform) {
+std::optional<float> intersect(const Ray& ray, const MeshData& mesh, const Mat4& transform,
+                               bool both_sides) {
     std::vector<Vec3> positions;
     positions.reserve(mesh.vertices.size());
     for (const Vertex& vertex : mesh.vertices) {
@@ -49,7 +50,7 @@ std::optional<float> intersect(const Ray& ray, const MeshData& mesh, const Mat4&
         }
         const Vec3 p = cross(ray.direction, ac);
         const float determinant = dot(ab, p);
-        if (!(determinant > 0.0F)) {
+        if (!(both_sides ? std::abs(determinant) > 0.0F : determinant > 0.0F)) {
             continue; // Seen from behind, or edge-on.
         }
         const Vec3 to_origin = ray.origin - a;

@@ -19,12 +19,8 @@ constexpr const char* payload_type = "NEXFORGE_ENTITY";
 /// Deeper levels are not shown, because each one takes up stack space.
 constexpr int max_depth = 200;
 
-/// A place beside what is there, so that a new object does not appear inside another one.
-scene::Transform free_place(const scene::Scene& scene,
-                            const std::optional<scene::ShapeComponent>& shape) {
-    const bool flat = !shape || shape->shape == scene::Shape::Plane;
-    scene::Transform place;
-    place.position.y = flat ? 0.0F : 0.5F; // Standing on the ground.
+/// Moves a new shape to the side, so that it does not appear inside another one.
+void find_free_place(const scene::Scene& scene, scene::Transform& place) {
     const auto taken = [&] {
         return std::ranges::any_of(scene.children({}), [&](Entity entity) {
             const auto& other = scene.shape(entity);
@@ -33,10 +29,9 @@ scene::Transform free_place(const scene::Scene& scene,
                    std::abs(offset.y) < 1.2F && std::abs(offset.z) < 1.2F;
         });
     };
-    while (!flat && taken() && place.position.x < 1000.0F) {
+    while (taken() && place.position.x < 1000.0F) {
         place.position.x += 1.5F;
     }
-    return place;
 }
 
 } // namespace
@@ -47,22 +42,48 @@ void report(const Status& status) {
     }
 }
 
-void draw_create_menu(Document& document, EntityId parent) {
-    const auto item = [&](const char* label, std::optional<scene::ShapeComponent> shape) {
-        if (ImGui::MenuItem(label)) {
-            if (const auto created = document.create(
-                    label, shape, parent,
-                    parent.valid() ? scene::Transform{} : free_place(document.scene(), shape));
-                !created) {
-                report(created.error());
-            }
+std::optional<NewEntity> draw_create_items() {
+    static constexpr Vec3 grey{0.6F, 0.6F, 0.6F};
+    const auto shape = [](scene::Shape kind) {
+        scene::Components components;
+        components.shape = scene::ShapeComponent{kind, grey};
+        return components;
+    };
+    scene::Components sun;
+    sun.light = scene::LightComponent{scene::LightComponent::Type::Directional};
+    scene::Components lamp;
+    lamp.light =
+        scene::LightComponent{scene::LightComponent::Type::Point, {1.0F, 0.9F, 0.75F}, 3.0F};
+    const Quat from_the_side = quat_from_euler({radians(-50.0F), radians(30.0F), 0.0F});
+
+    std::optional<NewEntity> chosen;
+    const auto item = [&chosen](NewEntity what) {
+        if (ImGui::MenuItem(what.name)) {
+            chosen = std::move(what);
         }
     };
-    constexpr Vec3 grey{0.6F, 0.6F, 0.6F};
-    item("Cube", scene::ShapeComponent{scene::Shape::Cube, grey});
-    item("Sphere", scene::ShapeComponent{scene::Shape::Sphere, grey});
-    item("Plane", scene::ShapeComponent{scene::Shape::Plane, grey});
-    item("Empty", std::nullopt);
+    item({"Cube", shape(scene::Shape::Cube), {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}});
+    item({"Sphere", shape(scene::Shape::Sphere), {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}});
+    item({"Plane", shape(scene::Shape::Plane), {}});
+    ImGui::Separator();
+    item({"Sun", sun, {{-1.5F, 2.2F, 0.0F}, from_the_side, {1.0F, 1.0F, 1.0F}}});
+    item({"Lamp", lamp, {{1.0F, 2.0F, 1.5F}, {}, {1.0F, 1.0F, 1.0F}}});
+    ImGui::Separator();
+    item({"Empty", {}, {}});
+    return chosen;
+}
+
+void create(Document& document, NewEntity what, EntityId parent) {
+    const auto& shape = what.components.shape;
+    if (parent.valid()) {
+        what.place.position = {};
+    } else if (shape && shape->shape != scene::Shape::Plane) {
+        find_free_place(document.scene(), what.place);
+    }
+    if (const auto created = document.create(what.name, what.components, parent, what.place);
+        !created) {
+        report(created.error());
+    }
 }
 
 void HierarchyPanel::start_renaming(const Document& document) {
@@ -80,7 +101,9 @@ void HierarchyPanel::draw(Document& document) {
             ImGui::OpenPopup("create");
         }
         if (ImGui::BeginPopup("create")) {
-            draw_create_menu(document, {});
+            if (auto chosen = draw_create_items()) {
+                create(document, std::move(*chosen), {});
+            }
             ImGui::EndPopup();
         }
         ImGui::Separator();
@@ -99,7 +122,9 @@ void HierarchyPanel::draw(Document& document) {
             }
             accept_drop({});
             if (ImGui::BeginPopupContextItem("rest menu")) {
-                draw_create_menu(document, {});
+                if (auto chosen = draw_create_items()) {
+                    create(document, std::move(*chosen), {});
+                }
                 ImGui::EndPopup();
             }
         }
@@ -162,24 +187,11 @@ void HierarchyPanel::draw_entity(Document& document, Entity entity, int depth) {
                 document.select(id);
             }
             if (ImGui::BeginMenu("Create inside")) {
-                // Not right away: the tree must not change while it is drawn.
-                for (const auto& [text, shape] :
-                     {std::pair<const char*, std::optional<scene::Shape>>{"Cube",
-                                                                          scene::Shape::Cube},
-                      {"Sphere", scene::Shape::Sphere},
-                      {"Plane", scene::Shape::Plane},
-                      {"Empty", std::nullopt}}) {
-                    if (ImGui::MenuItem(text)) {
-                        change_ = [parent = id, text, shape](Document& d) {
-                            std::optional<scene::ShapeComponent> component;
-                            if (shape) {
-                                component = scene::ShapeComponent{*shape, {0.6F, 0.6F, 0.6F}};
-                            }
-                            if (const auto created = d.create(text, component, parent); !created) {
-                                report(created.error());
-                            }
-                        };
-                    }
+                if (auto chosen = draw_create_items()) {
+                    // Not right away: the tree must not change while it is drawn.
+                    change_ = [parent = id, what = std::move(*chosen)](Document& d) {
+                        create(d, what, parent);
+                    };
                 }
                 ImGui::EndMenu();
             }

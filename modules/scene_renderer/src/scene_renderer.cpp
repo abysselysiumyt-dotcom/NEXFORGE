@@ -3,6 +3,8 @@
 
 #include "nexforge/scene_renderer/scene_picker.hpp"
 
+#include <cmath>
+
 namespace nf {
 namespace {
 
@@ -30,14 +32,58 @@ SceneRenderer::~SceneRenderer() {
     }
 }
 
-std::span<const ray::DrawItem> SceneRenderer::collect(const scene::Scene& scene) {
+SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene) {
     draws_.clear();
+    lights_.clear();
     scene.visit([&](scene::Entity entity, const Mat4& world) {
-        if (const auto& shape = scene.shape(entity)) {
-            draws_.push_back({meshes_[index_of(shape->shape)], world, shape->colour, true});
+        const scene::Components& components = scene.components(entity);
+        if (const auto& shape = components.shape) {
+            ray::Surface surface;
+            surface.metallic = shape->metallic;
+            surface.roughness = shape->roughness;
+            surface.emission = shape->colour * shape->glow;
+            draws_.push_back(
+                {meshes_[index_of(shape->shape)], world, shape->colour, true, surface});
+        }
+        if (components.model) {
+            if (const ModelCache::Model* model = models_.get(components.model->model)) {
+                add_model(*model, world);
+            }
+        }
+        if (const auto& light = components.light) {
+            const bool point = light->type == scene::LightComponent::Type::Point;
+            lights_.push_back({point ? ray::Light::Type::Point : ray::Light::Type::Directional,
+                               transform_point(world, {}), light_direction(world),
+                               light->colour * light->strength});
         }
     });
-    return draws_;
+    Picture picture{draws_, std::nullopt};
+    if (!lights_.empty()) {
+        picture.lighting.emplace().lights = lights_;
+    }
+    return picture;
+}
+
+void SceneRenderer::add_model(const ModelCache::Model& model, const Mat4& world) {
+    for (const model::Part& part : model.data.parts) {
+        const model::Material& material = model.data.materials[part.material];
+        ray::DrawItem& item = draws_.emplace_back();
+        item.mesh = model.meshes[part.mesh];
+        item.transform = world * part.transform;
+        item.colour = material.colour;
+        item.lit = material.lit;
+        item.surface = {material.metallic,           material.roughness,
+                        material.emission,           material.normal_strength,
+                        material.occlusion_strength, material.alpha_cutoff,
+                        material.double_sided};
+        item.material = model.materials[part.material];
+    }
+}
+
+Vec3 light_direction(const Mat4& world) {
+    const Vec3 back{world.at(0, 2), world.at(1, 2), world.at(2, 2)};
+    const float size = length(back);
+    return size > 0.0F && std::isfinite(size) ? back * (-1.0F / size) : Vec3{0.0F, -1.0F, 0.0F};
 }
 
 } // namespace nf

@@ -52,6 +52,21 @@ FetchContent_Declare(nlohmann_json
   SYSTEM)
 FetchContent_MakeAvailable(nlohmann_json)
 
+# --- cgltf: reads glTF models --------------------------------------------------
+# Both of these are single headers without CMake files.
+FetchContent_Declare(cgltf
+  URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz
+  URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a)
+# --- stb_image: reads PNG and JPEG pictures ------------------------------------
+FetchContent_Declare(stb
+  URL https://github.com/nothings/stb/archive/21866938dc8288aec83f31bb02e655a0d3847cd7.tar.gz
+  URL_HASH SHA256=53acae7521c3456309e5ca44a738819040e2c458b1a8e808d2950abbea5e146c)
+FetchContent_MakeAvailable(cgltf stb)
+add_library(nexforge_cgltf INTERFACE)
+target_include_directories(nexforge_cgltf SYSTEM INTERFACE ${cgltf_SOURCE_DIR})
+add_library(nexforge_stb INTERFACE)
+target_include_directories(nexforge_stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
+
 # --- Dear ImGui: the editor's interface --------------------------------------
 if(NEXFORGE_BUILD_EDITOR)
   # It has no CMake files of its own.

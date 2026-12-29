@@ -9,9 +9,6 @@
 
 namespace nf::ray::vulkan {
 
-/// How many frames the CPU may prepare before it waits for the GPU.
-inline constexpr std::size_t frames_in_flight = 2;
-
 /// Draws interface triangles over the finished picture.
 class UiPass {
   public:

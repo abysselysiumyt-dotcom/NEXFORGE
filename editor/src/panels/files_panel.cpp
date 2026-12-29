@@ -25,11 +25,12 @@ void FilesPanel::scan(const project::Project& project) {
         Item item;
         item.path = it->path();
         item.name = display_path(item.path.filename());
-        if (item.name.starts_with('.')) {
+        if (item.name.starts_with('.') || item.path.extension() == ".nfasset") {
             continue;
         }
         item.is_folder = it->is_directory(ignored);
         item.is_scene = !item.is_folder && item.path.extension() == ".nfscene";
+        item.is_model = !item.is_folder && project::is_model_file(item.path);
         item.inner_path = project.inner_path(item.path).value_or("");
         items_.push_back(std::move(item));
     }
@@ -67,6 +68,11 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                 }
                 ImGui::SameLine();
             }
+            if (ImGui::Button("Import model...")) {
+                request = Request{Request::Kind::ImportModel, {}};
+            }
+            ImGui::SetItemTooltip("Copies a GLB or glTF file into the project");
+            ImGui::SameLine();
             ImGui::AlignTextToFramePadding();
             const std::string place = project->inner_path(folder_).value_or("");
             ImGui::TextDisabled("%s",
@@ -78,18 +84,32 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                     const bool start = item.is_scene && item.inner_path == project->start_scene();
                     const std::string label = (item.is_folder ? "[ ] " : "      ") + item.name +
                                               (start ? "   (start scene)" : "");
-                    ImGui::PushStyleColor(ImGuiCol_Text,
-                                          ImGui::GetStyleColorVec4(item.is_folder || item.is_scene
-                                                                       ? ImGuiCol_Text
-                                                                       : ImGuiCol_TextDisabled));
+                    ImGui::PushStyleColor(
+                        ImGuiCol_Text,
+                        ImGui::GetStyleColorVec4(item.is_folder || item.is_scene || item.is_model
+                                                     ? ImGuiCol_Text
+                                                     : ImGuiCol_TextDisabled));
                     ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
                     ImGui::PopStyleColor();
+                    if (item.is_model) {
+                        if (ImGui::BeginDragDropSource()) {
+                            const std::string text = display_path(item.path);
+                            ImGui::SetDragDropPayload(model_payload, text.data(), text.size());
+                            ImGui::TextUnformatted(item.name.c_str());
+                            ImGui::EndDragDropSource();
+                        } else {
+                            ImGui::SetItemTooltip("Double-click, or drag it into the viewport");
+                        }
+                    }
                     const bool twice = ImGui::IsItemHovered() &&
                                        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
                     if (twice && item.is_folder) {
                         enter = item.path;
                     } else if (twice && item.is_scene) {
                         request = Request{Request::Kind::OpenScene, item.path};
+                    }
+                    if (twice && item.is_model) {
+                        request = Request{Request::Kind::AddModel, item.path};
                     }
                     if (item.is_scene && ImGui::BeginPopupContextItem()) {
                         if (ImGui::MenuItem("Open")) {

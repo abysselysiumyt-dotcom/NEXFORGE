@@ -23,11 +23,24 @@
 
 namespace nf::editor {
 
+namespace {
+
+/// Also brings the console to the front, which may be hidden behind the Files panel.
+void report_visibly(const Status& status) {
+    report(status);
+    if (!status) {
+        ImGui::SetWindowFocus("Console");
+    }
+}
+
+} // namespace
+
 class Studio::Impl {
   public:
     Impl(const StudioDesc& desc, std::unique_ptr<SceneRenderer> scene_renderer)
         : imgui_(*desc.renderer, desc.window, desc.layout_file, desc.scale),
-          scene_renderer_(std::move(scene_renderer)), console_(desc.log), viewport_(*desc.renderer),
+          scene_renderer_(std::move(scene_renderer)), console_(desc.log),
+          viewport_(*desc.renderer, scene_renderer_->models()),
           settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
           showing_start_(desc.start_screen) {
         if (settings_folder_.empty()) {
@@ -93,6 +106,14 @@ class Studio::Impl {
         return project_ ? project_->folder() : std::filesystem::path();
     }
     void save_settings();
+    /// Notices files that were changed, moved or renamed outside of Studio.
+    void update_assets(float seconds);
+    void close_project();
+    /// Puts a model from the project into the scene, standing on `place`.
+    [[nodiscard]] Status add_model(const std::filesystem::path& file, Vec3 place);
+    /// Copies a model into the project, and puts it into the scene.
+    [[nodiscard]] Status import_model(const std::filesystem::path& file);
+    void show_import_dialog();
     void update_recovery(float seconds);
     void recover(const Recovery::Found& found);
     void draw_start_screen();
@@ -126,6 +147,9 @@ class Studio::Impl {
     std::filesystem::path settings_folder_;
     Settings settings_;
     std::optional<project::Project> project_;
+    std::optional<project::AssetLibrary> assets_; ///< Of the project.
+    float seconds_since_scan_ = 0.0F;
+    std::filesystem::path last_import_folder_;
     std::optional<Recovery> recovery_;
     std::vector<Recovery::Found> found_; ///< Left behind by a crash. Asked about first.
     float recovery_interval_;
@@ -150,10 +174,14 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         draw_menu();
         draw_layout();
         hierarchy_.draw(document_);
-        inspector_.draw(document_);
+        update_assets(seconds);
+        inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr});
         console_.draw();
         draw_files();
         viewport = viewport_.draw(document_);
+        if (const auto drop = viewport_.take_drop()) {
+            report_visibly(add_model(drop->file, drop->place));
+        }
         draw_file_browser();
     }
     draw_unsaved_dialog();
@@ -249,9 +277,77 @@ Status Studio::Impl::create_project(const std::filesystem::path& folder, const s
 void Studio::Impl::use_project(project::Project project) {
     log::info("studio", "Project {} in {}", project.name(), display_path(project.folder()));
     project_ = std::move(project);
+    assets_.emplace(project_->folder());
+    scene_renderer_->models().set_finder([this](AssetId id) { return assets_->find(id); });
     settings_.add_recent(project_->folder());
     save_settings();
     files_.refresh();
+}
+
+void Studio::Impl::close_project() {
+    scene_renderer_->models().set_finder(nullptr);
+    assets_.reset();
+    project_.reset();
+}
+
+void Studio::Impl::update_assets(float seconds) {
+    seconds_since_scan_ += seconds;
+    if (assets_ && seconds_since_scan_ >= 2.0F && !ImGui::IsAnyItemActive()) {
+        seconds_since_scan_ = 0.0F;
+        assets_->scan();
+        scene_renderer_->models().refresh();
+    }
+}
+
+Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
+    if (!assets_) {
+        return make_error(ErrorCode::NotFound, "Models need a project. See File > Projects.");
+    }
+    const auto id = assets_->id_of(file);
+    if (!id) {
+        return id.error();
+    }
+    ModelCache& models = scene_renderer_->models();
+    models.refresh();
+    const ModelCache::Model* model = models.get(id.value());
+    if (model == nullptr) {
+        return make_error(ErrorCode::InvalidArgument, "{}", models.problem(id.value()));
+    }
+    scene::Components components;
+    components.model = scene::ModelComponent{id.value()};
+    place.y -= model->data.bounds.min.y;
+    const auto created = document_.create(display_path(file.stem()), components, {},
+                                          {place, {}, {1.0F, 1.0F, 1.0F}});
+    return created ? Status() : created.error();
+}
+
+Status Studio::Impl::import_model(const std::filesystem::path& file) {
+    if (!assets_) {
+        return make_error(ErrorCode::NotFound, "Models need a project. See File > Projects.");
+    }
+    // Look first, so that nothing useless ends up in the project.
+    if (const auto readable = model::load_model(file); !readable) {
+        return readable.error();
+    }
+    const auto copy = assets_->import(file);
+    if (!copy) {
+        return copy.error();
+    }
+    log::info("studio", "Imported {}", display_path(copy.value().filename()));
+    files_.show(copy.value().parent_path());
+    return add_model(copy.value(), viewport_.middle(document_.scene()));
+}
+
+void Studio::Impl::show_import_dialog() {
+    std::error_code error;
+    if (last_import_folder_.empty()) {
+        if (const auto home = platform::home_directory()) {
+            const auto downloads = home.value() / "Downloads";
+            last_import_folder_ =
+                std::filesystem::is_directory(downloads, error) ? downloads : home.value();
+        }
+    }
+    file_browser_.show(FileBrowser::Mode::Model, last_import_folder_);
 }
 
 void Studio::Impl::save_settings() {
@@ -261,7 +357,7 @@ void Studio::Impl::save_settings() {
 }
 
 void Studio::Impl::show_start_screen() {
-    project_.reset();
+    close_project();
     document_ = Document();
     showing_start_ = true;
 }
@@ -299,7 +395,11 @@ void Studio::Impl::draw_files() {
     if (!wanted) {
         return;
     }
-    if (wanted->kind == FilesPanel::Request::Kind::OpenScene) {
+    if (wanted->kind == FilesPanel::Request::Kind::ImportModel) {
+        show_import_dialog();
+    } else if (wanted->kind == FilesPanel::Request::Kind::AddModel) {
+        report_visibly(add_model(wanted->file, viewport_.middle(document_.scene())));
+    } else if (wanted->kind == FilesPanel::Request::Kind::OpenScene) {
         request([this, file = wanted->file] { report(open_scene(file)); });
     } else if (const auto inner = project_->inner_path(wanted->file)) {
         project::Project changed = *project_;
@@ -582,7 +682,13 @@ void Studio::Impl::draw_menu() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Create")) {
-        draw_create_menu(document_, {});
+        if (auto chosen = draw_create_items()) {
+            editor::create(document_, std::move(*chosen), {});
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Import model...", nullptr, false, assets_.has_value())) {
+            show_import_dialog();
+        }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
@@ -672,6 +778,9 @@ void Studio::Impl::draw_file_browser() {
     if (file) {
         if (file_browser_.mode() == FileBrowser::Mode::Save) {
             save_to(*file);
+        } else if (file_browser_.mode() == FileBrowser::Mode::Model) {
+            last_import_folder_ = file->parent_path();
+            report_visibly(import_model(*file));
         } else {
             report(open_scene(*file));
         }

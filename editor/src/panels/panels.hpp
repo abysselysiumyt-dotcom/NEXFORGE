@@ -4,8 +4,10 @@
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
+#include "nexforge/project/asset_library.hpp"
 #include "nexforge/project/project.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
+#include "nexforge/scene_renderer/model_cache.hpp"
 #include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 
@@ -21,8 +23,17 @@ namespace nf::editor {
 /// Shows an error from a user's action in the console.
 void report(const Status& status);
 
-/// Menu items that add an entity below `parent`. Used by several menus.
-void draw_create_menu(Document& document, scene::EntityId parent);
+/// Something that the user can create from a menu.
+struct NewEntity {
+    const char* name;
+    scene::Components components;
+    /// Seen from the parent, or in the world. Shapes look for a free place there.
+    scene::Transform place;
+};
+/// Draws the menu items for all of them. Returns the one that was chosen.
+[[nodiscard]] std::optional<NewEntity> draw_create_items();
+/// Adds one below `parent`, or at a free place at the top level if that is not valid.
+void create(Document& document, NewEntity what, scene::EntityId parent);
 
 class HierarchyPanel {
   public:
@@ -45,13 +56,21 @@ class HierarchyPanel {
     std::function<void(Document&)> change_;
 };
 
+/// What the inspector shows about models.
+struct ModelFiles {
+    ModelCache& models;
+    const project::AssetLibrary* library; ///< Null without a project.
+};
+
 class InspectorPanel {
   public:
-    void draw(Document& document);
+    void draw(Document& document, const ModelFiles& files);
 
   private:
     void draw_transform(Document& document, scene::Entity entity);
     void draw_shape(Document& document, scene::Entity entity);
+    void draw_light(Document& document, scene::Entity entity);
+    void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
 
     scene::EntityId edited_;
     std::string name_;
@@ -81,14 +100,19 @@ class FilesPanel {
   public:
     /// What the user wants done with a file.
     struct Request {
-        enum class Kind { OpenScene, SetStartScene } kind;
-        std::filesystem::path file;
+        enum class Kind { OpenScene, SetStartScene, AddModel, ImportModel } kind;
+        std::filesystem::path file; ///< Empty for ImportModel.
     };
 
     /// `project` is null when none is open.
     [[nodiscard]] std::optional<Request> draw(const project::Project* project);
     /// Shows new files right away instead of within a second.
     void refresh() { seconds_until_scan_ = 0.0F; }
+    /// Goes to a folder of the project.
+    void show(const std::filesystem::path& folder) {
+        folder_ = folder;
+        refresh();
+    }
 
   private:
     struct Item {
@@ -97,6 +121,7 @@ class FilesPanel {
         std::string inner_path; ///< Empty if the project cannot refer to it.
         bool is_folder = false;
         bool is_scene = false;
+        bool is_model = false;
     };
     void scan(const project::Project& project);
     void draw_new_dialog(const project::Project& project);
@@ -111,14 +136,30 @@ class FilesPanel {
     std::string problem_;
 };
 
+/// Drags a model file, given as UTF-8 text.
+inline constexpr const char* model_payload = "NEXFORGE_MODEL";
+
 class ViewportPanel {
   public:
-    explicit ViewportPanel(ray::Renderer& renderer) : renderer_(renderer) {}
+    /// Both must outlive the panel.
+    ViewportPanel(ray::Renderer& renderer, ModelCache& models)
+        : renderer_(renderer), picker_(&models) {}
     ViewportPanel(const ViewportPanel&) = delete;
     ViewportPanel& operator=(const ViewportPanel&) = delete;
     ~ViewportPanel();
 
     [[nodiscard]] Status draw(Document& document);
+
+    /// A model file that the user let go over the picture.
+    struct Drop {
+        std::filesystem::path file;
+        Vec3 place;
+    };
+    /// Gives each one once.
+    [[nodiscard]] std::optional<Drop> take_drop() { return std::exchange(drop_, std::nullopt); }
+    /// What is in the middle of the picture: a good place for something new.
+    [[nodiscard]] Vec3 middle(const scene::Scene& scene) const;
+
     void set_tool(Tool tool) {
         if (!gizmo_.dragging()) {
             gizmo_.tool = tool;
@@ -136,7 +177,7 @@ class ViewportPanel {
 
     /// What Ray has to draw for this panel. Nothing while the panel is hidden.
     [[nodiscard]] std::optional<ray::OffscreenView>
-    view(std::span<const ray::DrawItem> draws) const;
+    view(const SceneRenderer::Picture& picture) const;
     [[nodiscard]] ray::Extent extent() const { return extent_; }
 
   private:
@@ -144,6 +185,12 @@ class ViewportPanel {
     [[nodiscard]] ViewportMapping mapping() const;
     [[nodiscard]] Pointer pointer() const;
     void use_mouse(Document& document);
+    void accept_drop(const scene::Scene& scene);
+    /// The surface that a ray meets, or the ground, or a point in front of the camera.
+    [[nodiscard]] Vec3 place_at(const scene::Scene& scene, const geometry::Ray& ray) const;
+    /// The light whose symbol is at this point on the screen.
+    [[nodiscard]] scene::EntityId light_at(const scene::Scene& scene, Vec2 point) const;
+    void draw_lights(const Document& document) const;
     void draw_overlay(const Document& document) const;
     void draw_toolbar();
 
@@ -155,6 +202,7 @@ class ViewportPanel {
     bool flying_ = false;
     Vec2 corner_; ///< Top left of the picture on the screen.
     ScenePicker picker_;
+    std::optional<Drop> drop_;
     Gizmo gizmo_;
     scene::OrbitCamera camera_{{0.0F, 0.5F, 0.0F}, 6.0F, radians(30.0F), radians(25.0F)};
 };

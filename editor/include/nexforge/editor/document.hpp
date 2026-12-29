@@ -71,6 +71,10 @@ class Document {
                                                  std::optional<scene::ShapeComponent> shape,
                                                  scene::EntityId parent = {},
                                                  const scene::Transform& local = {});
+    [[nodiscard]] Result<scene::EntityId> create(std::string name,
+                                                 const scene::Components& components,
+                                                 scene::EntityId parent = {},
+                                                 const scene::Transform& local = {});
     /// Copies an entity with everything below it, next to the original, and selects it.
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);
@@ -78,6 +82,7 @@ class Document {
     [[nodiscard]] Status set_transform(scene::EntityId id, const scene::Transform& transform);
     [[nodiscard]] Status set_shape(scene::EntityId id,
                                    const std::optional<scene::ShapeComponent>& shape);
+    [[nodiscard]] Status set_components(scene::EntityId id, const scene::Components& components);
     /// Several at once, as one step. The verb is for the undo menu, for example "Rotate".
     [[nodiscard]] Status
     set_transforms(const std::vector<std::pair<scene::EntityId, scene::Transform>>& changes,

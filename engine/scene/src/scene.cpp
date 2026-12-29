@@ -2,6 +2,7 @@
 #include "nexforge/scene/scene.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <ranges>
 
 namespace nf::scene {
@@ -74,14 +75,45 @@ Status Scene::set_local(Entity entity, const Transform& transform) {
     return {};
 }
 
-Status Scene::set_shape(Entity entity, std::optional<ShapeComponent> shape) {
-    Data& data = get(entity);
+Status Components::check() const {
+    const auto positive = [](Vec3 v) {
+        return is_finite(v) && v.x >= 0.0F && v.y >= 0.0F && v.z >= 0.0F;
+    };
+    const auto fraction = [](float number) { return number >= 0.0F && number <= 1.0F; };
     if (shape && !is_finite(shape->colour)) {
-        return make_error(ErrorCode::InvalidArgument,
-                          "The colour for '{}' has numbers that are not finite", data.name);
+        return make_error(ErrorCode::InvalidArgument, "The colour has numbers that are not finite");
     }
-    data.shape = shape;
+    if (shape && (!fraction(shape->metallic) || !fraction(shape->roughness))) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "Metallic and roughness have to be from 0 to 1");
+    }
+    if (shape && !(std::isfinite(shape->glow) && shape->glow >= 0.0F)) {
+        return make_error(ErrorCode::InvalidArgument, "The glow cannot be negative");
+    }
+    if (light &&
+        !(positive(light->colour) && std::isfinite(light->strength) && light->strength >= 0.0F)) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The colour and strength of a light cannot be negative");
+    }
+    if (model && !model->model.valid()) {
+        return make_error(ErrorCode::InvalidArgument, "The model has no valid ID");
+    }
     return {};
+}
+
+Status Scene::set_components(Entity entity, const Components& components) {
+    Data& data = get(entity);
+    if (const auto valid = components.check(); !valid) {
+        return make_error(ErrorCode::InvalidArgument, "'{}': {}", data.name, valid.error().message);
+    }
+    data.components = components;
+    return {};
+}
+
+Status Scene::set_shape(Entity entity, std::optional<ShapeComponent> shape) {
+    Components changed = components(entity);
+    changed.shape = shape;
+    return set_components(entity, changed);
 }
 
 Mat4 Scene::world_matrix(Entity entity) const {

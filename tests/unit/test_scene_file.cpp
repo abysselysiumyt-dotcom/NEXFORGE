@@ -129,7 +129,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 2})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 3})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -216,4 +216,48 @@ TEST_CASE("Scenes are saved to files, and a failed save keeps the old file") {
     CHECK(load_scene(folder / "missing.nfscene").error().code == ErrorCode::NotFound);
     CHECK_FALSE(load_scene(folder).ok());
     std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("Materials, lights and models are kept, and wrong values are refused") {
+    Scene scene;
+    Components all;
+    all.shape = ShapeComponent{Shape::Sphere, {0.1F, 0.2F, 0.3F}, 0.7F, 0.15F, 2.5F};
+    all.light = LightComponent{LightComponent::Type::Point, {1.0F, 0.5F, 0.0F}, 12.0F};
+    all.model = ModelComponent{AssetId{1, 2}};
+    const Entity entity = scene.create("Everything");
+    REQUIRE(scene.set_components(entity, all).ok());
+    const auto again = scene_from_text(scene_to_text(scene).value());
+    REQUIRE(again.ok());
+    CHECK(again.value().components(again.value().find(scene.id(entity))) == all);
+
+    for (const auto& [field, place] :
+         {std::pair{R"(, "shape": {"type": "cube", "metallic": 2})", "entities[0]"},
+          std::pair{R"(, "shape": {"type": "cube", "roughness": "x"})", "shape.roughness"},
+          std::pair{R"(, "shape": {"type": "cube", "glow": -1})", "entities[0]"},
+          std::pair{R"(, "light": {"type": "disco"})", "light.type"},
+          std::pair{R"(, "light": {"type": "point", "strength": -1})", "entities[0]"},
+          std::pair{R"(, "light": {"type": "point", "strength": 1e99})", "light.strength"},
+          std::pair{R"(, "light": 4)", "light"}, std::pair{R"(, "model": "rock.glb")", "model"}}) {
+        CAPTURE(field);
+        CHECK(contains(error_of(file_with(field)), place));
+    }
+}
+
+TEST_CASE("Format version 2 stays readable") {
+    const auto scene =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_2.nfscene");
+    REQUIRE(scene.ok());
+    CHECK(scene.value().size() == 3);
+    int shapes = 0;
+    int lights = 0;
+    int models = 0;
+    scene.value().visit([&](Entity entity, const Mat4&) {
+        const Components& c = scene.value().components(entity);
+        shapes += c.shape && c.shape->metallic == 1.0F && c.shape->glow == 0.5F ? 1 : 0;
+        lights += c.light && c.light->strength == 1.5F ? 1 : 0;
+        models += c.model ? 1 : 0;
+    });
+    CHECK(shapes == 1);
+    CHECK(lights == 1);
+    CHECK(models == 1);
 }

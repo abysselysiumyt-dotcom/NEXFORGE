@@ -109,16 +109,14 @@ class GroupCommand final : public Command {
     std::vector<std::unique_ptr<Command>> commands_; ///< Never empty, all of one kind.
 };
 
-using Shape = std::optional<scene::ShapeComponent>;
-
 void set_name(Scene& scene, Entity entity, const std::string& name) {
     scene.set_name(entity, name);
 }
 void set_local(Scene& scene, Entity entity, const scene::Transform& local) {
     require(scene.set_local(entity, local));
 }
-void set_shape(Scene& scene, Entity entity, const Shape& shape) {
-    require(scene.set_shape(entity, shape));
+void set_components(Scene& scene, Entity entity, const scene::Components& components) {
+    require(scene.set_components(entity, components));
 }
 void set_placement(Scene& scene, Entity entity, const Placement& placement) {
     require(scene.set_parent(entity, scene.find(placement.parent), scene::ReparentMode::KeepLocal));
@@ -136,9 +134,9 @@ Subtree Subtree::copy_from(const Scene& scene, Entity root) {
         const Entity entity = pending.back();
         pending.pop_back();
         const Entity parent = scene.parent(entity);
-        result.entities_.push_back({scene.id(entity),
-                                    parent == Entity{} ? EntityId{} : scene.id(parent),
-                                    scene.name(entity), scene.local(entity), scene.shape(entity)});
+        result.entities_.push_back(
+            {scene.id(entity), parent == Entity{} ? EntityId{} : scene.id(parent),
+             scene.name(entity), scene.local(entity), scene.components(entity)});
         // Reversed, so that siblings come out in their order.
         const auto children = scene.children(entity);
         pending.insert(pending.end(), children.rbegin(), children.rend());
@@ -147,11 +145,10 @@ Subtree Subtree::copy_from(const Scene& scene, Entity root) {
 }
 
 Subtree Subtree::single(std::string name, const scene::Transform& local,
-                        std::optional<scene::ShapeComponent> shape, EntityId parent,
-                        std::size_t index) {
+                        const scene::Components& components, EntityId parent, std::size_t index) {
     Subtree result;
     result.index_ = index;
-    result.entities_.push_back({EntityId::generate(), parent, std::move(name), local, shape});
+    result.entities_.push_back({EntityId::generate(), parent, std::move(name), local, components});
     return result;
 }
 
@@ -173,7 +170,7 @@ void Subtree::add_to(Scene& scene) const {
         const auto entity = scene.create_with_id(data.id, data.name, scene.find(data.parent));
         NF_VERIFY(entity.ok(), "a recorded entity is already in the scene");
         require(scene.set_local(entity.value(), data.local));
-        require(scene.set_shape(entity.value(), data.shape));
+        require(scene.set_components(entity.value(), data.components));
     }
     scene.set_sibling_index(scene.find(root()), index_);
 }
@@ -201,9 +198,11 @@ std::unique_ptr<Command> make_transform_command(std::string label, EntityId id,
                                                                           before, after);
 }
 
-std::unique_ptr<Command> make_shape_command(std::string label, EntityId id, const Shape& before,
-                                            const Shape& after) {
-    return std::make_unique<PropertyCommand<Shape, set_shape>>(std::move(label), id, before, after);
+std::unique_ptr<Command> make_components_command(std::string label, EntityId id,
+                                                 const scene::Components& before,
+                                                 const scene::Components& after) {
+    return std::make_unique<PropertyCommand<scene::Components, set_components>>(std::move(label),
+                                                                                id, before, after);
 }
 
 std::unique_ptr<Command> make_group_command(std::string label,

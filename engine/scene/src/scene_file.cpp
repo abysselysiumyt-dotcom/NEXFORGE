@@ -24,6 +24,12 @@ struct ShapeName {
 };
 constexpr std::array shape_names{ShapeName{Shape::Cube, "cube"}, ShapeName{Shape::Sphere, "sphere"},
                                  ShapeName{Shape::Plane, "plane"}};
+struct LightName {
+    LightComponent::Type type;
+    std::string_view name;
+};
+constexpr std::array light_names{LightName{LightComponent::Type::Directional, "directional"},
+                                 LightName{LightComponent::Type::Point, "point"}};
 
 // --- Writing. Done by hand, because each vector should stay on one line, which
 // --- keeps files short and makes changes easy to compare and merge.
@@ -92,14 +98,79 @@ Status read_numbers(const Json& object, const char* field, const std::string& wh
     return {};
 }
 
-Result<EntityId> read_id(const Json& object, const char* field, const std::string& where) {
+/// The same for a single number.
+Status read_number(const Json& object, const char* field, const std::string& where, float& out) {
+    const auto found = object.find(field);
+    if (found != object.end() &&
+        (!found->is_number() || !std::isfinite(out = static_cast<float>(found->get<double>())))) {
+        return problem(where + "." + field, "should be a number");
+    }
+    return {};
+}
+
+template <typename Id>
+Result<Id> read_id(const Json& object, const char* field, const std::string& where) {
     const auto found = object.find(field);
     if (found != object.end() && found->is_string()) {
-        if (const auto id = EntityId::parse(found->get_ref<const std::string&>())) {
+        if (const auto id = Id::parse(found->get_ref<const std::string&>())) {
             return *id;
         }
     }
     return problem(where + "." + field, "should be an ID of 32 hexadecimal digits");
+}
+
+/// Finds the entry of a table with `name` whose field is the object's "type".
+template <typename Table>
+const typename Table::value_type* find_type(const Json& object, const Table& table) {
+    const auto type = object.find("type");
+    if (type == object.end() || !type->is_string()) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find_if(table, [&](const auto& entry) {
+        return type->get_ref<const std::string&>() == entry.name;
+    });
+    return found == table.end() ? nullptr : &*found;
+}
+
+Status read_components(const Json& object, const std::string& where, Components& out) {
+    if (const auto found = object.find("shape"); found != object.end()) {
+        const std::string place = where + ".shape";
+        NF_RETURN_IF_ERROR(
+            check_fields(*found, place, {"type", "colour", "metallic", "roughness", "glow"}));
+        const ShapeName* type = find_type(*found, shape_names);
+        if (type == nullptr) {
+            return problem(place + ".type", R"(should be "cube", "sphere" or "plane")");
+        }
+        ShapeComponent& shape = out.shape.emplace();
+        shape.shape = type->shape;
+        NF_RETURN_IF_ERROR(read_numbers(*found, "colour", place,
+                                        {&shape.colour.x, &shape.colour.y, &shape.colour.z}));
+        NF_RETURN_IF_ERROR(read_number(*found, "metallic", place, shape.metallic));
+        NF_RETURN_IF_ERROR(read_number(*found, "roughness", place, shape.roughness));
+        NF_RETURN_IF_ERROR(read_number(*found, "glow", place, shape.glow));
+    }
+    if (const auto found = object.find("light"); found != object.end()) {
+        const std::string place = where + ".light";
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"type", "colour", "strength"}));
+        const LightName* type = find_type(*found, light_names);
+        if (type == nullptr) {
+            return problem(place + ".type", R"(should be "directional" or "point")");
+        }
+        LightComponent& light = out.light.emplace();
+        light.type = type->type;
+        NF_RETURN_IF_ERROR(read_numbers(*found, "colour", place,
+                                        {&light.colour.x, &light.colour.y, &light.colour.z}));
+        NF_RETURN_IF_ERROR(read_number(*found, "strength", place, light.strength));
+    }
+    if (object.contains("model")) {
+        const auto id = read_id<AssetId>(object, "model", where);
+        if (!id) {
+            return id.error();
+        }
+        out.model = ModelComponent{id.value()};
+    }
+    const Status valid = out.check();
+    return valid ? valid : problem(where, valid.error().message);
 }
 
 struct EntityRecord {
@@ -107,22 +178,23 @@ struct EntityRecord {
     EntityId parent; // Not valid for the top level.
     std::string name;
     Transform local;
-    std::optional<ShapeComponent> shape;
+    Components components;
     std::string where;
     std::vector<std::size_t> children;
 };
 
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
     NF_RETURN_IF_ERROR(check_fields(
-        object, where, {"id", "name", "parent", "position", "rotation", "scale", "shape"}));
+        object, where,
+        {"id", "name", "parent", "position", "rotation", "scale", "shape", "light", "model"}));
     EntityRecord record;
-    const auto id = read_id(object, "id", where);
+    const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
         return id.error();
     }
     record.id = id.value();
     if (object.contains("parent")) {
-        const auto parent = read_id(object, "parent", where);
+        const auto parent = read_id<EntityId>(object, "parent", where);
         if (!parent) {
             return parent.error();
         }
@@ -144,24 +216,7 @@ Result<EntityRecord> read_entity(const Json& object, std::string where) {
         return problem(where + ".rotation", "should be a quaternion of length 1");
     }
 
-    if (const auto shape = object.find("shape"); shape != object.end()) {
-        const std::string place = where + ".shape";
-        NF_RETURN_IF_ERROR(check_fields(*shape, place, {"type", "colour"}));
-        const auto type = shape->find("type");
-        ShapeComponent component;
-        const auto known = std::ranges::find_if(shape_names, [&](const ShapeName& entry) {
-            return type != shape->end() && type->is_string() &&
-                   type->get_ref<const std::string&>() == entry.name;
-        });
-        if (known == shape_names.end()) {
-            return problem(place + ".type", R"(should be "cube", "sphere" or "plane")");
-        }
-        component.shape = known->shape;
-        NF_RETURN_IF_ERROR(
-            read_numbers(*shape, "colour", place,
-                         {&component.colour.x, &component.colour.y, &component.colour.z}));
-        record.shape = component;
-    }
+    NF_RETURN_IF_ERROR(read_components(object, where, record.components));
     record.where = std::move(where);
     return record;
 }
@@ -231,7 +286,7 @@ Result<Scene> build_scene(std::vector<EntityRecord>& records) {
             return entity.error();
         }
         NF_RETURN_IF_ERROR(scene.set_local(entity.value(), record.local));
-        NF_RETURN_IF_ERROR(scene.set_shape(entity.value(), record.shape));
+        NF_RETURN_IF_ERROR(scene.set_components(entity.value(), record.components));
         created[i] = true;
         add_pending(record.children, entity.value());
     }
@@ -281,9 +336,23 @@ Result<std::string> scene_to_text(const Scene& scene) {
         text +=
             std::format(",\n      \"position\": {},\n      \"rotation\": {},\n      \"scale\": {}",
                         text_of(t.position), text_of(t.rotation), text_of(t.scale));
-        if (const auto& shape = scene.shape(entity)) {
-            text += std::format(",\n      \"shape\": {{ \"type\": \"{}\", \"colour\": {} }}",
-                                name_of(shape->shape), text_of(shape->colour));
+        const Components& components = scene.components(entity);
+        if (const auto& shape = components.shape) {
+            text +=
+                std::format(",\n      \"shape\": {{ \"type\": \"{}\", \"colour\": {}, "
+                            "\"metallic\": {}, \"roughness\": {}, \"glow\": {} }}",
+                            name_of(shape->shape), text_of(shape->colour), text_of(shape->metallic),
+                            text_of(shape->roughness), text_of(shape->glow));
+        }
+        if (const auto& light = components.light) {
+            const bool point = light->type == LightComponent::Type::Point;
+            text += std::format(",\n      \"light\": {{ \"type\": \"{}\", \"colour\": {}, "
+                                "\"strength\": {} }}",
+                                light_names.at(point ? 1 : 0).name, text_of(light->colour),
+                                text_of(light->strength));
+        }
+        if (const auto& model = components.model) {
+            text += std::format(",\n      \"model\": \"{}\"", model->model.to_string());
         }
         text += "\n    }";
     });

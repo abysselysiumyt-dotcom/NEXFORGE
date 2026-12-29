@@ -8,10 +8,10 @@
 
 namespace nf::editor {
 
-/// A dialog to choose a scene to open or to save to, a project, or a folder.
+/// A dialog to choose a scene to open or to save to, a project, a folder, or a model.
 class FileBrowser {
   public:
-    enum class Mode { Open, Save, Project, Folder };
+    enum class Mode { Open, Save, Project, Folder, Model };
 
     /// Shows the dialog from the next frame on. `suggestion` is a folder or a file.
     void show(Mode mode, const std::filesystem::path& suggestion);

@@ -156,6 +156,7 @@ Result<std::vector<PhysicalGpu>> find_gpus(const Instance& instance, VkSurfaceKH
             std::format("{}.{}.{}", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version),
                         VK_API_VERSION_PATCH(version));
         gpu.max_image_size = properties.limits.maxImageDimension2D;
+        gpu.max_storage_buffer = properties.limits.maxStorageBufferRange;
         gpu.info.device_memory_bytes = device_local_memory(vk, device);
         NF_RETURN_IF_ERROR(examine(instance, surface, version, gpu));
         gpus.push_back(std::move(gpu));

@@ -9,7 +9,7 @@ target_link_libraries(nexforge_triangle PRIVATE nexforge_example_app)
 nexforge_configure_target(nexforge_triangle)
 
 add_executable(nexforge_shapes shapes/main.cpp)
-target_link_libraries(nexforge_shapes PRIVATE nexforge_example_app nexforge::scene_renderer)
+target_link_libraries(nexforge_shapes PRIVATE nexforge_example_app nexforge::project nexforge::scene_renderer)
 # The program looks for its scene next to itself.
 add_custom_command(TARGET nexforge_shapes POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

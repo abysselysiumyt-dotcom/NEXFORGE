@@ -26,7 +26,7 @@ TEST_CASE("A scene is drawn with its hierarchy, shapes and colours") {
     REQUIRE(scene.set_shape(sphere, scene::ShapeComponent{scene::Shape::Sphere, {0.0F, 1.0F, 0.0F}})
                 .ok());
 
-    const auto draws = scene_renderer.value()->collect(scene);
+    const auto draws = scene_renderer.value()->collect(scene).draws;
     REQUIRE(draws.size() == 2);
     // Looks at the origin from 5 m away. The group is 1 m above it.
     const Mat4 camera = scene::OrbitCamera({}, 5.0F, 0.0F, 0.0F).view_projection(1.0F);
@@ -39,14 +39,32 @@ TEST_CASE("A scene is drawn with its hierarchy, shapes and colours") {
     };
     const auto on_cube = pixel({-1.0F, 1.0F, 0.0F});
     CHECK(on_cube[0] > 100);
-    CHECK(on_cube[1] == 0);
+    CHECK(on_cube[1] < 30); // A little white is reflected.
     const auto on_sphere = pixel({1.0F, 1.0F, 0.0F});
-    CHECK(on_sphere[0] == 0);
+    CHECK(on_sphere[0] < 30);
     CHECK(on_sphere[1] > 100);
     CHECK(pixel({0.0F, 0.0F, 0.0F}) == std::array<std::uint8_t, 4>{0, 0, 0, 255});
 
     scene.destroy(group);
-    CHECK(scene_renderer.value()->collect(scene).empty());
+    CHECK(scene_renderer.value()->collect(scene).draws.empty());
+
+    // The lights of a scene replace Ray's own, and shine where their entities point.
+    CHECK_FALSE(scene_renderer.value()->collect(scene).lighting.has_value());
+    const auto light = scene.create("Light");
+    scene::Components components;
+    components.light =
+        scene::LightComponent{scene::LightComponent::Type::Directional, {1.0F, 0.5F, 0.0F}, 2.0F};
+    REQUIRE(scene.set_components(light, components).ok());
+    REQUIRE(scene
+                .set_local(light, {{0.0F, 3.0F, 0.0F},
+                                   quat_from_euler({radians(-90.0F), 0.0F, 0.0F}),
+                                   {1.0F, 1.0F, 5.0F}})
+                .ok());
+    const auto lighting = scene_renderer.value()->collect(scene).lighting;
+    REQUIRE(lighting.has_value());
+    REQUIRE(lighting->lights.size() == 1);
+    CHECK(length(lighting->lights[0].direction - Vec3{0.0F, -1.0F, 0.0F}) < 1e-5F);
+    CHECK(lighting->lights[0].strength == Vec3{2.0F, 1.0F, 0.0F});
 
     CHECK(renderer->stats().meshes == 3);
     scene_renderer = make_error(ErrorCode::NotFound, "replaced, which destroys it");

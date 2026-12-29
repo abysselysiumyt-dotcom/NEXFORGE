@@ -6,6 +6,7 @@
 #include "vulkan/allocator.hpp"
 #include "vulkan/uploader.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -17,8 +18,10 @@ inline constexpr VkFormat texture_format = VK_FORMAT_R8G8B8A8_SRGB;
 
 struct GpuTexture {
     GpuImage colour;
-    std::optional<GpuImage> depth; ///< Only for textures that can be rendered to.
-    VkDescriptorSet descriptor = VK_NULL_HANDLE;
+    std::optional<GpuImage> depth;               ///< Only for textures that can be rendered to.
+    VkDescriptorSet descriptor = VK_NULL_HANDLE; ///< For showing it in the interface.
+    VkSampler sampler = VK_NULL_HANDLE;
+    std::uint32_t users = 0; ///< Materials that need it.
 };
 
 /// Owns all textures. Removed ones are kept as long as MeshStore keeps meshes.
@@ -32,12 +35,13 @@ class TextureStore {
     /// The GPU must be idle.
     ~TextureStore();
 
-    [[nodiscard]] Result<TextureHandle> add(const Image& image);
+    [[nodiscard]] Result<TextureHandle> add(const Image& image, const TextureOptions& options);
     /// Starts out black.
     [[nodiscard]] Result<TextureHandle> add_render_target(VkExtent2D extent);
     [[nodiscard]] const GpuTexture* find(TextureHandle handle) const {
         return textures_.find(handle);
     }
+    [[nodiscard]] GpuTexture* find(TextureHandle handle) { return textures_.find(handle); }
     [[nodiscard]] Status remove(TextureHandle handle, std::uint64_t last_submitted_frame);
     void collect(std::uint64_t last_finished_frame);
 
@@ -55,10 +59,11 @@ class TextureStore {
         : device_(device), uploader_(uploader) {}
     [[nodiscard]] Status check_size(std::uint32_t width, std::uint32_t height) const;
     [[nodiscard]] Result<TextureHandle> insert(GpuTexture texture);
+    [[nodiscard]] Result<VkSampler> sampler_for(const TextureOptions& options);
 
     const Device& device_;
     const Uploader& uploader_;
-    VkSampler sampler_ = VK_NULL_HANDLE;
+    std::array<VkSampler, 18> samplers_{}; ///< Made when first needed. See sampler_for().
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     HandlePool<GpuTexture, TextureTag> textures_;

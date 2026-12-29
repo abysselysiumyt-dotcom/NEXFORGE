@@ -43,8 +43,10 @@ Status check(VkResult result, std::string_view call, std::source_location where)
         where};
 }
 
-void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image, ImageUse from,
-                ImageUse to, VkImageAspectFlags aspect) {
+namespace {
+
+void record_barrier(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image,
+                    ImageUse from, ImageUse to, const VkImageSubresourceRange& range) {
     VkImageMemoryBarrier2 barrier{};
     barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
     barrier.srcStageMask = from.stage;
@@ -56,12 +58,24 @@ void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage ima
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
+    barrier.subresourceRange = range;
     VkDependencyInfo dependency{};
     dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
     dependency.imageMemoryBarrierCount = 1;
     dependency.pImageMemoryBarriers = &barrier;
     vk.vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+} // namespace
+
+void transition(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image, ImageUse from,
+                ImageUse to, VkImageAspectFlags aspect) {
+    record_barrier(vk, commands, image, from, to, {aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1});
+}
+
+void transition_level(const VolkDeviceTable& vk, VkCommandBuffer commands, VkImage image,
+                      std::uint32_t level, ImageUse from, ImageUse to) {
+    record_barrier(vk, commands, image, from, to, {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1});
 }
 
 } // namespace nf::ray::vulkan
