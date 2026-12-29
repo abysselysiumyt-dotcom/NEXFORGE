@@ -26,7 +26,7 @@ add_library(nexforge::studio ALIAS nexforge_studio_ui)
 target_include_directories(nexforge_studio_ui PUBLIC include PRIVATE src)
 target_link_libraries(nexforge_studio_ui
   PUBLIC nexforge::editor_document nexforge::platform nexforge::project
-         nexforge::scene_renderer
+         nexforge::scene_physics nexforge::scene_renderer
   PRIVATE nexforge_imgui)
 nexforge_configure_target(nexforge_studio_ui)
 nexforge_embed_file(nexforge_studio_ui ${NEXFORGE_UI_FONT} roboto_medium)

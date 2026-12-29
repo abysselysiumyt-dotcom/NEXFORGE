@@ -30,6 +30,12 @@ struct LightName {
 };
 constexpr std::array light_names{LightName{LightComponent::Type::Directional, "directional"},
                                  LightName{LightComponent::Type::Point, "point"}};
+struct BodyName {
+    BodyComponent::Type type;
+    std::string_view name;
+};
+constexpr std::array body_names{BodyName{BodyComponent::Type::Fixed, "fixed"},
+                                BodyName{BodyComponent::Type::Moving, "moving"}};
 
 // --- Writing. Done by hand, because each vector should stay on one line, which
 // --- keeps files short and makes changes easy to compare and merge.
@@ -169,6 +175,19 @@ Status read_components(const Json& object, const std::string& where, Components&
         }
         out.model = ModelComponent{id.value()};
     }
+    if (const auto found = object.find("body"); found != object.end()) {
+        const std::string place = where + ".body";
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"type", "mass", "friction", "bounce"}));
+        const BodyName* type = find_type(*found, body_names);
+        if (type == nullptr) {
+            return problem(place + ".type", R"(should be "fixed" or "moving")");
+        }
+        BodyComponent& body = out.body.emplace();
+        body.type = type->type;
+        NF_RETURN_IF_ERROR(read_number(*found, "mass", place, body.mass));
+        NF_RETURN_IF_ERROR(read_number(*found, "friction", place, body.friction));
+        NF_RETURN_IF_ERROR(read_number(*found, "bounce", place, body.bounce));
+    }
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
 }
@@ -184,9 +203,9 @@ struct EntityRecord {
 };
 
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
-    NF_RETURN_IF_ERROR(check_fields(
-        object, where,
-        {"id", "name", "parent", "position", "rotation", "scale", "shape", "light", "model"}));
+    NF_RETURN_IF_ERROR(check_fields(object, where,
+                                    {"id", "name", "parent", "position", "rotation", "scale",
+                                     "shape", "light", "model", "body"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -353,6 +372,13 @@ Result<std::string> scene_to_text(const Scene& scene) {
         }
         if (const auto& model = components.model) {
             text += std::format(",\n      \"model\": \"{}\"", model->model.to_string());
+        }
+        if (const auto& body = components.body) {
+            const bool moving = body->type == BodyComponent::Type::Moving;
+            text += std::format(",\n      \"body\": {{ \"type\": \"{}\", \"mass\": {}, "
+                                "\"friction\": {}, \"bounce\": {} }}",
+                                body_names.at(moving ? 1 : 0).name, text_of(body->mass),
+                                text_of(body->friction), text_of(body->bounce));
         }
         text += "\n    }";
     });

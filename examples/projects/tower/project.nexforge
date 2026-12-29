@@ -1,0 +1,6 @@
+{
+  "format": "nexforge-project",
+  "version": 1,
+  "name": "Tower",
+  "start_scene": "scenes/main.nfscene"
+}

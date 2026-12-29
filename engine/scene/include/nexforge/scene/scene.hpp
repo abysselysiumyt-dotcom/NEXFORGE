@@ -54,11 +54,25 @@ struct ModelComponent {
     friend bool operator==(const ModelComponent&, const ModelComponent&) = default;
 };
 
+/// Makes an entity solid while the scene is played, in the form of its shape and model.
+struct BodyComponent {
+    enum class Type {
+        Fixed,  ///< Stays where it is. Others collide with it.
+        Moving, ///< Falls, and is pushed around.
+    } type = Type::Fixed;
+    float mass = 1.0F;     ///< In kilograms. Only matters when moving.
+    float friction = 0.5F; ///< 0 is ice, 1 is rubber.
+    float bounce = 0.0F;   ///< 0 stays down, 1 bounces back as high.
+
+    friend bool operator==(const BodyComponent&, const BodyComponent&) = default;
+};
+
 /// What an entity is, apart from its name and place.
 struct Components {
     std::optional<ShapeComponent> shape;
     std::optional<LightComponent> light;
     std::optional<ModelComponent> model;
+    std::optional<BodyComponent> body;
 
     /// Fails if a number is not finite or out of its range, or an ID is not valid.
     [[nodiscard]] Status check() const;

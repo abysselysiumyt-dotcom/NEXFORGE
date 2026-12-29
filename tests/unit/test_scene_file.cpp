@@ -129,7 +129,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 3})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 4})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -224,6 +224,7 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     all.shape = ShapeComponent{Shape::Sphere, {0.1F, 0.2F, 0.3F}, 0.7F, 0.15F, 2.5F};
     all.light = LightComponent{LightComponent::Type::Point, {1.0F, 0.5F, 0.0F}, 12.0F};
     all.model = ModelComponent{AssetId{1, 2}};
+    all.body = BodyComponent{BodyComponent::Type::Moving, 2.5F, 0.25F, 0.75F};
     const Entity entity = scene.create("Everything");
     REQUIRE(scene.set_components(entity, all).ok());
     const auto again = scene_from_text(scene_to_text(scene).value());
@@ -237,6 +238,9 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "light": {"type": "disco"})", "light.type"},
           std::pair{R"(, "light": {"type": "point", "strength": -1})", "entities[0]"},
           std::pair{R"(, "light": {"type": "point", "strength": 1e99})", "light.strength"},
+          std::pair{R"(, "body": {"type": "soft"})", "body.type"},
+          std::pair{R"(, "body": {"type": "moving", "mass": 0})", "entities[0]"},
+          std::pair{R"(, "body": {"type": "moving", "bounce": 2})", "entities[0]"},
           std::pair{R"(, "light": 4)", "light"}, std::pair{R"(, "model": "rock.glb")", "model"}}) {
         CAPTURE(field);
         CHECK(contains(error_of(file_with(field)), place));
@@ -260,4 +264,13 @@ TEST_CASE("Format version 2 stays readable") {
     CHECK(shapes == 1);
     CHECK(lights == 1);
     CHECK(models == 1);
+}
+
+TEST_CASE("Format version 3 stays readable") {
+    const auto scene =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_3.nfscene");
+    REQUIRE(scene.ok());
+    REQUIRE(scene.value().size() == 2);
+    const auto& body = scene.value().components(scene.value().children({})[1]).body;
+    CHECK(body == BodyComponent{BodyComponent::Type::Moving, 5.0F, 0.25F, 0.5F});
 }

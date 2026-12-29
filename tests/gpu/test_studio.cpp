@@ -5,6 +5,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/editor/studio.hpp"
+#include "nexforge/scene/scene_file.hpp"
 
 #include <array>
 #include <cmath>
@@ -579,5 +580,88 @@ TEST_CASE("A model is dragged from the Files panel into the scene") {
     CHECK(draws() == 3);
     session.press({Key::LeftControl, Key::Z}); // There is nothing to undo any more.
     CHECK(session.entity_count() == 3);
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Play drops things, and Stop gives back exactly the scene from before") {
+    Session session;
+    auto& document = session.document();
+    const auto cube = [&] {
+        scene::EntityId id;
+        document.scene().visit([&](scene::Entity e, const Mat4&) {
+            if (document.scene().name(e) == "Cube") {
+                id = document.scene().id(e);
+            }
+        });
+        return id;
+    }();
+    REQUIRE(document.set_transform(cube, {{0.0F, 3.0F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}).ok());
+    const std::string before = scene::scene_to_text(document.scene()).value();
+    const auto height = [&] {
+        const scene::Scene& shown = session.studio->shown_scene();
+        return shown.local(shown.find(cube)).position.y;
+    };
+    const auto draw_height = [&] {
+        // What Ray gets, which is what the user sees.
+        const auto input = session.studio->frame(session.extent, 0.0F);
+        float top = -1.0F;
+        for (const ray::DrawItem& item : input.value().offscreen_views[0].draws) {
+            top = std::max(top, item.transform.at(1, 3));
+        }
+        return top;
+    };
+    CHECK_FALSE(session.studio->animating());
+
+    session.press({Key::F5});
+    CHECK(session.studio->playing());
+    CHECK(session.studio->animating());
+    session.frames(30);
+    CHECK(height() < 2.5F);
+    CHECK(draw_height() == height());
+
+    session.press({Key::F6}); // Pause.
+    const float paused = height();
+    CHECK_FALSE(session.studio->animating());
+    session.frames(10);
+    CHECK(height() == paused);
+    session.press({Key::F7}); // One step.
+    CHECK(height() < paused);
+    session.press({Key::F6});
+    session.frames(120);
+    CHECK(height() == doctest::Approx(0.5F).epsilon(0.02));
+
+    // Nothing may change the document meanwhile, but the camera works.
+    session.press({Key::Delete});
+    session.press({Key::LeftControl, Key::D});
+    session.press({Key::LeftControl, Key::Z});
+    session.studio->on_event(platform::MouseMoved{60.0F, 125.0F}); // The hierarchy.
+    session.frames(1);
+    session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, true});
+    session.frames(1);
+    session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, false});
+    session.frames(2);
+    CHECK(document.undo_label() == "Move Cube");
+    CHECK(scene::scene_to_text(document.scene()).value() == before);
+    const auto camera = [&] {
+        return session.studio->frame(session.extent, 0.0F).value().offscreen_views[0].grid_eye;
+    };
+    const auto eye = camera();
+    session.studio->on_event(platform::KeyPressed{Key::W, false});
+    session.frames(5);
+    session.studio->on_event(platform::KeyReleased{Key::W});
+    CHECK(length(*camera() - *eye) > 0.1F);
+
+    session.press({Key::F5});
+    CHECK_FALSE(session.studio->playing());
+    CHECK(scene::scene_to_text(document.scene()).value() == before);
+    CHECK(height() == 3.0F);
+    session.press({Key::LeftControl, Key::Z}); // Undo works as before.
+    CHECK(height() == 0.5F);
+
+    // Opening another scene stops playing.
+    session.press({Key::F5});
+    session.press({Key::LeftControl, Key::N});
+    session.frames(2);
+    CHECK_FALSE(session.studio->playing());
     check_no_validation_messages(*session.renderer);
 }

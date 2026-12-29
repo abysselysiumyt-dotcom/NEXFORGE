@@ -28,6 +28,11 @@ MODULES = {
     "model": ("engine/model", ["nexforge/core/", "nexforge/geometry/"]),
     "project": ("engine/project", ["nexforge/core/"]),
     "platform": ("engine/platform", ["nexforge/core/"]),
+    "physics": ("modules/physics", ["nexforge/core/"]),
+    "scene_physics": (
+        "modules/scene_physics",
+        ["nexforge/core/", "nexforge/geometry/", "nexforge/model/", "nexforge/physics/", "nexforge/scene/"],
+    ),
     "ray": (
         "modules/ray",
         ["nexforge/core/", "nexforge/geometry/", "nexforge/platform/vulkan_surface.hpp"],
@@ -37,7 +42,7 @@ MODULES = {
     "editor": ("editor", ["nexforge/"]),
 }
 
-BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|d3d|dxgi|Metal/)", re.IGNORECASE)
+BACKEND_LIBRARIES = re.compile(r"^(vulkan/|volk\.h|GLFW/|vk_|vma|d3d|dxgi|Metal/|Jolt/)", re.IGNORECASE)
 DATA_LIBRARIES = re.compile(r"^(nlohmann/|cgltf|stb_)")
 EDITOR_LIBRARIES = re.compile(r"^(imgui|nexforge/(editor|studio)/)", re.IGNORECASE)
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')

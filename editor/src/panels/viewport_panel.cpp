@@ -18,7 +18,7 @@ ViewportPanel::~ViewportPanel() {
     }
 }
 
-Status ViewportPanel::draw(Document& document) {
+Status ViewportPanel::draw(Document& document, bool playing) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0F, 0.0F});
     shown_ = ImGui::Begin("Viewport");
     ImGui::PopStyleVar();
@@ -57,11 +57,18 @@ Status ViewportPanel::draw(Document& document) {
                                ImGuiButtonFlags_MouseButtonLeft |
                                    ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
-        accept_drop(document.scene());
         move_camera(size.y);
-        use_mouse(document);
-        draw_overlay(document);
-        draw_toolbar();
+        if (playing) {
+            // Nobody should wonder later why changes are gone.
+            ImGui::GetWindowDrawList()->AddRect(corner, {corner.x + size.x, corner.y + size.y},
+                                                IM_COL32(110, 205, 75, 255), 0.0F,
+                                                ImGui::GetFontSize() / 5.0F);
+        } else {
+            accept_drop(document.scene());
+            use_mouse(document);
+            draw_overlay(document);
+            draw_toolbar();
+        }
     }
     ImGui::End();
     return status;
@@ -348,17 +355,17 @@ void ViewportPanel::draw_toolbar() {
         ImGui::SameLine();
         return pressed;
     };
-    if (button("Select", gizmo_.tool == Tool::Select, "Select only (1)")) {
+    if (button("Select  1", gizmo_.tool == Tool::Select, "Select only. Key: 1")) {
         set_tool(Tool::Select);
     }
-    if (button("Move", gizmo_.tool == Tool::Move, "Move (2)")) {
+    if (button("Move  2", gizmo_.tool == Tool::Move, "Move. Key: 2")) {
         set_tool(Tool::Move);
     }
-    if (button("Rotate", gizmo_.tool == Tool::Rotate, "Rotate (3)")) {
+    if (button("Rotate  3", gizmo_.tool == Tool::Rotate, "Rotate. Key: 3")) {
         set_tool(Tool::Rotate);
     }
-    if (button("Scale", gizmo_.tool == Tool::Scale,
-               "Scale (4). Always along the object's own axes")) {
+    if (button("Scale  4", gizmo_.tool == Tool::Scale,
+               "Scale, always along the object's own axes. Key: 4")) {
         set_tool(Tool::Scale);
     }
     const bool local = gizmo_.axes == Axes::Local;

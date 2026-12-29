@@ -51,6 +51,11 @@ class Studio {
     /// Null when no project is open.
     [[nodiscard]] const project::Project* project() const;
 
+    /// The scene is being played. The document cannot be changed by the user then.
+    [[nodiscard]] bool playing() const;
+    /// What the viewport shows: the document's scene, or the one that is played.
+    [[nodiscard]] const scene::Scene& shown_scene() const;
+
     /// For the window's title bar.
     [[nodiscard]] std::string title() const;
     /// The user wants to leave, and has decided about unsaved changes.

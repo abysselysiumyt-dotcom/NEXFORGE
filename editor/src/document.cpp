@@ -22,11 +22,17 @@ constexpr std::size_t max_history = 1000;
 Document::Document() {
     const Entity ground = scene_.create("Ground");
     const Entity cube = scene_.create("Cube");
+    scene::Components floor;
+    floor.shape = scene::ShapeComponent{scene::Shape::Plane, {0.32F, 0.34F, 0.38F}};
+    floor.body = scene::BodyComponent{scene::BodyComponent::Type::Fixed};
+    scene::Components box;
+    box.shape = scene::ShapeComponent{scene::Shape::Cube, {0.90F, 0.28F, 0.05F}};
+    box.body = scene::BodyComponent{scene::BodyComponent::Type::Moving};
     const Status results[] = {
         scene_.set_local(ground, {{}, {}, {10.0F, 1.0F, 10.0F}}),
-        scene_.set_shape(ground, scene::ShapeComponent{scene::Shape::Plane, {0.32F, 0.34F, 0.38F}}),
+        scene_.set_components(ground, floor),
         scene_.set_local(cube, {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}),
-        scene_.set_shape(cube, scene::ShapeComponent{scene::Shape::Cube, {0.90F, 0.28F, 0.05F}}),
+        scene_.set_components(cube, box),
     };
     for (const Status& result : results) {
         NF_VERIFY(result.ok(), "the default scene is valid");
@@ -320,6 +326,7 @@ Status Document::set_components(EntityId id, const scene::Components& components
     if (components != before) {
         const char* what = components.shape != before.shape   ? "shape"
                            : components.light != before.light ? "light"
+                           : components.body != before.body   ? "physics"
                                                               : "model";
         execute(make_components_command(
             std::format("Change {} of {}", what, scene_.name(entity.value())), id, before,

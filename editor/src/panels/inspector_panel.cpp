@@ -21,7 +21,8 @@ void row(const char* label) {
 }
 
 constexpr std::array shape_names{"Cube", "Sphere", "Plane"}; // In the order of scene::Shape.
-constexpr std::array light_names{"Sun", "Lamp"}; // In the order of scene::LightComponent::Type.
+constexpr std::array body_names{"Fixed", "Moving"}; // In the order of scene::BodyComponent::Type.
+constexpr std::array light_names{"Sun", "Lamp"};    // In the order of scene::LightComponent::Type.
 
 /// Colours are stored as linear light, but people choose them as they look.
 bool edit_colour(Vec3& linear) {
@@ -71,6 +72,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files) {
             draw_transform(document, entity);
             draw_model(document, entity, files);
             draw_shape(document, entity);
+            draw_body(document, entity);
             draw_light(document, entity);
             ImGui::PopID();
         }
@@ -138,6 +140,49 @@ void InspectorPanel::draw_shape(Document& document, Entity entity) {
         if (changed) {
             report(document.set_shape(edited_, shape));
         }
+    }
+}
+
+void InspectorPanel::draw_body(Document& document, Entity entity) {
+    ImGui::SeparatorText("Physics");
+    scene::Components components = document.scene().components(entity);
+    std::optional<scene::BodyComponent>& body = components.body;
+    bool changed = false;
+    row("Physics");
+    const auto current = body ? static_cast<std::size_t>(body->type) : body_names.size();
+    const bool open = ImGui::BeginCombo("##body", body ? body_names[current] : "None");
+    if (!open) {
+        ImGui::SetItemTooltip("Fixed: others collide with it\n"
+                              "Moving: falls and is pushed around\n"
+                              "None: others pass through it");
+    }
+    if (open) {
+        if (ImGui::Selectable("None", !body)) {
+            body.reset();
+            changed = true;
+        }
+        for (std::size_t i = 0; i < body_names.size(); ++i) {
+            if (ImGui::Selectable(body_names[i], i == current)) {
+                scene::BodyComponent chosen = body.value_or(scene::BodyComponent{});
+                chosen.type = static_cast<scene::BodyComponent::Type>(i);
+                body = chosen;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    } else if (body) {
+        if (body->type == scene::BodyComponent::Type::Moving) {
+            row("Mass");
+            changed |= ImGui::DragFloat("##mass", &body->mass, 0.05F, 0.001F, 1.0e6F, "%.3f kg",
+                                        ImGuiSliderFlags_AlwaysClamp);
+        }
+        changed |= edit_fraction("Friction", "##friction", body->friction,
+                                 "0 is like ice, 1 is like rubber");
+        changed |= edit_fraction("Bounce", "##bounce", body->bounce,
+                                 "0 stays down, 1 bounces back as high as it fell");
+    }
+    if (changed) {
+        report(document.set_components(edited_, components));
     }
 }
 

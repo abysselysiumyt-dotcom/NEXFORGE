@@ -98,6 +98,13 @@ Status Components::check() const {
     if (model && !model->model.valid()) {
         return make_error(ErrorCode::InvalidArgument, "The model has no valid ID");
     }
+    if (body && !(std::isfinite(body->mass) && body->mass >= 0.001F && body->mass <= 1.0e6F)) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The mass has to be from 0.001 to 1000000 kg");
+    }
+    if (body && (!fraction(body->friction) || !fraction(body->bounce))) {
+        return make_error(ErrorCode::InvalidArgument, "Friction and bounce have to be from 0 to 1");
+    }
     return {};
 }
 

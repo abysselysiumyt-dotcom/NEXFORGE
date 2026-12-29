@@ -71,6 +71,7 @@ class InspectorPanel {
     void draw_shape(Document& document, scene::Entity entity);
     void draw_light(Document& document, scene::Entity entity);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
+    void draw_body(Document& document, scene::Entity entity);
 
     scene::EntityId edited_;
     std::string name_;
@@ -148,7 +149,8 @@ class ViewportPanel {
     ViewportPanel& operator=(const ViewportPanel&) = delete;
     ~ViewportPanel();
 
-    [[nodiscard]] Status draw(Document& document);
+    /// With `playing`, only the camera can be used.
+    [[nodiscard]] Status draw(Document& document, bool playing);
 
     /// A model file that the user let go over the picture.
     struct Drop {

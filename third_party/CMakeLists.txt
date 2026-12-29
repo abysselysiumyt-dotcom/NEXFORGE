@@ -67,6 +67,26 @@ target_include_directories(nexforge_cgltf SYSTEM INTERFACE ${cgltf_SOURCE_DIR})
 add_library(nexforge_stb INTERFACE)
 target_include_directories(nexforge_stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
 
+# --- Jolt Physics --------------------------------------------------------------
+# No instructions that some computers with a Vulkan 1.3 GPU lack. The same results on
+# Windows and Linux matter more than the last bit of speed.
+foreach(option USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD
+    INTERPROCEDURAL_OPTIMIZATION FLOATING_POINT_EXCEPTIONS_ENABLED OVERRIDE_CXX_FLAGS
+    ENABLE_ALL_WARNINGS ENABLE_OBJECT_STREAM ENABLE_INSTALL GENERATE_DEBUG_SYMBOLS
+    DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE
+    USE_STATIC_MSVC_RUNTIME_LIBRARY JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE)
+  set(${option} OFF CACHE INTERNAL "")
+endforeach()
+foreach(option CROSS_PLATFORM_DETERMINISTIC CPP_RTTI_ENABLED CPP_EXCEPTIONS_ENABLED)
+  set(${option} ON CACHE INTERNAL "")
+endforeach()
+FetchContent_Declare(jolt
+  URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.tar.gz
+  URL_HASH SHA256=9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc
+  SOURCE_SUBDIR Build
+  SYSTEM)
+FetchContent_MakeAvailable(jolt)
+
 # --- Dear ImGui: the editor's interface --------------------------------------
 if(NEXFORGE_BUILD_EDITOR)
   # It has no CMake files of its own.

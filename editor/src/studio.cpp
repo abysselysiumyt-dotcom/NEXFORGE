@@ -7,6 +7,7 @@
 #include "nexforge/editor/recovery.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/platform/system.hpp"
+#include "nexforge/scene_physics/scene_player.hpp"
 #include "panels/panels.hpp"
 #include "start_screen.hpp"
 
@@ -83,7 +84,11 @@ class Studio::Impl {
 
     [[nodiscard]] Document& document() { return document_; }
     [[nodiscard]] bool should_close() const { return should_close_; }
-    [[nodiscard]] bool animating() const { return viewport_.flying(); }
+    [[nodiscard]] bool animating() const { return viewport_.flying() || (player_ && !paused_); }
+    [[nodiscard]] bool playing() const { return player_ != nullptr; }
+    [[nodiscard]] const scene::Scene& shown_scene() const {
+        return player_ ? player_->scene() : document_.scene();
+    }
     [[nodiscard]] const project::Project* project() const {
         return project_ ? &*project_ : nullptr;
     }
@@ -94,7 +99,18 @@ class Studio::Impl {
     /// Does something that gives up the current document, after asking about unsaved
     /// changes if there are any.
     void request(Action action);
-    void new_scene() { document_ = Document(); }
+    void new_scene() { replace_document(Document()); }
+    void replace_document(Document document) {
+        stop();
+        document_ = std::move(document);
+    }
+    /// Starts playing, or stops.
+    void toggle_play();
+    void stop() {
+        player_.reset();
+        paused_ = false;
+    }
+    void draw_play_buttons();
     void show_open_dialog();
     void show_start_screen();
     [[nodiscard]] Status open_scene(const std::filesystem::path& path);
@@ -144,6 +160,9 @@ class Studio::Impl {
     FileBrowser file_browser_;
     StartScreen start_screen_;
 
+    std::unique_ptr<ScenePlayer> player_; ///< Null when not playing.
+    bool paused_ = false;
+
     std::filesystem::path settings_folder_;
     Settings settings_;
     std::optional<project::Project> project_;
@@ -173,12 +192,18 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         viewport_.fly(free_keyboard);
         draw_menu();
         draw_layout();
+        if (player_ && !paused_) {
+            player_->advance(seconds);
+        }
+        // While playing, changes would seem to be lost or would come at the wrong time.
+        ImGui::BeginDisabled(playing());
         hierarchy_.draw(document_);
         update_assets(seconds);
         inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr});
+        ImGui::EndDisabled();
         console_.draw();
         draw_files();
-        viewport = viewport_.draw(document_);
+        viewport = viewport_.draw(document_, playing());
         if (const auto drop = viewport_.take_drop()) {
             report_visibly(add_model(drop->file, drop->place));
         }
@@ -202,7 +227,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     if (showing_start_) {
         return input;
     }
-    if (const auto view = viewport_.view(scene_renderer_->collect(document_.scene()))) {
+    if (const auto view = viewport_.view(scene_renderer_->collect(shown_scene()))) {
         views_[0] = *view;
         input.offscreen_views = views_;
     }
@@ -222,7 +247,7 @@ Status Studio::Impl::open_scene(const std::filesystem::path& path) {
     if (!opened) {
         return opened.error();
     }
-    document_ = std::move(opened).value();
+    replace_document(std::move(opened).value());
     showing_start_ = false;
     log::info("studio", "Opened {}", display_path(path));
     // A scene brings its project along, for example when it was opened from outside.
@@ -244,7 +269,7 @@ Status Studio::Impl::open_project(const std::filesystem::path& path) {
         return opened.error();
     }
     use_project(std::move(opened).value());
-    document_ = Document();
+    replace_document(Document());
     showing_start_ = false;
     const auto scene = project_->resolve(project_->start_scene());
     if (!scene) {
@@ -268,7 +293,7 @@ Status Studio::Impl::create_project(const std::filesystem::path& folder, const s
     }
     Document document;
     NF_RETURN_IF_ERROR(document.save(scene.value()));
-    document_ = std::move(document);
+    replace_document(std::move(document));
     use_project(std::move(created).value());
     showing_start_ = false;
     return {};
@@ -299,7 +324,66 @@ void Studio::Impl::update_assets(float seconds) {
     }
 }
 
+void Studio::Impl::toggle_play() {
+    if (player_) {
+        stop();
+        return;
+    }
+    auto player = ScenePlayer::create(document_.scene(), [this](AssetId id) {
+        const ModelCache::Model* model = scene_renderer_->models().get(id);
+        return model != nullptr ? &model->data : nullptr;
+    });
+    if (!player) {
+        report_visibly(player.error());
+        return;
+    }
+    player_ = std::move(player).value();
+    for (const std::string& warning : player_->warnings()) {
+        log::warning("play", "{}", warning);
+    }
+    if (player_->moving_count() == 0) {
+        log::info("play", "Nothing moves in this scene. Select an object and set Physics to "
+                          "Moving.");
+    }
+}
+
+void Studio::Impl::draw_play_buttons() {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const char* play = player_ ? "Stop  F5###play" : "Play  F5###play";
+    const char* pause = paused_ ? "Continue  F6###pause" : "Pause  F6###pause";
+    const float width = ImGui::CalcTextSize("Play  F5Pause  F6Step  F7").x +
+                        style.FramePadding.x * 6.0F + style.ItemSpacing.x * 2.0F;
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + style.ItemSpacing.x * 2.0F,
+                                  (ImGui::GetWindowWidth() - width) * 0.5F));
+    if (player_) {
+        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(70, 140, 50, 255));
+    }
+    const bool toggled = ImGui::SmallButton(play);
+    if (player_) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::BeginDisabled(!player_);
+    if (ImGui::SmallButton(pause)) {
+        paused_ = !paused_;
+    }
+    ImGui::BeginDisabled(!paused_);
+    if (ImGui::SmallButton("Step  F7")) {
+        player_->step();
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    if (toggled) {
+        toggle_play();
+    }
+    if (player_) {
+        ImGui::TextDisabled("%.1f s", player_->time());
+    }
+}
+
 Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
+    if (player_) {
+        return make_error(ErrorCode::InvalidArgument, "Stop playing before you add a model.");
+    }
     if (!assets_) {
         return make_error(ErrorCode::NotFound, "Models need a project. See File > Projects.");
     }
@@ -315,6 +399,7 @@ Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
     }
     scene::Components components;
     components.model = scene::ModelComponent{id.value()};
+    components.body = scene::BodyComponent{};
     place.y -= model->data.bounds.min.y;
     const auto created = document_.create(display_path(file.stem()), components, {},
                                           {place, {}, {1.0F, 1.0F, 1.0F}});
@@ -322,6 +407,9 @@ Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
 }
 
 Status Studio::Impl::import_model(const std::filesystem::path& file) {
+    if (player_) {
+        return make_error(ErrorCode::InvalidArgument, "Stop playing before you add a model.");
+    }
     if (!assets_) {
         return make_error(ErrorCode::NotFound, "Models need a project. See File > Projects.");
     }
@@ -358,7 +446,7 @@ void Studio::Impl::save_settings() {
 
 void Studio::Impl::show_start_screen() {
     close_project();
-    document_ = Document();
+    replace_document(Document());
     showing_start_ = true;
 }
 
@@ -441,7 +529,7 @@ void Studio::Impl::recover(const Recovery::Found& found) {
             use_project(std::move(project).value());
         }
     }
-    document_ = std::move(document).value();
+    replace_document(std::move(document).value());
     showing_start_ = false;
     // Make our own copy before giving up the old one.
     if (const auto copied = recovery_->update(document_, project_folder())) {
@@ -594,6 +682,18 @@ bool Studio::Impl::handle_shortcuts() {
     if (pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) {
         save_as();
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+        toggle_play();
+    }
+    if (player_) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+            paused_ = !paused_;
+        }
+        if (paused_ && ImGui::IsKeyPressed(ImGuiKey_F7)) {
+            player_->step();
+        }
+        return !ImGui::GetIO().WantTextInput; // The rest changes the scene.
+    }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_Repeat)) {
         document_.undo();
     }
@@ -655,12 +755,12 @@ void Studio::Impl::draw_menu() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        const auto history_item = [](const char* verb, const std::string& label,
-                                     const char* shortcut) {
+        const auto history_item = [enabled = !player_](const char* verb, const std::string& label,
+                                                       const char* shortcut) {
             // The part after ### keeps the item's identity when the text changes.
             const std::string text =
                 std::string(verb) + (label.empty() ? "" : " " + label) + "###" + verb;
-            return ImGui::MenuItem(text.c_str(), shortcut, false, !label.empty());
+            return ImGui::MenuItem(text.c_str(), shortcut, false, enabled && !label.empty());
         };
         if (history_item("Undo", document_.undo_label(), "Ctrl+Z")) {
             document_.undo();
@@ -669,7 +769,7 @@ void Studio::Impl::draw_menu() {
             document_.redo();
         }
         ImGui::Separator();
-        const bool selected = document_.selection().valid();
+        const bool selected = !player_ && document_.selection().valid();
         if (ImGui::MenuItem("Rename", "F2", false, selected)) {
             hierarchy_.start_renaming(document_);
         }
@@ -681,7 +781,7 @@ void Studio::Impl::draw_menu() {
         }
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Create")) {
+    if (ImGui::BeginMenu("Create", !player_)) {
         if (auto chosen = draw_create_items()) {
             editor::create(document_, std::move(*chosen), {});
         }
@@ -701,6 +801,7 @@ void Studio::Impl::draw_menu() {
         }
         ImGui::EndMenu();
     }
+    draw_play_buttons();
     ImGui::EndMainMenuBar();
 }
 
@@ -811,6 +912,8 @@ Status Studio::open(const std::filesystem::path& path) { return impl_->open(path
 std::string Studio::title() const { return impl_->title(); }
 bool Studio::should_close() const { return impl_->should_close(); }
 bool Studio::animating() const { return impl_->animating(); }
+bool Studio::playing() const { return impl_->playing(); }
+const scene::Scene& Studio::shown_scene() const { return impl_->shown_scene(); }
 const project::Project* Studio::project() const { return impl_->project(); }
 
 } // namespace nf::editor

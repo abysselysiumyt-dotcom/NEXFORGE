@@ -47,6 +47,7 @@ std::optional<NewEntity> draw_create_items() {
     const auto shape = [](scene::Shape kind) {
         scene::Components components;
         components.shape = scene::ShapeComponent{kind, grey};
+        components.body = scene::BodyComponent{}; // Solid, but stays where it is put.
         return components;
     };
     scene::Components sun;
