@@ -223,3 +223,27 @@ be unclear which of the two is meant.
 Beginners expect a sphere to roll like one without setting anything. Separate colliders,
 which large games need for speed and for invisible walls, can come later as another
 component that takes precedence.
+
+## ADR-0029: Changing an animated value sets a key
+
+The founder asked for a timeline. There are two common ways: a recording mode, in which every
+change becomes a key, or keys only for values that have some already. The second has no mode
+that one can forget to leave, and is explained in a sentence.
+
+The scene that Studio edits is always the one at the playhead. The alternative, a separate
+posed copy, would need everything (handles, picking, inspector) to know both. The price is that
+the transform of an animated entity in the scene depends on the playhead, so commands keep the
+whole state of an entity, and saving uses a copy at time 0.
+
+## ADR-0030: Animated solid objects are driven, not simulated
+
+They follow their keys exactly and push what is in the way. When the timeline begins again,
+they are put back without pushing, or else they would hit things like a hammer. For Moving
+bodies physics wins, since both at once cannot be true.
+
+## ADR-0031: Inter and Lucide for the interface
+
+Inter is made for small text on screens. Lucide has one style for all symbols. Both are free
+for programs of any kind, and are downloaded from the npm registry at build time, like the
+other dependencies. Colours, sizes and shared pieces are in `editor/src/ui`, and panels take
+them only from there.

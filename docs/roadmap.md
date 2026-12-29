@@ -20,7 +20,8 @@ A reliable small prototype.
 | 6 | Create, save and open projects | Done |
 | 7 | GLB/glTF import, textures, basic PBR, directional and point lights | Done |
 | 8 | Jolt Physics through an adapter, isolated Play and Stop | Done |
-| 9 | Basic profiling view, stability, release | **Next** |
+| 9 | Timeline for objects, new look of Studio | Done |
+| 10 | Basic profiling view, stability, release | **Next** |
 
 Acceptance tests for 0.1:
 
@@ -42,7 +43,7 @@ Acceptance tests for 0.1:
 | --- | --- | --- |
 | 0.2 Assets and materials | Asset database (SQLite), material editing | Moving a source file does not break references to it |
 | 0.3 Modeling and sculpting | Mesh editing, UVs | A simple prop can be modelled and unwrapped without another program |
-| 0.4 Animation | Skeletons, skinning, timeline | An animated glTF character matches a reference player |
+| 0.4 Animation | Skeletons, skinning, animations from glTF, curves | An animated glTF character matches a reference player |
 | 0.5 Advanced rendering | Render graph, shadows, ray tracing, path tracing | The path tracer converges to published reference images |
 | 0.6 Advanced physics | Joints, vehicles, destruction | A recorded simulation replays identically on the same machine |
 | 0.7 Gameplay | Scripting, visual scripting | A small complete game is made without writing C++ |

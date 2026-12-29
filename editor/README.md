@@ -10,14 +10,23 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Play and stop | F5. Stop brings back the scene exactly as it was. |
 | Pause, and go on in single steps | F6, F7 |
 | Move, rotate, scale | 2, 3, 4, then drag a coloured handle. 1 hides the handles. |
-| In steps | Hold Ctrl while dragging: 0.5 m, 15 degrees, 10% |
+| In steps | Hold Ctrl while dragging: 0.5 m, 15 degrees, 10%. The magnet button does it always |
 | Cancel a drag | Escape |
-| Follow the object's own axes | The "World axes" button |
+| Follow the object's own axes | The globe button |
 | Move the camera | W, A, S, D, and Q and E for down and up. Shift is faster. |
 | Look around | Right drag in the viewport. While flying it turns the head, otherwise it circles around a point. |
 | Move sideways | Shift + right drag, or middle drag |
 | Zoom | Mouse wheel |
 | Focus on the selection | F |
+| Add a key for the selected objects | K, or "Add key" in the timeline |
+| Add a key for one value | The diamond beside it in the inspector |
+| Preview the animation, without physics | Space |
+| Move the playhead | Drag in the ruler |
+| Move keys | Drag them. They land on every 0.05 s, with Ctrl anywhere |
+| Select several keys | Drag a box around them, or Ctrl + click |
+| Delete keys, change their easing | Del, or right-click them |
+| Add a key on the way | Double-click in a row |
+| Zoom the timeline | Wheel over the ruler, or Ctrl + wheel. Middle drag moves it |
 | Import a model | Create > Import model, or the button in the Files panel. GLB is best. |
 | Use a model of the project again | Drag it from the Files panel into the viewport, or double-click it |
 | Add a light | Create > Sun or Lamp. Turn a sun to change where it shines. |
@@ -31,6 +40,20 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Open a scene of the project | Double-click it in the Files panel |
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Change a number | Drag it, or double-click it to type |
+
+## Animation
+
+1. Select an object and press K. The timeline now remembers where it is.
+2. Move the playhead, and move the object. That sets the next key.
+3. Press Space to see it move, or F5 to play the whole scene.
+
+A value with keys gets a new key at the playhead whenever you change it. A value without keys
+changes for all times. "Ready-made" has animations to start with.
+
+When played, animated Fixed objects push others, like a lift or a door. Moving objects follow
+physics, and their animation is ignored.
+
+## Playing
 
 While a scene is played, it has a green frame and cannot be changed. The camera works.
 

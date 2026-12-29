@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-29. Foundation 0.1, steps 1 to 8 of 9 are done.
+Last updated: 2026-12-29. Foundation 0.1, steps 1 to 9 of 10 are done.
 
 ## What works
 
@@ -22,6 +22,7 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 8 of 9 are done.
   handles, along world or local axes, with snapping; a ground grid.
 - Projects: start screen, recent projects, files panel, recovery after a crash.
 - Moving the camera with W, A, S, D, Q and E.
+- Animation of position, rotation and scale with a timeline: keys, easing, preview, undo.
 - Physics: fixed and moving objects, with Play, Pause, Step and Stop.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
@@ -31,9 +32,13 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 8 of 9 are done.
 ## What does not exist yet
 
 Everything else. In particular: shadows, reflections of
-surroundings, transparency, animation, profiling, scripting and plugins.
+surroundings, transparency, skeletons, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-29, ninth.** The founder asked for a better interface and a timeline, so step 9
+became these two, and profiling and release moved to step 10. A test for the timeline found
+that Delete removed the object instead of its key after undo and redo.
 
 **2026-12-29, eighth.** Step 8: physics and playing. Jolt's thread pool ran out of jobs in
 quick tests, so physics uses one thread for now, which is fast enough. Breaking the code

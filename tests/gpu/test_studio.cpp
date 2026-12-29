@@ -758,12 +758,14 @@ TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
 
     // While playing, the timeline only shows.
     const std::string before = scene::scene_to_text(document.scene_to_save()).value();
+    const float playhead = document.time();
     session.press({Key::F5});
     session.press({Key::K});
     move(700.0F, ruler);
     button(true);
     button(false);
     CHECK(scene::scene_to_text(document.scene_to_save()).value() == before);
+    CHECK(document.time() == playhead);
     session.press({Key::F5});
     check_no_validation_messages(*session.renderer);
 }

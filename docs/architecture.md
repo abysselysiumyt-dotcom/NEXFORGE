@@ -135,10 +135,21 @@ screen with the Khronos PBR Neutral tone mapper. Every object is lit by every li
 The tests compare this with physics. The most useful one is the "white furnace": a white
 object in even light must be invisible, whatever its roughness.
 
+## Animation
+
+`AnimationComponent` has the keys of an entity, and `sample()` gives its transform at a time.
+Animation overwrites the transform of the entity in the scene, so drawing, picking and the
+handles need to know nothing about it.
+
+In Studio, `Document` has the playhead. After every change, undo and move of the playhead it
+puts animated entities where they belong. Files always contain the scene at time 0, so the
+playhead never causes a change. Preview is only a moving playhead.
+
 ## Playing
 
 `ScenePlayer` works on a copy of the scene, so there is nothing to restore afterwards. It
-always simulates in steps of 1/60 s. For pictures in between, it shows moving things between
+always simulates in steps of 1/60 s. In each, animations go first, and take solid entities
+along as driven bodies. For pictures in between, it shows moving things between
 their last two places, which is up to one step behind.
 
 An entity with a body is solid in the form of its shape and model. A box or a sphere stays
@@ -155,12 +166,14 @@ last bit.
 | --- | --- |
 | `Document` | The open scene, the selection, undo and redo, unsaved changes. No interface. |
 | `commands` | Each kind of change, with how to apply and revert it |
+| `keyframes` | Moving, easing and removing keys, as pure functions |
 | `Gizmo` | The handles for moving, rotating and scaling, as pure math. No interface. |
 | `Recovery` | Copies of unsaved scenes, and finding those that a crash left behind |
 | `Settings` | What Studio remembers about its user |
 | `StartScreen` | New, open and recent projects |
 | `ImGuiLayer` | Connects Dear ImGui to Ray and to the platform layer |
 | `panels/` | One class per panel |
+| `ui/` | Colours, fonts, symbols and the pieces that all panels share |
 | `FileBrowser` | The open and save dialogs |
 | `Studio` | Menu, shortcuts, layout and dialogs; ties the rest together |
 

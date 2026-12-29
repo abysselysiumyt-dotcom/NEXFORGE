@@ -7,8 +7,8 @@ India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
 > **Status: very early.** NEXFORGE Studio can build scenes from simple shapes
-> and imported glTF models, light them, and play them with physics. There are no shadows,
-> animation or scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
+> and imported glTF models, light them, animate them on a timeline, and play them with physics. There
+> are no shadows or scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
 ![NEXFORGE Studio](docs/images/studio.png)
@@ -45,7 +45,8 @@ button. [All controls](editor/README.md). If it does not start,
 `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
-To see physics, open the folder `examples/projects/tower` as a project and press F5.
+Open `examples/projects/tower` or `examples/projects/lift` as a project and press F5 to see
+physics and animation.
 
 To try the import, make a model with `python3 examples/models/make_rocket.py rocket.glb`, or
 export one from Blender as GLB. In Studio, create a project and choose Create > Import model.

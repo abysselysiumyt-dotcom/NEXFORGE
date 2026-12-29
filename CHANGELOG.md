@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Window layer: windows, resizing, and close and key events.
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
+- Animation: keys for position, rotation and scale, with easing. Animated solid objects push
+  others while playing.
+- Studio: a timeline with preview, and ready-made animations.
+- Studio: a new look with symbols, cards in the inspector, tiles in the files panel, search in
+  the hierarchy, a status bar and a new start screen. The panel layout starts afresh.
+- Scene format 4, with animations and the length of the timeline.
+- `examples/projects/lift`.
 - Physics with Jolt: fixed and moving objects with mass, friction and bounce. The result is
   the same on every computer.
 - Studio: Play, Pause, Step and Stop; the keys of the tools are shown on their buttons.

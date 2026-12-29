@@ -200,34 +200,33 @@ TEST_CASE("Playing moves animated things, which carry and push others") {
     CHECK(scene_to_text(scene).value() == before);
 }
 
-TEST_CASE("Going back to the start of the timeline hits nothing") {
+TEST_CASE("Going back to the start of the timeline throws nothing into the air") {
     Scene scene;
     REQUIRE(scene.set_timeline({1.0F, true}).ok());
-    const Entity bar = scene.create("Bar");
+    // A lift that only goes down. At the end it is back at the top, 3 m higher.
+    const Entity lift = scene.create("Lift");
     Components components;
     components.shape = ShapeComponent{};
     components.body = BodyComponent{};
-    components.animation = path({{0.0F, {-10, 0, 0}}, {1.0F, {10, 0, 0}}});
-    REQUIRE(scene.set_components(bar, components).ok());
-    // High above the way of the bar, falling through it just when it jumps back.
-    const Entity ball = scene.create("Ball");
+    components.animation = path({{0.0F, {0, 3, 0}}, {1.0F, {0, 0, 0}}});
+    REQUIRE(scene.set_components(lift, components).ok());
+    const Entity box = scene.create("Box");
     components.animation.reset();
     components.body = BodyComponent{BodyComponent::Type::Moving};
-    REQUIRE(scene.set_components(ball, components).ok());
-    REQUIRE(scene.set_local(ball, at({0.0F, 5.0F, 3.0F})).ok());
-    const Entity bystander = scene.create("Bystander");
-    components.body = BodyComponent{BodyComponent::Type::Moving};
-    REQUIRE(scene.set_components(bystander, components).ok());
-    REQUIRE(scene.set_local(bystander, at({0.0F, 5.0F, 0.0F})).ok());
+    REQUIRE(scene.set_components(box, components).ok());
+    REQUIRE(scene.set_local(box, at({0.0F, 4.0F, 0.0F})).ok());
     const auto player = ScenePlayer::create(scene, nullptr).value();
-    float fastest = 0.0F;
-    Vec3 last = player->scene().local(bystander).position;
-    for (int i = 0; i < 90; ++i) {
+    const auto height = [&](Entity e) { return player->scene().local(e).position.y; };
+    for (int i = 0; i < 59; ++i) {
         player->step();
-        const Vec3 now = player->scene().local(bystander).position;
-        fastest = std::max(fastest, std::abs(now.x - last.x) * 60.0F);
-        last = now;
     }
-    // At t = 1 it is at y = 0.1, right on the straight way from 10 back to -10.
-    CHECK(fastest < 25.0F);
+    CHECK(height(lift) < 0.1F);
+    CHECK(height(box) == doctest::Approx(1.0F).epsilon(0.1));
+    float highest = 0.0F;
+    for (int i = 0; i < 30; ++i) {
+        player->step();
+        highest = std::max(highest, height(box));
+    }
+    CHECK(height(lift) > 1.0F);
+    CHECK(highest < 1.2F);
 }

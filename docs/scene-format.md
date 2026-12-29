@@ -6,7 +6,8 @@ line, so that Git can show and merge changes.
 ```json
 {
   "format": "nexforge-scene",
-  "version": 3,
+  "version": 4,
+  "timeline": { "length": 5, "loop": true },
   "entities": [
     {
       "id": "2b94e7d1c0683f5a8e17b3d62f4ca905",
@@ -16,7 +17,13 @@ line, so that Git can show and merge changes.
       "rotation": [0, 0, 0, 1],
       "scale": [1, 1, 1],
       "shape": { "type": "cube", "colour": [0.9, 0.28, 0.05], "metallic": 0, "roughness": 0.6, "glow": 0 },
-      "body": { "type": "moving", "mass": 1, "friction": 0.5, "bounce": 0 }
+      "body": { "type": "moving", "mass": 1, "friction": 0.5, "bounce": 0 },
+      "animation": {
+        "position": [
+          { "time": 0, "value": [-0.9, 0.5, 0], "easing": "smooth" },
+          { "time": 2, "value": [-0.9, 3, 0], "easing": "smooth" }
+        ]
+      }
     }
   ]
 }
@@ -33,7 +40,12 @@ line, so that Git can show and merge changes.
 | `shape` | `type` is `cube`, `sphere` or `plane`; `colour` is linear red, green, blue; `metallic` and `roughness` are from 0 to 1; `glow` is how much light of its colour it gives off | No shape |
 | `light` | `type` is `directional`, which shines along the entity's -Z axis, or `point`; `colour`; `strength` | No light |
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
+| `animation` | Lists of keys for `position`, `rotation` and `scale`, in the order of their times. Until the next key, `easing` is `smooth`, `linear` or `hold`. | Not animated |
 | `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
+
+`timeline` is the length in seconds, from 0.1 to 3600, and whether it repeats. Without it, it
+is 5 seconds and repeats. `position`, `rotation` and `scale` of an animated entity are its
+place at time 0.
 
 Siblings are ordered as in the file. NEXFORGE writes parents before their children, but
 reads any order. Unknown fields are errors, since they would be lost on the next save.
@@ -48,6 +60,7 @@ a strength of 1, a mass of 1, a friction of 0.5 and a bounce of 0.
 | 1 | Foundation 0.1, step 3 | |
 | 2 | Foundation 0.1, step 7 | `light`, `model`, and `metallic`, `roughness` and `glow` of shapes |
 | 3 | Foundation 0.1, step 8 | `body` |
+| 4 | Foundation 0.1, step 9 | `timeline`, `animation` |
 
 ## Changing the format
 

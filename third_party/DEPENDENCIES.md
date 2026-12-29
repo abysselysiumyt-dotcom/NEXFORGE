@@ -16,7 +16,8 @@ licence texts in `licenses/`.
 | [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938` | MIT or public domain | `engine/core` | Yes |
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | 5.7.0 | `cf16769b` | MIT | `modules/physics` | Yes |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.93.1, docking branch | `144727fa` | MIT | `editor` | In Studio |
-| Roboto Medium font | From the Dear ImGui archive | `144727fa` | Apache-2.0 | `editor` | In Studio |
+| [Inter](https://github.com/rsms/inter) font, Regular and SemiBold | npm `@expo-google-fonts/inter` 0.4.3 | release archive | OFL-1.1 | `editor` | In Studio |
+| [Lucide](https://github.com/lucide-icons/lucide) symbols | npm `lucide-static` 1.96.0 | release archive | ISC, some MIT | `editor` | In Studio |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359` | MIT | `tests` | No |
 | [glslang](https://github.com/KhronosGroup/glslang) | SDK 1.4.363.0 | `e1b562a8` | Several, see `licenses/glslang.txt` | Build time, only if not installed | No |
 

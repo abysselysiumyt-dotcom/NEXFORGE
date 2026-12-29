@@ -38,6 +38,12 @@ These block a public launch, not development.
 - With several objects selected, the inspector shows and changes only the last one.
 - Entities that show nothing and are no lights can only be selected in the hierarchy.
 - Uploading a mesh or texture waits for the GPU. This is fine while loading, but not during play.
+- Only position, rotation and scale can be animated, not colours or lights. Animations in glTF
+  files are not imported. There are no curves to edit, only three kinds of easing.
+- Rotations go the short way round. For a full turn, set a key at every quarter, or use the
+  ready-made "Spin around".
+- Keys cannot be copied and pasted yet.
+- Colliders do not follow an animated scale.
 - Moving models are solid as one hull for each part, without dents. A moving cup is closed.
 - Colliders cannot be shown or changed. There are no joints, triggers or player controls.
 - Things that fall off the world fall forever while the scene is played.
