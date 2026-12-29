@@ -15,7 +15,7 @@ modules/scene_renderer
    modules/ray    engine/scene
         |
         v
-engine/geometry, engine/platform (interface only)
+engine/model, engine/geometry, engine/platform (interface only)
         |
         v
 engine/core (everything uses it)
@@ -23,14 +23,15 @@ engine/core (everything uses it)
 
 An arrow means "may use". Nothing may use something above it.
 
-- **engine/core** uses the standard library only.
+- **engine/core** uses the standard library, and stb_image for reading pictures.
 - **engine/geometry** has mesh data and shape generators, without any GPU code.
-- **engine/project** has project folders and the paths inside them. It does not know what
-  is in the files.
+- **engine/model** reads glTF files into meshes, materials and pictures in main memory.
+- **engine/project** has project folders, the paths inside them, and the IDs of imported
+  files. It does not know what is in the files.
 - **engine/scene** has entities, their hierarchy, scene files and the orbit camera. It
   knows nothing about drawing.
-- **modules/scene_renderer** turns a scene into a list of things to draw, and finds out
-  what is under the mouse.
+- **modules/scene_renderer** turns a scene into a list of things to draw, loads the models
+  that it uses, and finds out what is under the mouse.
 - **engine/platform** has two CMake targets. `nexforge::platform_api` holds just the
   interfaces. `nexforge::platform` is the GLFW implementation.
 - **modules/ray** uses `platform_api`, so rendering works without a window library.
@@ -91,6 +92,8 @@ completely. The format is described in [scene-format.md](scene-format.md).
 | `allocator` | Buffers and images; the only user of the memory library |
 | `mesh_store` | Uploading, finding and safely freeing meshes |
 | `texture_store` | Textures, including ones that views are drawn into |
+| `material_store` | Sets of textures that surfaces use |
+| `scene_buffers` | Views, objects and lights of a frame, for the shaders |
 | `grid_pass` | The ground grid |
 | `ui_pass` | Draws interface triangles over the picture |
 | `uploader` | Runs short GPU copies and waits for them |
@@ -119,6 +122,15 @@ Depth is reversed: 1 at the near plane and 0 at infinity. With floating point th
 precision at a distance, and no far plane is needed.
 
 Colours are linear in shaders. The render target is sRGB, so the GPU encodes them.
+
+### Light
+
+`mesh.frag` follows the material model of glTF 2.0: a GGX highlight and diffuse light, from
+each light and from a plain sky and ground around everything. The result is fitted to the
+screen with the Khronos PBR Neutral tone mapper. Every object is lit by every light.
+
+The tests compare this with physics. The most useful one is the "white furnace": a white
+object in even light must be invisible, whatever its roughness.
 
 ## Studio
 

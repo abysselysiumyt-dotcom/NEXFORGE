@@ -68,7 +68,7 @@ constexpr int gl_float = 5126;
 constexpr int gl_ushort = 5123;
 
 /// A red and green square of 2 x 2 m in the XY plane, one metre up, facing +Z. Its material
-/// is metallic with roughness 0.25.
+/// is metallic with roughness 0.25 and has a flat normal map.
 inline std::string square_glb() {
     GltfBuilder builder;
     builder.view_accessor(builder.add<float>({-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0}), gl_float, 4,
@@ -76,17 +76,19 @@ inline std::string square_glb() {
     builder.view_accessor(builder.add<float>({0, 1, 1, 1, 1, 0, 0, 0}), gl_float, 4, "VEC2");
     builder.view_accessor(builder.add<std::uint16_t>({0, 1, 2, 0, 2, 3}), gl_ushort, 6, "SCALAR");
     const std::size_t png = builder.add_png({2, 1, {255, 0, 0, 255, 0, 255, 0, 255}});
+    const std::size_t flat = builder.add_png({1, 1, {128, 128, 255, 255}});
     return builder.glb(std::format(
-        R"("images":[{{"bufferView":{},"mimeType":"image/png"}}],)"
+        R"("images":[{{"bufferView":{},"mimeType":"image/png"}},)"
+        R"({{"bufferView":{},"mimeType":"image/png"}}],)"
         R"("samplers":[{{"wrapS":33071,"wrapT":33648,"magFilter":9728}}],)"
-        R"("textures":[{{"source":0,"sampler":0}}],)"
+        R"("textures":[{{"source":0,"sampler":0}},{{"source":1}}],)"
         R"("materials":[{{"name":"Paint","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},)"
-        R"("metallicFactor":1,"roughnessFactor":0.25}}}}],)"
+        R"("metallicFactor":1,"roughnessFactor":0.25}},"normalTexture":{{"index":1}}}}],)"
         R"("meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1}},)"
         R"("indices":2,"material":0}}]}}],)"
         R"("nodes":[{{"children":[1],"translation":[0,1,0]}},{{"mesh":0}}],)"
         R"("scenes":[{{"nodes":[0]}}],"scene":0)",
-        png));
+        png, flat));
 }
 
 } // namespace nf::test

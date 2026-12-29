@@ -6,10 +6,9 @@ NEXFORGE is an open-source game engine and 3D creation platform, developed in
 India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
-> **Status: very early.** NEXFORGE Studio can build scenes of cubes, spheres and planes
-> with the mouse, undo, and keep them in projects. There are no models from other programs, textures, real
-> lights, physics or scripts yet. You cannot make
-> a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
+> **Status: very early.** NEXFORGE Studio can build scenes from simple shapes
+> and imported glTF models, light them, and keep them in projects. There are no shadows,
+> physics, animation or scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
 ![NEXFORGE Studio](docs/images/studio.png)
@@ -42,16 +41,21 @@ cmake --build --preset debug
 Run the tests with `ctest --preset debug` (or `vs2022-debug`).
 
 In the viewport, move with W, A, S, D and look around by dragging with the right mouse
-button. [All controls](editor/README.md). If it does not start, `nexforge_shapes --list-gpus` says which GPUs were found
+button. [All controls](editor/README.md). If it does not start,
+`nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
+
+To try the import, make a model with `python3 examples/models/make_rocket.py rocket.glb`, or
+export one from Blender as GLB. In Studio, create a project and choose Create > Import model.
 
 ## Where things are
 
 | Folder | Contents |
 | --- | --- |
-| `engine/core` | Logging, errors, math, images. Standard library only. |
+| `engine/core` | Logging, errors, math, IDs, images |
 | `engine/geometry` | Mesh data and shape generators |
-| `engine/project` | Project folders and paths inside them |
+| `engine/model` | Reads glTF models |
+| `engine/project` | Project folders, paths inside them, and IDs of imported files |
 | `engine/scene` | Entities, hierarchy, scene files, cameras |
 | `engine/platform` | Windows, input, system folders |
 | `modules/ray` | NEXFORGE Ray, the renderer |

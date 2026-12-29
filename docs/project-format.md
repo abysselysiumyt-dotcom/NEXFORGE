@@ -22,6 +22,27 @@ My Game/
 
 All fields are needed, and unknown ones are errors.
 
+## IDs of imported files
+
+The first time that a scene uses `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
+
+```json
+{
+  "format": "nexforge-asset",
+  "version": 1,
+  "id": "d3b2e655ae588e56f1fd5f8fd04215c1",
+  "size": 120484,
+  "hash": "ca1bca34ed7ef291"
+}
+```
+
+Scenes refer to the ID, so the model can be moved and renamed. Move both files together, or
+only the model: then it is recognised by its size and contents (64-bit FNV-1a). **Share the
+`.nfasset` files along with the models**, for example through Git. Without them, scenes do
+not find their models.
+
+If a model is copied together with its record, the copy gets an ID of its own.
+
 ## Paths inside a project
 
 Files are named by their path from the project's folder, with `/` on every system. So a

@@ -18,8 +18,8 @@ A reliable small prototype.
 | 4 | Studio shell: viewport, hierarchy, inspector, console (Dear ImGui) | Done |
 | 5 | Selection, move, rotate and scale tools | Done |
 | 6 | Create, save and open projects | Done |
-| 7 | GLB/glTF import, textures, basic PBR, directional and point lights | **Next** |
-| 8 | Jolt Physics through an adapter, isolated Play and Stop | Planned |
+| 7 | GLB/glTF import, textures, basic PBR, directional and point lights | Done |
+| 8 | Jolt Physics through an adapter, isolated Play and Stop | **Next** |
 | 9 | Basic profiling view, stability, release | Planned |
 
 Acceptance tests for 0.1:

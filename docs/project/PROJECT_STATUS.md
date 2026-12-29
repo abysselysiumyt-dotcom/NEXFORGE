@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-28. Foundation 0.1, steps 1 to 6 of 9 are done.
+Last updated: 2026-12-29. Foundation 0.1, steps 1 to 7 of 9 are done.
 
 ## What works
 
@@ -8,8 +8,10 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 6 of 9 are done.
 - Logging, errors, math, and handles that detect use after destruction.
 - Opens a window; handles resizing, closing, a few keys and the mouse.
 - Finds GPUs, explains why one is unsuitable, and picks the best one.
-- Draws meshes with position, rotation, scale and colour, with a depth buffer and a
-  simple fixed light, in a window or offscreen.
+- Draws meshes with textures and physically based materials, lit by directional and point
+  lights, in a window or offscreen.
+- Imports glTF 2.0 models with their materials and pictures. Scenes find them again after
+  their files were moved or renamed.
 - Makes cubes, spheres and planes.
 - Scenes: entities with permanent IDs, names, transforms and shapes in a hierarchy.
 - Saves scenes as text files and loads them, with clear errors for damaged ones.
@@ -27,10 +29,15 @@ Last updated: 2026-12-28. Foundation 0.1, steps 1 to 6 of 9 are done.
 
 ## What does not exist yet
 
-Everything else. In particular: textures, materials, real
-light sources, asset import, physics, profiling, scripting and plugins.
+Everything else. In particular: shadows, reflections of
+surroundings, transparency, animation, physics, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-29, seventh.** Step 7: glTF import, textures, materials, lights, asset IDs, scene
+format 2. The session was interrupted halfway, and its uncommitted work was reviewed and
+continued. Breaking the code on purpose showed that no test noticed when views shared their
+lights, or when a normal map was read as a colour picture. Both have tests now.
 
 **2026-12-28, sixth.** Step 6: projects, start screen, files panel, recovery, and flying with
 W, A, S, D. A test found that a new Studio with the same process ID as a crashed one deleted

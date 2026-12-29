@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Window layer: windows, resizing, and close and key events.
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
+- Import of glTF 2.0 models (GLB) with textures. Imported files have permanent IDs, so they
+  can be moved and renamed.
+- NEXFORGE Ray: metallic-roughness materials, normal maps, mipmaps, directional and point
+  lights, and tone mapping.
+- Studio: importing models and dragging them into the scene, lights, and materials of shapes.
+- Scene format 2, with materials, lights and models. Format 1 can still be read.
 - Studio: projects with a start screen, recent projects and a files panel; recovery of
   unsaved changes after a crash; moving the camera with W, A, S, D, Q and E.
 - Studio: selecting by clicking, several objects at once, an outline around the selection,

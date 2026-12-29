@@ -90,6 +90,8 @@ library grows beyond what we can test well, for example with SIMD, reconsider th
 
 ## ADR-0012: Per-object data in push constants
 
+*Replaced by ADR-0023.*
+
 A transform, a normal matrix and a colour fit exactly in the 128 bytes that every Vulkan
 device offers. This needs no descriptor sets or per-frame buffers. It leaves no room for
 materials and is not suited to very many objects, so it will be replaced when textures
@@ -166,3 +168,37 @@ once projects can contain code, and must be looked at again then.
 The founder asked for this. Other editors use W, E and R for the tools and move the camera
 only while the right mouse button is held. In Studio the keys always move it, and the tools
 are on 1 to 4. The keys do nothing while typing or together with Ctrl.
+
+## ADR-0022: cgltf and stb_image read models and pictures
+
+cgltf is one C file without dependencies, and gives us the whole file to check ourselves.
+fastgltf is faster and has a C++ interface, but brings a second JSON parser. stb_image is
+limited to PNG and JPEG, the two formats of glTF. Our PNG writer (ADR-0009) stays, since it
+only writes.
+
+Models come from strangers. The loader never opens another file, checks alignment, sizes and
+numbers, and limits how much memory a file can ask for. Damaged files are tested under the
+sanitizers.
+
+## ADR-0023: Object data in storage buffers, textures in one set per material
+
+Each frame uploads all views, objects and lights in three buffers, and the draw's instance
+number selects the object. The pipeline stays the same for all materials: what is missing is
+replaced by a white picture. Bindless textures would save the binding of sets, but not every
+GPU that we support has them.
+
+Normal maps need no tangents: the shader derives them from how position and texture
+coordinates change between pixels. This is exact for flat triangles and costs a little time.
+
+## ADR-0024: The ID of an imported file is in a small file next to it
+
+Scenes must survive files being moved (roadmap 0.2 asks for it), also when it happens outside
+of NEXFORGE and through Git. A central list would conflict in every merge. A database would
+have to be shared. The path as identity breaks with every rename. Unity shows that files next
+to the assets work; unlike there, ours also remember the contents, and are only made for
+files that are used. SQLite can come later, as an index that can be rebuilt.
+
+## ADR-0025: A scene without lights gets one
+
+Scenes of format 1 have no lights and must not become black, and beginners should see what
+they build. The first light of the author replaces it.

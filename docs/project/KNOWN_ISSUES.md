@@ -36,9 +36,20 @@ These block a public launch, not development.
 - After a crash, up to a minute of work is missing. The history for undo is not recovered.
 - The files panel cannot rename or delete yet. Use the system's file manager.
 - With several objects selected, the inspector shows and changes only the last one.
-- Entities without a shape can only be selected in the hierarchy.
-- Uploading a mesh waits for the GPU. This is fine while loading, but not during play.
-- The light is a fixed preview light. There are no shadows and no anti-aliasing.
+- Entities that show nothing and are no lights can only be selected in the hierarchy.
+- Uploading a mesh or texture waits for the GPU. This is fine while loading, but not during play.
+- There are no shadows and no anti-aliasing.
+- Reflections show only a plain sky and ground, so smooth metals look duller than in other
+  programs. An environment picture will fix that.
+- Every light is calculated for every object, so many lights are slow.
+- Transparent materials are drawn solid or cut out. Animations, skeletons, morph targets,
+  texture transforms, second texture coordinates and compressed glTF files are not
+  supported. Studio says so when a model has them.
+- glTF files that keep their data in other files cannot be imported. GLB files can.
+- Loading a model stops Studio until it is done, for large ones for some seconds.
+- Models are outlined with a box, and materials of models cannot be edited.
+- Studio looks through the project's folder every two seconds. Measure this with a very large
+  project.
 - World positions are recalculated for the whole scene in every frame. Measure this before
   scenes become large.
 - Moving an entity to a parent that is both rotated and unevenly scaled can change its

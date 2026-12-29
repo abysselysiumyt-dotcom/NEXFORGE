@@ -151,19 +151,24 @@ TEST_CASE("Two lights add up, and each view has its own") {
     CHECK(pixel[0] == pixel[1]);
     CHECK(pixel[2] < 10);
 
-    // An offscreen view with only the green light, in the same frame as one with only red.
-    const auto target = wall.renderer->create_render_texture({100, 100}).value();
-    const std::array views{
-        ray::OffscreenView{target, {}, wall.camera, {&wall.item, 1}, {}, only({&green, 1})}};
-    ray::DrawItem screen = wall.item;
-    screen.lit = false;
-    screen.material = wall.material({.colour = target});
-    const std::array draws{screen};
-    ray::FrameInput input{{100, 100}, {}, wall.camera, draws, views};
-    input.lighting = only({&red, 1});
-    const auto seen = wall.renderer->render_and_capture(input).value()->at(50, 50);
-    CHECK(seen[1] > 100);
-    CHECK(seen[0] < 10);
+    // Two offscreen views in one frame, the first with the green light and the second with
+    // the red one.
+    const auto first = wall.renderer->create_render_texture({100, 100}).value();
+    const auto second = wall.renderer->create_render_texture({100, 100}).value();
+    std::array lit_views{ray::OffscreenView{first, {}, wall.camera, {&wall.item, 1}},
+                         ray::OffscreenView{second, {}, wall.camera, {&wall.item, 1}}};
+    lit_views[0].lighting = only({&green, 1});
+    lit_views[1].lighting = only({&red, 1});
+    for (const auto& [target, channel] : {std::pair{first, 1U}, std::pair{second, 0U}}) {
+        ray::DrawItem screen = wall.item;
+        screen.lit = false;
+        screen.material = wall.material({.colour = target});
+        const std::array draws{screen};
+        ray::FrameInput input{{100, 100}, {}, wall.camera, draws, lit_views};
+        const auto seen = wall.renderer->render_and_capture(input).value()->at(50, 50);
+        CHECK(seen.at(channel) > 100);
+        CHECK(seen.at(1 - channel) < 10);
+    }
     check_no_validation_messages(*wall.renderer);
 }
 
@@ -326,12 +331,23 @@ TEST_CASE("A model is loaded once, drawn, picked, and reloaded when its file cha
     input.lighting = even;
     CHECK(input.draws.size() == 2);
     CHECK(asked == 1);
-    CHECK(renderer->stats().textures == 1);
+    CHECK(renderer->stats().textures == 2);
     const Image image = *renderer->render_and_capture(input).value();
     CHECK(image.at(35, 50)[0] > 100); // Red on the left, green on the right.
     CHECK(image.at(35, 50)[1] < 60);
     CHECK(image.at(65, 50)[1] > 100);
     CHECK(image.at(65, 50)[0] < 60);
+
+    // The normal map says "flat", so light from the left and from the right are mirror
+    // images of each other.
+    ray::Light sun;
+    sun.direction = normalise(Vec3{-0.4F, 0.0F, -1.0F});
+    input.lighting = only({&sun, 1});
+    const int from_right = renderer->render_and_capture(input).value()->at(65, 50)[1];
+    sun.direction.x = -sun.direction.x;
+    const int from_left = renderer->render_and_capture(input).value()->at(34, 50)[0];
+    CHECK(from_right > 30);
+    CHECK(std::abs(from_right - from_left) < 10);
 
     const ScenePicker picker(&models);
     const geometry::Ray ray{{5.5F, 1.5F, 3.0F}, {0.0F, 0.0F, -1.0F}};

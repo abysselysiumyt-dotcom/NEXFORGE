@@ -6,7 +6,7 @@ line, so that Git can show and merge changes.
 ```json
 {
   "format": "nexforge-scene",
-  "version": 1,
+  "version": 2,
   "entities": [
     {
       "id": "2b94e7d1c0683f5a8e17b3d62f4ca905",
@@ -15,7 +15,7 @@ line, so that Git can show and merge changes.
       "position": [-0.9, 0.5, 0],
       "rotation": [0, 0, 0, 1],
       "scale": [1, 1, 1],
-      "shape": { "type": "cube", "colour": [0.9, 0.28, 0.05] }
+      "shape": { "type": "cube", "colour": [0.9, 0.28, 0.05], "metallic": 0, "roughness": 0.6, "glow": 0 }
     }
   ]
 }
@@ -29,10 +29,22 @@ line, so that Git can show and merge changes.
 | `position` | X, Y, Z in metres, relative to the parent | `[0, 0, 0]` |
 | `rotation` | Quaternion X, Y, Z, W of length 1 | `[0, 0, 0, 1]` |
 | `scale` | X, Y, Z factors. Negative ones mirror. | `[1, 1, 1]` |
-| `shape` | `type` is `cube`, `sphere` or `plane`; `colour` is linear red, green, blue | Not visible |
+| `shape` | `type` is `cube`, `sphere` or `plane`; `colour` is linear red, green, blue; `metallic` and `roughness` are from 0 to 1; `glow` is how much light of its colour it gives off | No shape |
+| `light` | `type` is `directional`, which shines along the entity's -Z axis, or `point`; `colour`; `strength` | No light |
+| `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
 
 Siblings are ordered as in the file. NEXFORGE writes parents before their children, but
 reads any order. Unknown fields are errors, since they would be lost on the next save.
+
+Within `shape` and `light`, only `type` is needed. The others start as white, 0, 0.6, 0 and
+a strength of 1.
+
+## Versions
+
+| Version | Since | Change |
+| --- | --- | --- |
+| 1 | Foundation 0.1, step 3 | |
+| 2 | Foundation 0.1, step 7 | `light`, `model`, and `metallic`, `roughness` and `glow` of shapes |
 
 ## Changing the format
 

@@ -2,7 +2,7 @@
 
 ## Only the founder can do these
 
-1. Use Studio on a real PC, and record the GPU (`check_gpu.bat` or
+1. Use Studio on a real PC, import a model, and record the GPU (`check_gpu.bat` or
    `nexforge_shapes --list-gpus`) in [BUILD_STATUS.md](BUILD_STATUS.md).
 2. Create the GitHub repository, push, and check that CI passes. The Visual Studio
    build has never been run.
@@ -12,28 +12,24 @@ Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a 
 objects, saves it and opens it again, without help (step 4), and arranges it without typing a
 number (step 5). Note where they hesitate.
 
-## Next: Foundation 0.1, step 7 (models, textures, materials and lights)
+## Next: Foundation 0.1, step 8 (physics, Play and Stop)
 
-The largest step so far. Each item is one pull request with its tests.
+1. **Jolt Physics** (MIT) behind an adapter of our own in `modules/physics`. No Jolt types in
+   public headers.
+   *Test:* a ball falls as far as the formula says; a stack of boxes comes to rest.
+2. **Components:** a body (fixed or moving, mass, friction, bounce) and a collider (box,
+   sphere, plane, convex hull of a model). Scene format 3.
+3. **Fixed time step**, independent of the frame rate, with interpolation for drawing.
+   *Test:* the same scene gives the same result at 30 and at 144 frames per second.
+4. **Play and Stop** in Studio, on a copy of the scene.
+   *Test:* after Stop, the scene is byte for byte what it was, and undo still works.
+5. **Studio:** edit the components, and show the colliders.
 
-1. **Choose a glTF loader:** fastgltf (MIT) or cgltf (MIT). Record it as ADR-0022. Files come
-   from strangers, so feed it damaged ones under the sanitizers.
-2. **Images:** read PNG and JPEG with stb_image, make mipmaps, and choose sRGB or linear by
-   use. This replaces our own PNG code where reading is needed.
-3. **Materials in Ray:** base colour, metallic, roughness, normal map, occlusion, emission.
-   Per-object data no longer fits in push constants (ADR-0012), so this needs buffers and
-   descriptor sets.
-4. **Lights:** directional and point lights as components; physically based shading; tone
-   mapping. Remove the fixed preview light.
-   *Test:* a white furnace test; the reference spheres of the glTF sample models.
-5. **Import** a GLB into `assets/` and use it in scenes through a stable asset ID. Scene format
-   version 2, which still reads version 1.
-   *Test:* moving or renaming the source file does not break scenes.
-6. **Studio:** drag a model from the files panel into the viewport; edit materials and lights
-   in the inspector.
-7. **Picking and outlines** for detailed models (see ADR-0018).
+Step 8 is done when acceptance test 3 of the [roadmap](../roadmap.md) passes.
 
-Step 7 is done when a Khronos sample model looks like its reference picture, on Windows and
-Linux.
+## Left over from step 7
 
-Then comes step 8: physics, and Play and Stop.
+- Acceptance test 2 compares with a reference picture automatically. This needs a picture of
+  the surroundings (environment map), since the references have one.
+- Shadows for the sun. Planned for 0.5, but scenes look flat without them, so consider a
+  simple version earlier.

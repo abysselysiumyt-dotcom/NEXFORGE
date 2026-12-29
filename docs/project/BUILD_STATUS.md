@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 2026-12-28. Add a row when you test another configuration. Do not remove
+Last updated: 2026-12-29. Add a row when you test another configuration. Do not remove
 "not tested" rows until someone has tested them.
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (109 cases), GPU (35), window (4) and
+All with warnings as errors. "All" means the unit (121 cases), GPU (45), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -25,6 +25,10 @@ Linux and as a Windows program in Wine.
 
 A project made with the Windows program opened unchanged on Linux and the other way round.
 Studio was ended with `kill -9` during work, and offered the unsaved scene at the next start.
+
+The loader read nine Khronos sample models. More than 250,000 damaged versions of them were
+read under the sanitizers without a fault. Their pictures were compared with those of Khronos
+by eye only: shapes, textures and materials agree, reflections are plainer.
 
 Speed was not benchmarked, because a software GPU says nothing about real ones.
 
