@@ -767,3 +767,20 @@ TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
     session.press({Key::F5});
     check_no_validation_messages(*session.renderer);
 }
+
+TEST_CASE("Every part of the interface can be drawn at every size of text") {
+    for (const float scale : {1.0F, 1.5F, 2.5F}) {
+        editor::StudioDesc desc;
+        desc.scale = scale;
+        Session session(desc);
+        session.studio->document().select(
+            session.document().scene().id(session.document().scene().children({})[1]));
+        session.press({Key::K});
+        for (const ray::Extent extent :
+             {ray::Extent{1920, 1080}, ray::Extent{640, 400}, ray::Extent{60, 40}}) {
+            session.extent = extent;
+            session.frames(4);
+        }
+        check_no_validation_messages(*session.renderer);
+    }
+}

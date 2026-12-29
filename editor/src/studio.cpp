@@ -17,6 +17,7 @@
 // For arranging the panels the first time. ImGui has no public way to do that.
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <functional>
@@ -968,11 +969,16 @@ void Studio::Impl::draw_layout() {
         ImGui::DockBuilderRemoveNode(root);
         ImGui::DockBuilderAddNode(root, ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(root, ImGui::GetMainViewport()->WorkSize);
+        // Wide enough for their contents, whatever the size of the text.
+        const float total = ImGui::GetMainViewport()->WorkSize.x / ui::px(1.0F);
+        const auto part = [](float wanted, float space) {
+            return std::clamp(wanted / std::max(space, 1.0F), 0.12F, 0.40F);
+        };
         ImGuiID centre = root;
-        const ImGuiID left =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.17F, nullptr, &centre);
-        const ImGuiID right =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.285F, nullptr, &centre);
+        const ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, part(235.0F, total),
+                                                         nullptr, &centre);
+        const ImGuiID right = ImGui::DockBuilderSplitNode(
+            centre, ImGuiDir_Right, part(335.0F, total - 235.0F), nullptr, &centre);
         const ImGuiID bottom =
             ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.31F, nullptr, &centre);
         ImGui::DockBuilderDockWindow("Hierarchy", left);

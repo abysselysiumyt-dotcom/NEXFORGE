@@ -1,6 +1,7 @@
 {
   "format": "nexforge-scene",
-  "version": 3,
+  "version": 4,
+  "timeline": { "length": 5, "loop": true },
   "entities": [
     {
       "id": "d6503a0f027b5bff97abaad0a069cd48",

@@ -26,6 +26,14 @@ constexpr float row_height = 26.0F;
 /// Keys land on multiples of this, unless Ctrl is held.
 constexpr float grid = 0.05F;
 
+/// Goes on in the same line, or begins a new one if there is not enough room.
+void same_line_if_fits(float gap, float width) {
+    ImGui::SameLine(0.0F, gap);
+    if (ImGui::GetContentRegionAvail().x < width) {
+        ImGui::NewLine();
+    }
+}
+
 float snapped(float time) { return ImGui::GetIO().KeyCtrl ? time : std::round(time / grid) * grid; }
 
 /// The distance between two labels, so that they do not touch.
@@ -279,7 +287,7 @@ void TimelinePanel::draw_toolbar(Document& document, float time, bool locked) {
     }
     ImGui::SetItemTooltip("How long the animation is");
 
-    ImGui::SameLine(0.0F, px(14.0F));
+    same_line_if_fits(px(14.0F), px(216.0F));
     const bool some = !document.selected().empty();
     ImGui::BeginDisabled(!some);
     if (ui::text_button(icon::key_add, "Add key",
@@ -325,7 +333,7 @@ void TimelinePanel::draw_toolbar(Document& document, float time, bool locked) {
     }
 
     if (!selected_.empty()) {
-        ImGui::SameLine(0.0F, px(14.0F));
+        same_line_if_fits(px(14.0F), px(190.0F));
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", selected_.size() == 1
                                       ? "1 key"
