@@ -7,8 +7,8 @@ India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
 > **Status: very early.** NEXFORGE Studio can build scenes from simple shapes
-> and imported glTF models, light them, and keep them in projects. There are no shadows,
-> physics, animation or scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
+> and imported glTF models, light them, and play them with physics. There are no shadows,
+> animation or scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
 > exactly what works.
 
 ![NEXFORGE Studio](docs/images/studio.png)
@@ -45,6 +45,8 @@ button. [All controls](editor/README.md). If it does not start,
 `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
+To see physics, open the folder `examples/projects/tower` as a project and press F5.
+
 To try the import, make a model with `python3 examples/models/make_rocket.py rocket.glb`, or
 export one from Blender as GLB. In Studio, create a project and choose Create > Import model.
 
@@ -58,7 +60,9 @@ export one from Blender as GLB. In Studio, create a project and choose Create > 
 | `engine/project` | Project folders, paths inside them, and IDs of imported files |
 | `engine/scene` | Entities, hierarchy, scene files, cameras |
 | `engine/platform` | Windows, input, system folders |
+| `modules/physics` | Falling and colliding, with Jolt Physics |
 | `modules/ray` | NEXFORGE Ray, the renderer |
+| `modules/scene_physics` | Plays a scene with physics |
 | `modules/scene_renderer` | Draws a scene with Ray |
 | `editor` | NEXFORGE Studio |
 | `examples` | Small programs that use the engine |

@@ -5,7 +5,7 @@ Last updated: 2026-12-29. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (121 cases), GPU (45), window (4) and
+All with warnings as errors. "All" means the unit (134 cases), GPU (45), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -30,7 +30,11 @@ The loader read nine Khronos sample models. More than 250,000 damaged versions o
 read under the sanitizers without a fault. Their pictures were compared with those of Khronos
 by eye only: shapes, textures and materials agree, reflections are plainer.
 
-Speed was not benchmarked, because a software GPU says nothing about real ones.
+One physics step takes 1.5 ms on average and 3 ms at worst for a pile of 1,000 boxes, and 15
+and 31 ms for 3,000 (Clang release build, one thread of a cloud server). There are 16.7 ms
+for each step. All builds, also the Windows one, give the same result to the last bit.
+
+The speed of drawing was not measured, because a software GPU says nothing about real ones.
 
 ## Not tested
 

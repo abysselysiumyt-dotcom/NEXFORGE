@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 - Window layer: windows, resizing, and close and key events.
 - Math library, handles that detect use after destruction, and generators for cubes,
   spheres and planes.
+- Physics with Jolt: fixed and moving objects with mass, friction and bounce. The result is
+  the same on every computer.
+- Studio: Play, Pause, Step and Stop; the keys of the tools are shown on their buttons.
+- Scene format 3, with physics.
+- `examples/projects/tower`.
 - Import of glTF 2.0 models (GLB) with textures. Imported files have permanent IDs, so they
   can be moved and renamed.
 - NEXFORGE Ray: metallic-roughness materials, normal maps, mipmaps, directional and point

@@ -38,6 +38,12 @@ These block a public launch, not development.
 - With several objects selected, the inspector shows and changes only the last one.
 - Entities that show nothing and are no lights can only be selected in the hierarchy.
 - Uploading a mesh or texture waits for the GPU. This is fine while loading, but not during play.
+- Moving models are solid as one hull for each part, without dents. A moving cup is closed.
+- Colliders cannot be shown or changed. There are no joints, triggers or player controls.
+- Things that fall off the world fall forever while the scene is played.
+- The inspector shows the values from before Play while a scene is played.
+- Very different masses on top of each other (more than about 1 to 10) make stacks springy.
+- Physics uses one thread. See BUILD_STATUS.md for its speed.
 - There are no shadows and no anti-aliasing.
 - Reflections show only a plain sky and ground, so smooth metals look duller than in other
   programs. An environment picture will fix that.

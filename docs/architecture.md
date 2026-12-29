@@ -9,10 +9,10 @@ behind choices are in [TECHNICAL_DECISIONS.md](project/TECHNICAL_DECISIONS.md).
 examples/, editor/
         |
         v
-modules/scene_renderer
-        |          \
-        v           v
-   modules/ray    engine/scene
+modules/scene_renderer        modules/scene_physics
+        |          \            /          |
+        v           v          v           v
+   modules/ray      engine/scene     modules/physics
         |
         v
 engine/model, engine/geometry, engine/platform (interface only)
@@ -32,6 +32,9 @@ An arrow means "may use". Nothing may use something above it.
   knows nothing about drawing.
 - **modules/scene_renderer** turns a scene into a list of things to draw, loads the models
   that it uses, and finds out what is under the mouse.
+- **modules/physics** moves bodies. It is the only place that knows Jolt Physics.
+- **modules/scene_physics** plays a scene: it makes bodies from entities, and moves the
+  entities along with them.
 - **engine/platform** has two CMake targets. `nexforge::platform_api` holds just the
   interfaces. `nexforge::platform` is the GLFW implementation.
 - **modules/ray** uses `platform_api`, so rendering works without a window library.
@@ -131,6 +134,20 @@ screen with the Khronos PBR Neutral tone mapper. Every object is lit by every li
 
 The tests compare this with physics. The most useful one is the "white furnace": a white
 object in even light must be invisible, whatever its roughness.
+
+## Playing
+
+`ScenePlayer` works on a copy of the scene, so there is nothing to restore afterwards. It
+always simulates in steps of 1/60 s. For pictures in between, it shows moving things between
+their last two places, which is up to one step behind.
+
+An entity with a body is solid in the form of its shape and model. A box or a sphere stays
+one if its scale allows it, everything else becomes a convex hull. Fixed models use their
+exact triangles, moving ones one hull for each part.
+
+Jolt is built without instructions that older computers lack, and in its mode for equal
+results everywhere. A test compares the end of a messy pile-up with a stored number, to the
+last bit.
 
 ## Studio
 

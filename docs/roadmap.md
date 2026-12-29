@@ -19,8 +19,8 @@ A reliable small prototype.
 | 5 | Selection, move, rotate and scale tools | Done |
 | 6 | Create, save and open projects | Done |
 | 7 | GLB/glTF import, textures, basic PBR, directional and point lights | Done |
-| 8 | Jolt Physics through an adapter, isolated Play and Stop | **Next** |
-| 9 | Basic profiling view, stability, release | Planned |
+| 8 | Jolt Physics through an adapter, isolated Play and Stop | Done |
+| 9 | Basic profiling view, stability, release | **Next** |
 
 Acceptance tests for 0.1:
 

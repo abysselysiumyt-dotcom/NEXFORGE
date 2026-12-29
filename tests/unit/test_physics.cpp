@@ -276,7 +276,8 @@ TEST_CASE("Scenes play the same at every frame rate, and smoothly") {
         const float last = place(*player, stone).y;
         const float speed = physics::gravity * static_cast<float>(41 + i) / 144.0F;
         player->advance(1.0F / 144.0F);
-        CHECK(last - place(*player, stone).y == doctest::Approx(speed / 144.0F).epsilon(0.08));
+        const float expected = speed / 144.0F; // About 2 cm, too little for doctest::Approx.
+        CHECK(std::abs(last - place(*player, stone).y - expected) < 0.1F * expected);
     }
     // A long pause does not make things jump.
     const float last = place(*player, stone).y;

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-29. Foundation 0.1, steps 1 to 7 of 9 are done.
+Last updated: 2026-12-29. Foundation 0.1, steps 1 to 8 of 9 are done.
 
 ## What works
 
@@ -22,6 +22,7 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 7 of 9 are done.
   handles, along world or local axes, with snapping; a ground grid.
 - Projects: start screen, recent projects, files panel, recovery after a crash.
 - Moving the camera with W, A, S, D, Q and E.
+- Physics: fixed and moving objects, with Play, Pause, Step and Stop.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
 
@@ -30,9 +31,14 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 7 of 9 are done.
 ## What does not exist yet
 
 Everything else. In particular: shadows, reflections of
-surroundings, transparency, animation, physics, profiling, scripting and plugins.
+surroundings, transparency, animation, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-29, eighth.** Step 8: physics and playing. Jolt's thread pool ran out of jobs in
+quick tests, so physics uses one thread for now, which is fast enough. Breaking the code
+showed two weak tests: `doctest::Approx` has an absolute part in its tolerance, so it says
+little about numbers far below 1, and a test pressed Ctrl+Z before looking for the damage.
 
 **2026-12-29, seventh.** Step 7: glTF import, textures, materials, lights, asset IDs, scene
 format 2. The session was interrupted halfway, and its uncommitted work was reviewed and

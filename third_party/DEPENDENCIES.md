@@ -14,6 +14,7 @@ licence texts in `licenses/`.
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.12.0 | release archive | MIT | `engine/scene`, `engine/project`, `editor` | Yes |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | 1.15 | release archive | MIT | `engine/model` | Yes |
 | [stb_image](https://github.com/nothings/stb) | 2.34 | `21866938` | MIT or public domain | `engine/core` | Yes |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | 5.7.0 | `cf16769b` | MIT | `modules/physics` | Yes |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.93.1, docking branch | `144727fa` | MIT | `editor` | In Studio |
 | Roboto Medium font | From the Dear ImGui archive | `144727fa` | Apache-2.0 | `editor` | In Studio |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359` | MIT | `tests` | No |
@@ -21,7 +22,7 @@ licence texts in `licenses/`.
 
 GitHub Actions uses `actions/checkout` (MIT).
 
-Planned but not used yet: Jolt Physics, SQLite.
+Planned but not used yet: SQLite.
 
 ## Changing a dependency
 

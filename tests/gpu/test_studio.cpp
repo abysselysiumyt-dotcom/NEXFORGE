@@ -631,17 +631,24 @@ TEST_CASE("Play drops things, and Stop gives back exactly the scene from before"
     CHECK(height() == doctest::Approx(0.5F).epsilon(0.02));
 
     // Nothing may change the document meanwhile, but the camera works.
+    // Look after every single one, since the last would undo the others.
+    const auto unchanged = [&] {
+        return document.undo_label() == "Move Cube" &&
+               scene::scene_to_text(document.scene()).value() == before;
+    };
     session.press({Key::Delete});
+    CHECK(unchanged());
     session.press({Key::LeftControl, Key::D});
+    CHECK(unchanged());
     session.press({Key::LeftControl, Key::Z});
+    CHECK(unchanged());
     session.studio->on_event(platform::MouseMoved{60.0F, 125.0F}); // The hierarchy.
     session.frames(1);
     session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, true});
     session.frames(1);
     session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, false});
     session.frames(2);
-    CHECK(document.undo_label() == "Move Cube");
-    CHECK(scene::scene_to_text(document.scene()).value() == before);
+    CHECK(unchanged());
     const auto camera = [&] {
         return session.studio->frame(session.extent, 0.0F).value().offscreen_views[0].grid_eye;
     };

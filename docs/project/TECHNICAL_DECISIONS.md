@@ -202,3 +202,24 @@ files that are used. SQLite can come later, as an index that can be rebuilt.
 
 Scenes of format 1 have no lights and must not become black, and beginners should see what
 they build. The first light of the author replaces it.
+
+## ADR-0026: Jolt behind `physics::World`, on one thread
+
+Jolt was chosen by the founder. Its types stay inside `modules/physics/src`, so it could be
+replaced. It is built for equal results on all computers, without AVX, which costs some
+speed. Its thread pool keeps finished jobs until its threads get to run, and ran out of them
+in fast tests. One thread handles about 1,000 touching boxes easily. When games need more,
+write a job system of our own, which the engine needs anyway, and give it to Jolt.
+
+## ADR-0027: Playing works on a copy
+
+The alternative, restoring the scene after Stop, would have to know about everything that
+could have changed. A copy cannot go wrong. It costs memory and a moment at the start for
+very large scenes. Changing the scene while it plays is not possible for now, since it would
+be unclear which of the two is meant.
+
+## ADR-0028: The collider follows from what is seen
+
+Beginners expect a sphere to roll like one without setting anything. Separate colliders,
+which large games need for speed and for invisible walls, can come later as another
+component that takes precedence.
