@@ -282,7 +282,8 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
         fresh.emplace_back(shadow_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT);
     }
     if (clouds.width > 0) {
-        auto image = GpuImage::create(device_, clouds, light_format, drawn_and_read,
+        auto image = GpuImage::create(device_, clouds, light_format,
+                                      drawn_and_read | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                       VK_IMAGE_ASPECT_COLOR_BIT);
         if (!image) {
             return image.error();
@@ -296,6 +297,16 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
     // Shaders may look at them before anything was painted.
     return uploader_.run([&](VkCommandBuffer commands) {
         for (const auto& [image, aspect] : fresh) {
+            if (clouds.width > 0 && image == clouds_->handle()) {
+                // New memory can hold numbers that are not even valid.
+                transition(vk, commands, image, use::nothing, use::transfer_target);
+                const VkClearColorValue clear{{0.0F, 0.0F, 0.0F, 1.0F}};
+                const VkImageSubresourceRange range{aspect, 0, 1, 0, 1};
+                vk.vkCmdClearColorImage(commands, image, use::transfer_target.layout, &clear, 1,
+                                        &range);
+                transition(vk, commands, image, use::transfer_target, use::sampling);
+                continue;
+            }
             transition(vk, commands, image, use::nothing, use::sampling, aspect);
         }
     });

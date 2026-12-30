@@ -101,6 +101,10 @@ void main() {
     if (view.clouds.y > 0.0) {
         const vec2 place = (in_point * 0.5 + 0.5) * view.cloud_picture.zw;
         const vec2 half_texel = 0.5 / vec2(textureSize(cloud_picture, 0));
+        // Only a part of the image is painted. Beyond it can be anything, so stay clear of it by
+        // more than the GPU's error in blending.
+        const vec2 low = half_texel * 1.2;
+        const vec2 high = view.cloud_picture.zw - low;
         // Each pixel of the clouds began at another distance, so their neighbours together
         // are smoother.
         vec4 clouds = vec4(0.0);
@@ -108,8 +112,7 @@ void main() {
             const vec2 offset = vec2(i % 3 - 1, i / 3 - 1);
             const float weight = (2.0 - abs(offset.x)) * (2.0 - abs(offset.y)) / 16.0;
             clouds += weight * textureLod(cloud_picture,
-                                          clamp(place + offset * 2.6 * half_texel, half_texel,
-                                                view.cloud_picture.zw - half_texel), 0.0);
+                                          clamp(place + offset * 2.6 * half_texel, low, high), 0.0);
         }
         light = light * clouds.a + clouds.rgb;
     }
