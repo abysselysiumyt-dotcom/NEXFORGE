@@ -26,8 +26,8 @@ constexpr Vec3 white{1.0F, 1.0F, 1.0F};
 ray::Lighting only(std::span<const ray::Light> lights) {
     ray::Lighting lighting;
     lighting.lights = lights;
-    lighting.sky = none;
-    lighting.ground = none;
+    lighting.ambient_sky = none;
+    lighting.ambient_ground = none;
     return lighting;
 }
 
@@ -82,8 +82,8 @@ TEST_CASE("A white object in even light cannot be told from it") {
     const auto sphere = renderer->create_mesh(geometry::make_sphere()).value();
     const Mat4 camera = scene::OrbitCamera({}, 1.6F, 0.0F, 0.0F).view_projection(1.0F);
     ray::Lighting even;
-    even.sky = {0.5F, 0.5F, 0.5F};
-    even.ground = even.sky;
+    even.ambient_sky = {0.5F, 0.5F, 0.5F};
+    even.ambient_ground = even.ambient_sky;
     for (const float metallic : {0.0F, 1.0F}) {
         for (const float roughness : {0.0F, 0.3F, 0.6F, 1.0F}) {
             ray::DrawItem item{sphere, {}, white};
@@ -275,8 +275,8 @@ TEST_CASE("Metal, roughness, occlusion and glow come from the right channels") {
             .value();
     };
     ray::Lighting even;
-    even.sky = {0.5F, 0.5F, 0.5F};
-    even.ground = even.sky;
+    even.ambient_sky = {0.5F, 0.5F, 0.5F};
+    even.ambient_ground = even.ambient_sky;
 
     wall.item.material = wall.material({.occlusion = plain({128, 255, 255, 255})});
     CHECK(light_at(wall.capture(even), 50, 50) == doctest::Approx(shown(0.251F)).epsilon(0.03));
@@ -323,8 +323,8 @@ TEST_CASE("A model is loaded once, drawn, picked, and reloaded when its file cha
     REQUIRE(scene.set_local(second, {{5.0F, 0.0F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}).ok());
 
     ray::Lighting even;
-    even.sky = {0.5F, 0.5F, 0.5F};
-    even.ground = even.sky;
+    even.ambient_sky = {0.5F, 0.5F, 0.5F};
+    even.ambient_ground = even.ambient_sky;
     const Mat4 camera =
         scene::OrbitCamera({0.0F, 1.0F, 0.0F}, 4.0F, 0.0F, 0.0F).view_projection(1.0F);
     ray::FrameInput input{{100, 100}, {}, camera, scene_renderer->collect(scene).draws};

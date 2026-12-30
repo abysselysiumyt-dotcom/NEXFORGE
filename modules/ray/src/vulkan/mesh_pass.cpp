@@ -18,6 +18,7 @@ constexpr VkShaderStageFlags constant_stages =
 
 Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const SceneBuffers& scene,
                                                    const MaterialStore& materials,
+                                                   VkDescriptorSetLayout environment,
                                                    VkFormat colour_format) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<MeshPass> pass(new MeshPass(device, colour_format));
@@ -29,8 +30,9 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
     const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
-    const VkPushConstantRange constants{constant_stages, 0, sizeof(std::uint32_t)};
-    const std::array set_layouts{scene.descriptor_layout(), materials.descriptor_layout()};
+    const VkPushConstantRange constants{constant_stages, 0, 2 * sizeof(std::uint32_t)};
+    const std::array set_layouts{scene.descriptor_layout(), materials.descriptor_layout(),
+                                 environment};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layout_info.setLayoutCount = static_cast<std::uint32_t>(set_layouts.size());
@@ -131,7 +133,7 @@ MeshPass::~MeshPass() {
 }
 
 void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorSet scene,
-                      std::uint32_t view, std::uint32_t first_object,
+                      VkDescriptorSet environment, std::uint32_t view, std::uint32_t first_object,
                       std::span<const ResolvedDraw> draws) const {
     const VolkDeviceTable& vk = device_.vk();
     const VkViewport viewport{
@@ -143,6 +145,8 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
     vk.vkCmdSetScissor(commands, 0, 1, &scissor);
     vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &scene, 0,
                                nullptr);
+    vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 2, 1,
+                               &environment, 0, nullptr);
     vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(view), &view);
 
     const GpuMaterial* bound_material = nullptr;

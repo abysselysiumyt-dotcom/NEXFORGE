@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/editor/keyframes.hpp"
 
+#include "nexforge/scene/sky.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -82,6 +84,13 @@ AnimationComponent make_preset(Preset preset, const scene::Transform& rest, floa
             const float part = static_cast<float>(step) / 4.0F;
             changed.rotation =
                 normalise(axis_angle({0.0F, 1.0F, 0.0F}, radians(360.0F) * part) * rest.rotation);
+            animation.set_key(Channel::Rotation, at(part), changed, scene::Easing::Linear);
+        }
+        break;
+    case Preset::Day:
+        for (int step = 0; step <= 4; ++step) {
+            const float part = static_cast<float>(step) / 4.0F;
+            changed.rotation = normalise(scene::sky_rotation(12.0F + 24.0F * part) * rest.rotation);
             animation.set_key(Channel::Rotation, at(part), changed, scene::Easing::Linear);
         }
         break;

@@ -3,6 +3,7 @@
 
 #include "commands.hpp"
 #include "nexforge/scene/scene_file.hpp"
+#include "nexforge/scene/sky.hpp"
 
 #include <algorithm>
 #include <array>
@@ -60,13 +61,13 @@ Document::Document() {
     const Entity ground = scene_.create("Ground");
     const Entity cube = scene_.create("Cube");
     scene::Components floor;
-    floor.shape = scene::ShapeComponent{scene::Shape::Plane, {0.32F, 0.34F, 0.38F}};
+    floor.shape = scene::ShapeComponent{scene::Shape::Plane, {0.22F, 0.23F, 0.25F}, 0.0F, 0.85F};
     floor.body = scene::BodyComponent{scene::BodyComponent::Type::Fixed};
     scene::Components box;
     box.shape = scene::ShapeComponent{scene::Shape::Cube, {0.90F, 0.28F, 0.05F}};
     box.body = scene::BodyComponent{scene::BodyComponent::Type::Moving};
     const Status results[] = {
-        scene_.set_local(ground, {{}, {}, {10.0F, 1.0F, 10.0F}}),
+        scene_.set_local(ground, {{}, {}, {40.0F, 1.0F, 40.0F}}),
         scene_.set_components(ground, floor),
         scene_.set_local(cube, {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}),
         scene_.set_components(cube, box),
@@ -74,6 +75,7 @@ Document::Document() {
     for (const Status& result : results) {
         NF_VERIFY(result.ok(), "the default scene is valid");
     }
+    scene::add_sky(scene_);
 }
 
 Document::Document(Document&&) noexcept = default;
@@ -228,6 +230,15 @@ Result<EntityId> Document::create(std::string name, const scene::Components& com
                                       scene_.children(parent_entity).size());
     const EntityId id = subtree.root();
     execute(make_create_command(std::move(label), std::move(subtree)));
+    return id;
+}
+
+EntityId Document::create_sky() {
+    scene::Scene made;
+    Subtree subtree = Subtree::copy_from(made, scene::add_sky(made));
+    subtree.set_index(scene_.children({}).size());
+    const EntityId id = subtree.root();
+    execute(make_create_command("Create Sky", std::move(subtree)));
     return id;
 }
 
@@ -443,10 +454,13 @@ Status Document::set_components(EntityId id, const scene::Components& components
     NF_RETURN_IF_ERROR(components.check());
     const scene::Components before = scene_.components(entity.value());
     if (components != before) {
-        const char* what = components.shape != before.shape   ? "shape"
-                           : components.light != before.light ? "light"
-                           : components.body != before.body   ? "physics"
-                                                              : "model";
+        const char* what = components.shape != before.shape     ? "shape"
+                           : components.light != before.light   ? "light"
+                           : components.body != before.body     ? "physics"
+                           : components.sky != before.sky       ? "sky"
+                           : components.clouds != before.clouds ? "clouds"
+                           : components.fog != before.fog       ? "fog"
+                                                                : "model";
         const scene::Transform& local = scene_.local(entity.value());
         execute(
             make_state_command(std::format("Change {} of {}", what, scene_.name(entity.value())),

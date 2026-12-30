@@ -114,14 +114,48 @@ struct Light {
     /// looks white. A point light of strength 1 does the same at a distance of 1 m, and
     /// gets weaker with the square of the distance.
     Vec3 strength{1.0F, 1.0F, 1.0F};
+    /// Things throw shadows in this light. Only for directional lights, and only the
+    /// strongest of those can have them. Needs a camera with perspective.
+    bool shadows = false;
+};
+
+/// A layer of clouds in the sky. Heights are in metres above the ground.
+struct Clouds {
+    float coverage = 0.5F; ///< 0 is a clear sky, 1 is covered.
+    float density = 1.0F;  ///< How little light gets through. 1 is usual.
+    float height = 1500.0F;
+    float thickness = 1800.0F;
+    Vec2 drift; ///< Along X and Z. The clouds look as if the camera had moved this far.
+};
+
+/// Air around the planet, whose ground is at a height of 0. It makes the sky blue, and red
+/// when the sun is low. All other light from above then comes from it, too.
+struct Sky {
+    /// Which of the lights is the sun and which is the moon. Both must be directional.
+    /// Their strengths count above the air, which swallows more of it the lower they are.
+    std::optional<std::size_t> sun = {};
+    std::optional<std::size_t> moon = {};
+    float brightness = 1.0F; ///< Of the sky alone.
+    float stars = 1.0F;      ///< Their brightness at night.
+    std::optional<Clouds> clouds = {};
+};
+
+/// Mist that gets thinner with height.
+struct Fog {
+    Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Multiplied with the light around it.
+    /// At a height of 0. In a density of 0.01, 100 m let a bit more than a third through.
+    float density = 0.002F;
+    float falloff = 0.02F; ///< How much thinner it gets per metre up.
 };
 
 struct Lighting {
     std::span<const Light> lights;
-    /// Light from all around: from above and from below.
-    Vec3 sky{0.32F, 0.34F, 0.38F};
-    Vec3 ground{0.16F, 0.15F, 0.14F};
+    /// Light from all around: from above and from below. A Sky replaces both.
+    Vec3 ambient_sky{0.32F, 0.34F, 0.38F};
+    Vec3 ambient_ground{0.16F, 0.15F, 0.14F};
     float exposure = 1.0F; ///< Multiplies everything.
+    std::optional<Sky> sky = {};
+    std::optional<Fog> fog = {};
 };
 
 struct DrawItem {

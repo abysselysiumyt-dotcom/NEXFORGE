@@ -20,10 +20,9 @@ struct ResolvedDraw {
 /// Draws opaque meshes with depth testing, materials and lights.
 class MeshPass {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<MeshPass>> create(const Device& device,
-                                                                  const SceneBuffers& scene,
-                                                                  const MaterialStore& materials,
-                                                                  VkFormat colour_format);
+    [[nodiscard]] static Result<std::unique_ptr<MeshPass>>
+    create(const Device& device, const SceneBuffers& scene, const MaterialStore& materials,
+           VkDescriptorSetLayout environment, VkFormat colour_format);
 
     MeshPass(const MeshPass&) = delete;
     MeshPass& operator=(const MeshPass&) = delete;
@@ -37,7 +36,7 @@ class MeshPass {
     /// attachment that was cleared to 0. `scene` holds the uploaded data, in which the view
     /// is number `view` and the draws begin at object `first_object`.
     void record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorSet scene,
-                std::uint32_t view, std::uint32_t first_object,
+                VkDescriptorSet environment, std::uint32_t view, std::uint32_t first_object,
                 std::span<const ResolvedDraw> draws) const;
 
   private:

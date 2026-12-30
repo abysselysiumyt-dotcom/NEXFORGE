@@ -27,8 +27,23 @@ const char* icon_of(const scene::Components& components) {
         return icon::model;
     }
     if (components.light) {
-        return components.light->type == scene::LightComponent::Type::Point ? icon::lamp
-                                                                            : icon::sun;
+        switch (components.light->type) {
+        case scene::LightComponent::Type::Point:
+            return icon::lamp;
+        case scene::LightComponent::Type::Moon:
+            return icon::moon;
+        case scene::LightComponent::Type::Directional:
+            return icon::sun;
+        }
+    }
+    if (components.sky) {
+        return icon::sky;
+    }
+    if (components.clouds) {
+        return icon::clouds;
+    }
+    if (components.fog) {
+        return icon::fog;
     }
     if (components.shape) {
         switch (components.shape->shape) {
@@ -84,6 +99,13 @@ std::optional<NewEntity> draw_create_items() {
     scene::Components lamp;
     lamp.light =
         scene::LightComponent{scene::LightComponent::Type::Point, {1.0F, 0.9F, 0.75F}, 3.0F};
+    scene::Components moon;
+    moon.light =
+        scene::LightComponent{scene::LightComponent::Type::Moon, {0.62F, 0.76F, 1.0F}, 0.4F};
+    scene::Components clouds;
+    clouds.clouds = scene::CloudsComponent{};
+    scene::Components fog;
+    fog.fog = scene::FogComponent{};
     const Quat from_the_side = quat_from_euler({radians(-50.0F), radians(30.0F), 0.0F});
 
     std::optional<NewEntity> chosen;
@@ -97,7 +119,15 @@ std::optional<NewEntity> draw_create_items() {
     item({"Sphere", shape(scene::Shape::Sphere), {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}});
     item({"Plane", shape(scene::Shape::Plane), {}});
     ImGui::Separator();
+    const std::string whole_sky = std::string(icon::sky) + "   Sky";
+    if (ImGui::MenuItem(whole_sky.c_str())) {
+        chosen = NewEntity{"Sky", {}, {}, true};
+    }
+    ImGui::SetItemTooltip("With a sun, a moon, clouds and fog");
     item({"Sun", sun, {{-1.5F, 2.2F, 0.0F}, from_the_side, {1.0F, 1.0F, 1.0F}}});
+    item({"Moon", moon, {{1.5F, 2.2F, 0.0F}, from_the_side, {1.0F, 1.0F, 1.0F}}});
+    item({"Clouds", clouds, {}});
+    item({"Fog", fog, {}});
     item({"Lamp", lamp, {{1.0F, 2.0F, 1.5F}, {}, {1.0F, 1.0F, 1.0F}}});
     ImGui::Separator();
     item({"Empty", {}, {}});
@@ -105,6 +135,10 @@ std::optional<NewEntity> draw_create_items() {
 }
 
 void create(Document& document, NewEntity what, EntityId parent) {
+    if (what.whole_sky) {
+        document.create_sky();
+        return;
+    }
     const auto& shape = what.components.shape;
     if (parent.valid()) {
         what.place.position = {};

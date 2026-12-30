@@ -30,7 +30,8 @@ struct LightName {
     std::string_view name;
 };
 constexpr std::array light_names{LightName{LightComponent::Type::Directional, "directional"},
-                                 LightName{LightComponent::Type::Point, "point"}};
+                                 LightName{LightComponent::Type::Point, "point"},
+                                 LightName{LightComponent::Type::Moon, "moon"}};
 struct BodyName {
     BodyComponent::Type type;
     std::string_view name;
@@ -153,6 +154,19 @@ Status read_number(const Json& object, const char* field, const std::string& whe
     return {};
 }
 
+/// The same for true or false.
+Status read_flag(const Json& object, const char* field, const std::string& where, bool& out) {
+    const auto found = object.find(field);
+    if (found == object.end()) {
+        return {};
+    }
+    if (!found->is_boolean()) {
+        return problem(where + "." + field, "should be true or false");
+    }
+    out = found->get<bool>();
+    return {};
+}
+
 template <typename Id>
 Result<Id> read_id(const Json& object, const char* field, const std::string& where) {
     const auto found = object.find(field);
@@ -217,6 +231,40 @@ Status read_keys(const Json& animation, const char* channel, const std::string& 
     return {};
 }
 
+/// The parts of the sky.
+Status read_environment(const Json& object, const std::string& where, Components& out) {
+    if (const auto found = object.find("sky"); found != object.end()) {
+        const std::string place = where + ".sky";
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"brightness", "stars"}));
+        SkyComponent& sky = out.sky.emplace();
+        NF_RETURN_IF_ERROR(read_number(*found, "brightness", place, sky.brightness));
+        NF_RETURN_IF_ERROR(read_number(*found, "stars", place, sky.stars));
+    }
+    if (const auto found = object.find("clouds"); found != object.end()) {
+        const std::string place = where + ".clouds";
+        NF_RETURN_IF_ERROR(
+            check_fields(*found, place,
+                         {"coverage", "density", "height", "thickness", "wind", "wind_direction"}));
+        CloudsComponent& clouds = out.clouds.emplace();
+        NF_RETURN_IF_ERROR(read_number(*found, "coverage", place, clouds.coverage));
+        NF_RETURN_IF_ERROR(read_number(*found, "density", place, clouds.density));
+        NF_RETURN_IF_ERROR(read_number(*found, "height", place, clouds.height));
+        NF_RETURN_IF_ERROR(read_number(*found, "thickness", place, clouds.thickness));
+        NF_RETURN_IF_ERROR(read_number(*found, "wind", place, clouds.wind));
+        NF_RETURN_IF_ERROR(read_number(*found, "wind_direction", place, clouds.wind_direction));
+    }
+    if (const auto found = object.find("fog"); found != object.end()) {
+        const std::string place = where + ".fog";
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"colour", "density", "height"}));
+        FogComponent& fog = out.fog.emplace();
+        NF_RETURN_IF_ERROR(
+            read_numbers(*found, "colour", place, {&fog.colour.x, &fog.colour.y, &fog.colour.z}));
+        NF_RETURN_IF_ERROR(read_number(*found, "density", place, fog.density));
+        NF_RETURN_IF_ERROR(read_number(*found, "height", place, fog.height));
+    }
+    return {};
+}
+
 Status read_components(const Json& object, const std::string& where, Components& out) {
     if (const auto found = object.find("shape"); found != object.end()) {
         const std::string place = where + ".shape";
@@ -236,16 +284,17 @@ Status read_components(const Json& object, const std::string& where, Components&
     }
     if (const auto found = object.find("light"); found != object.end()) {
         const std::string place = where + ".light";
-        NF_RETURN_IF_ERROR(check_fields(*found, place, {"type", "colour", "strength"}));
+        NF_RETURN_IF_ERROR(check_fields(*found, place, {"type", "colour", "strength", "shadows"}));
         const LightName* type = find_type(*found, light_names);
         if (type == nullptr) {
-            return problem(place + ".type", R"(should be "directional" or "point")");
+            return problem(place + ".type", R"(should be "directional", "point" or "moon")");
         }
         LightComponent& light = out.light.emplace();
         light.type = type->type;
         NF_RETURN_IF_ERROR(read_numbers(*found, "colour", place,
                                         {&light.colour.x, &light.colour.y, &light.colour.z}));
         NF_RETURN_IF_ERROR(read_number(*found, "strength", place, light.strength));
+        NF_RETURN_IF_ERROR(read_flag(*found, "shadows", place, light.shadows));
     }
     if (object.contains("model")) {
         const auto id = read_id<AssetId>(object, "model", where);
@@ -278,6 +327,7 @@ Status read_components(const Json& object, const std::string& where, Components&
             out.animation = std::move(animation);
         }
     }
+    NF_RETURN_IF_ERROR(read_environment(object, where, out));
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
 }
@@ -293,9 +343,10 @@ struct EntityRecord {
 };
 
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
-    NF_RETURN_IF_ERROR(check_fields(object, where,
-                                    {"id", "name", "parent", "position", "rotation", "scale",
-                                     "shape", "light", "model", "body", "animation"}));
+    NF_RETURN_IF_ERROR(
+        check_fields(object, where,
+                     {"id", "name", "parent", "position", "rotation", "scale", "shape", "light",
+                      "model", "body", "animation", "sky", "clouds", "fog"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -455,11 +506,11 @@ Result<std::string> scene_to_text(const Scene& scene) {
                             text_of(shape->roughness), text_of(shape->glow));
         }
         if (const auto& light = components.light) {
-            const bool point = light->type == LightComponent::Type::Point;
+            const auto type = std::ranges::find(light_names, light->type, &LightName::type);
             text += std::format(",\n      \"light\": {{ \"type\": \"{}\", \"colour\": {}, "
-                                "\"strength\": {} }}",
-                                light_names.at(point ? 1 : 0).name, text_of(light->colour),
-                                text_of(light->strength));
+                                "\"strength\": {}, \"shadows\": {} }}",
+                                type->name, text_of(light->colour), text_of(light->strength),
+                                light->shadows);
         }
         if (const auto& model = components.model) {
             text += std::format(",\n      \"model\": \"{}\"", model->model.to_string());
@@ -470,6 +521,23 @@ Result<std::string> scene_to_text(const Scene& scene) {
                                 "\"friction\": {}, \"bounce\": {} }}",
                                 body_names.at(moving ? 1 : 0).name, text_of(body->mass),
                                 text_of(body->friction), text_of(body->bounce));
+        }
+        if (const auto& sky = components.sky) {
+            text += std::format(",\n      \"sky\": {{ \"brightness\": {}, \"stars\": {} }}",
+                                text_of(sky->brightness), text_of(sky->stars));
+        }
+        if (const auto& clouds = components.clouds) {
+            text += std::format(",\n      \"clouds\": {{ \"coverage\": {}, \"density\": {}, "
+                                "\"height\": {}, \"thickness\": {}, \"wind\": {}, "
+                                "\"wind_direction\": {} }}",
+                                text_of(clouds->coverage), text_of(clouds->density),
+                                text_of(clouds->height), text_of(clouds->thickness),
+                                text_of(clouds->wind), text_of(clouds->wind_direction));
+        }
+        if (const auto& fog = components.fog) {
+            text += std::format(",\n      \"fog\": {{ \"colour\": {}, \"density\": {}, "
+                                "\"height\": {} }}",
+                                text_of(fog->colour), text_of(fog->density), text_of(fog->height));
         }
         if (const auto& animation = components.animation; animation && !animation->empty()) {
             text += ",\n      \"animation\": " + text_of(*animation);

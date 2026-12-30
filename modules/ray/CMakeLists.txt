@@ -5,7 +5,9 @@ include(NexforgeShaders)
 
 add_library(nexforge_ray STATIC
   src/vulkan/allocator.cpp
+  src/vulkan/atmosphere.cpp
   src/vulkan/device.cpp
+  src/vulkan/environment.cpp
   src/vulkan/readback.cpp
   src/vulkan/gpu_selection.cpp
   src/vulkan/grid_pass.cpp
@@ -28,5 +30,7 @@ target_link_libraries(nexforge_ray
   PUBLIC nexforge::geometry nexforge::platform_api
   PRIVATE volk GPUOpen::VulkanMemoryAllocator)
 nexforge_configure_target(nexforge_ray)
-nexforge_embed_shaders(nexforge_ray 
+nexforge_embed_shaders(nexforge_ray
+  shaders/atmosphere.frag shaders/cloud_noise.comp shaders/clouds.frag shaders/fullscreen.vert
+  shaders/shadow.vert shaders/shadow.frag shaders/sky.frag
   shaders/grid.vert shaders/grid.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)

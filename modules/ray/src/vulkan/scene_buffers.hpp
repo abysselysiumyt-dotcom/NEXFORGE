@@ -17,12 +17,28 @@ namespace nf::ray::vulkan {
 
 struct ViewData {
     Mat4 clip_from_world;
+    std::array<Vec4, 3> rays;
     Vec4 eye;
     Vec4 sky;
     Vec4 ground;
     std::array<std::uint32_t, 4> lights{};
+    Vec4 background;
+    Vec4 sun_direction;
+    Vec4 sun_light;
+    Vec4 moon_direction;
+    Vec4 moon_light;
+    Vec4 sun_colour;
+    Vec4 moon_colour;
+    Vec4 clouds;
+    Vec4 cloud_picture;
+    Vec4 fog;
+    Vec4 fog_colour;
+    std::array<Mat4, 4> shadow_from_world;
+    Vec4 shadow_texels;
+
+    friend bool operator==(const ViewData&, const ViewData&) = default;
 };
-static_assert(sizeof(ViewData) == 128);
+static_assert(sizeof(ViewData) == 624);
 
 struct ObjectData {
     Mat4 world_from_object;

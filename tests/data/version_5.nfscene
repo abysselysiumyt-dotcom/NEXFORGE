@@ -1,0 +1,33 @@
+{
+  "format": "nexforge-scene",
+  "version": 5,
+  "timeline": { "length": 5, "loop": true },
+  "entities": [
+    {
+      "id": "5f0c1e8a94d27b36a1e0c4d85b92f713",
+      "name": "Sky",
+      "position": [0, 4, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "sky": { "brightness": 1.5, "stars": 0.5 }
+    },
+    {
+      "id": "0a7d3c5be91f42608d4b1e6fa2c95378",
+      "name": "Moon",
+      "parent": "5f0c1e8a94d27b36a1e0c4d85b92f713",
+      "position": [0, 1, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "light": { "type": "moon", "colour": [0.5, 0.75, 1], "strength": 0.5, "shadows": false }
+    },
+    {
+      "id": "c93b58e1d6074fa2b8e52d017f6ca49e",
+      "name": "Weather",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "clouds": { "coverage": 0.25, "density": 2, "height": 900, "thickness": 700, "wind": 12, "wind_direction": -45 },
+      "fog": { "colour": [1, 0.5, 0.25], "density": 0.01, "height": 20 }
+    }
+  ]
+}

@@ -193,7 +193,7 @@ TEST_CASE("Unsaved changes are known exactly") {
     REQUIRE(reopened.ok());
     CHECK_FALSE(reopened.value().has_unsaved_changes());
     CHECK_FALSE(reopened.value().can_undo());
-    CHECK(reopened.value().scene().size() == 2);
+    CHECK(reopened.value().scene().size() == 7);
 
     CHECK_FALSE(document.save(path.parent_path() / "missing" / "x.nfscene").ok());
     CHECK(document.path() == path);
@@ -246,7 +246,7 @@ TEST_CASE("Duplicating copies everything below, next to the original") {
     CHECK(scene.sibling_index(scene.find(copy)) == scene.sibling_index(scene.find(cube)) + 1);
     REQUIRE(scene.children(scene.find(copy)).size() == 1);
     CHECK(scene.name(scene.children(scene.find(copy))[0]) == "Child");
-    CHECK(scene.size() == 5);
+    CHECK(scene.size() == 10);
 }
 
 TEST_CASE("Very long sessions forget the oldest steps") {
@@ -292,7 +292,7 @@ TEST_CASE("Several objects are changed, deleted and copied in one step") {
     document.select(cube);
     document.toggle_selected(ground);
     REQUIRE(document.duplicate_selected().ok());
-    CHECK(document.scene().size() == 6);
+    CHECK(document.scene().size() == 11);
     CHECK(document.selected().size() == 2);
     CHECK_FALSE(document.is_selected(cube));
     document.undo();
@@ -301,7 +301,7 @@ TEST_CASE("Several objects are changed, deleted and copied in one step") {
     document.select(ground);
     document.toggle_selected(cube);
     REQUIRE(document.destroy_selected().ok());
-    CHECK(document.scene().size() == 0);
+    CHECK(document.scene().size() == 5);
     document.undo();
     CHECK(text(document) == before);
     document.toggle_selected(cube);
@@ -322,4 +322,23 @@ TEST_CASE("A cancelled drag leaves no trace") {
     CHECK_FALSE(document.can_redo());
     document.cancel_gesture(); // Nothing to cancel any more.
     CHECK(text(document) == before);
+}
+
+TEST_CASE("A new scene has a sky, and another one can be added in one step") {
+    Document document;
+    for (const char* name : {"Ground", "Cube", "Sky", "Sun", "Moon", "Clouds", "Fog"}) {
+        CAPTURE(name);
+        CHECK(find_by_name(document, name).valid());
+    }
+    CHECK_FALSE(document.can_undo());
+    REQUIRE(document.destroy(find_by_name(document, "Sky")).ok());
+    CHECK(document.scene().size() == 2);
+    const EntityId sky = document.create_sky();
+    CHECK(document.selection() == sky);
+    CHECK(document.scene().size() == 7);
+    CHECK(document.undo_label() == "Create Sky");
+    document.undo();
+    CHECK(document.scene().size() == 2);
+    document.redo();
+    CHECK(document.scene().children(document.scene().find(sky)).size() == 4);
 }

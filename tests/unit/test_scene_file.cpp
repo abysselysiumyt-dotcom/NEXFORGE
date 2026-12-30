@@ -129,7 +129,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 5})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 6})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -225,6 +225,10 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     all.light = LightComponent{LightComponent::Type::Point, {1.0F, 0.5F, 0.0F}, 12.0F};
     all.model = ModelComponent{AssetId{1, 2}};
     all.body = BodyComponent{BodyComponent::Type::Moving, 2.5F, 0.25F, 0.75F};
+    all.light->shadows = false;
+    all.sky = SkyComponent{1.25F, 0.5F};
+    all.clouds = CloudsComponent{0.3F, 1.5F, 800.0F, 900.0F, 7.0F, -30.0F};
+    all.fog = FogComponent{{0.25F, 0.5F, 1.0F}, 0.02F, 12.0F};
     const Entity entity = scene.create("Everything");
     REQUIRE(scene.set_components(entity, all).ok());
     const auto again = scene_from_text(scene_to_text(scene).value());
@@ -241,6 +245,14 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "body": {"type": "soft"})", "body.type"},
           std::pair{R"(, "body": {"type": "moving", "mass": 0})", "entities[0]"},
           std::pair{R"(, "body": {"type": "moving", "bounce": 2})", "entities[0]"},
+          std::pair{R"(, "light": {"type": "moon", "shadows": 1})", "light.shadows"},
+          std::pair{R"(, "sky": {"brightness": -1})", "entities[0]"},
+          std::pair{R"(, "sky": {"colour": 1})", "colour"},
+          std::pair{R"(, "clouds": {"coverage": 1.5})", "entities[0]"},
+          std::pair{R"(, "clouds": {"thickness": 0})", "entities[0]"},
+          std::pair{R"(, "clouds": {"wind": -1})", "entities[0]"},
+          std::pair{R"(, "fog": {"height": 0})", "entities[0]"},
+          std::pair{R"(, "fog": {"density": "much"})", "fog.density"},
           std::pair{R"(, "light": 4)", "light"}, std::pair{R"(, "model": "rock.glb")", "model"}}) {
         CAPTURE(field);
         CHECK(contains(error_of(file_with(field)), place));
@@ -264,6 +276,22 @@ TEST_CASE("Format version 2 stays readable") {
     CHECK(shapes == 1);
     CHECK(lights == 1);
     CHECK(models == 1);
+}
+
+TEST_CASE("Format version 5 stays readable") {
+    const auto loaded =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_5.nfscene");
+    REQUIRE(loaded.ok());
+    const Scene& scene = loaded.value();
+    REQUIRE(scene.children({}).size() == 2);
+    const Entity sky = scene.children({})[0];
+    CHECK(scene.components(sky).sky == SkyComponent{1.5F, 0.5F});
+    REQUIRE(scene.children(sky).size() == 1);
+    CHECK(scene.components(scene.children(sky)[0]).light ==
+          LightComponent{LightComponent::Type::Moon, {0.5F, 0.75F, 1.0F}, 0.5F, false});
+    const Components& weather = scene.components(scene.children({})[1]);
+    CHECK(weather.clouds == CloudsComponent{0.25F, 2.0F, 900.0F, 700.0F, 12.0F, -45.0F});
+    CHECK(weather.fog == FogComponent{{1.0F, 0.5F, 0.25F}, 0.01F, 20.0F});
 }
 
 TEST_CASE("Format version 3 stays readable") {

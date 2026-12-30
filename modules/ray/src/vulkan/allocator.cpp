@@ -91,11 +91,32 @@ Result<GpuImage> GpuImage::create(const Device& device, VkExtent2D extent, VkFor
     image_info.usage = usage;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    return create(device, image_info, aspect);
+}
 
+Result<GpuImage> GpuImage::create_volume(const Device& device, std::uint32_t size, VkFormat format,
+                                         VkImageUsageFlags usage) {
+    VkImageCreateInfo image_info{};
+    image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    image_info.imageType = VK_IMAGE_TYPE_3D;
+    image_info.format = format;
+    image_info.extent = {size, size, size};
+    image_info.mipLevels = 1;
+    image_info.arrayLayers = 1;
+    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    image_info.usage = usage;
+    image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    return create(device, image_info, VK_IMAGE_ASPECT_COLOR_BIT);
+}
+
+Result<GpuImage> GpuImage::create(const Device& device, const VkImageCreateInfo& image_info,
+                                  VkImageAspectFlags aspect) {
     VmaAllocationCreateInfo allocation_info{};
     allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
-    if ((usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                  VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0) {
+    if ((image_info.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0) {
         // These images are as large as the window and go away when it is resized, so
         // they should not leave holes in memory shared with other resources.
         allocation_info.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
@@ -103,11 +124,13 @@ Result<GpuImage> GpuImage::create(const Device& device, VkExtent2D extent, VkFor
 
     GpuImage image;
     image.device_ = &device;
-    image.extent_ = extent;
+    image.extent_ = {image_info.extent.width, image_info.extent.height};
     NF_RETURN_IF_ERROR(check(vmaCreateImage(device.allocator(), &image_info, &allocation_info,
                                             &image.handle_, &image.allocation_, nullptr),
                              "vmaCreateImage"));
-    const auto view = create_image_view(device, image.handle_, format, aspect, mip_levels);
+    const auto view = create_image_view(
+        device, image.handle_, image_info.format, aspect, image_info.mipLevels,
+        image_info.imageType == VK_IMAGE_TYPE_3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D);
     if (!view) {
         return view.error();
     }
@@ -131,11 +154,12 @@ void GpuImage::swap(GpuImage& other) noexcept {
 }
 
 Result<VkImageView> create_image_view(const Device& device, VkImage image, VkFormat format,
-                                      VkImageAspectFlags aspect, std::uint32_t mip_levels) {
+                                      VkImageAspectFlags aspect, std::uint32_t mip_levels,
+                                      VkImageViewType type) {
     VkImageViewCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     info.image = image;
-    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.viewType = type;
     info.format = format;
     info.subresourceRange = {aspect, 0, mip_levels, 0, 1};
     VkImageView view = VK_NULL_HANDLE;

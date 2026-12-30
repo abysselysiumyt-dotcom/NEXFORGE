@@ -174,7 +174,8 @@ TEST_CASE("Keys are moved, eased and removed together") {
 
 TEST_CASE("Ready-made animations end where they begin") {
     const Transform rest{{1, 2, 3}, axis_angle({1, 0, 0}, 0.5F), {1, 2, 1}};
-    for (const auto preset : {editor::Preset::Spin, editor::Preset::Float, editor::Preset::Pulse}) {
+    for (const auto preset : {editor::Preset::Spin, editor::Preset::Float, editor::Preset::Pulse,
+                              editor::Preset::Day}) {
         const auto animation = editor::make_preset(preset, rest, 4.0F);
         CHECK(animation.check().ok());
         const Mat4 first = animation.sample(rest, 0.0F).matrix();

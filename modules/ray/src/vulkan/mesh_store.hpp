@@ -16,6 +16,8 @@ struct GpuMesh {
     Buffer vertices;
     Buffer indices;
     std::uint32_t index_count = 0;
+    Vec3 centre; ///< Of a ball around it.
+    float radius = 0.0F;
 };
 
 /// Owns all meshes on the GPU.

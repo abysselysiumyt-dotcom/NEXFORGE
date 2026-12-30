@@ -46,7 +46,9 @@ find_queue_family(const VolkInstanceTable& vk, VkPhysicalDevice device, VkSurfac
     std::vector<VkQueueFamilyProperties> families(count);
     vk.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
     for (std::uint32_t i = 0; i < count; ++i) {
-        if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) {
+        // Every GPU that can draw has a family that can do both.
+        constexpr VkQueueFlags wanted = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        if ((families[i].queueFlags & wanted) != wanted) {
             continue;
         }
         VkBool32 can_present = VK_TRUE;

@@ -249,15 +249,23 @@ void ViewportPanel::draw_lights(const Document& document) const {
         const bool selected = document.is_selected(document.scene().id(entity));
         const ImU32 colour = selected ? IM_COL32(255, 170, 60, 255) : IM_COL32(255, 235, 160, 230);
         const ImVec2 centre{place->x, place->y};
-        list.AddCircleFilled(centre, 5.0F * unit, colour);
-        for (int ray = 0; ray < 8; ++ray) {
+        const bool moon = light->type == scene::LightComponent::Type::Moon;
+        if (moon) { // A crescent.
+            list.PathArcTo(centre, 8.0F * unit, radians(-60.0F), radians(150.0F));
+            list.PathArcTo({centre.x - 3.5F * unit, centre.y - 2.5F * unit}, 7.0F * unit,
+                           radians(120.0F), radians(-30.0F));
+            list.PathFillConcave(colour);
+        } else {
+            list.AddCircleFilled(centre, 5.0F * unit, colour);
+        }
+        for (int ray = 0; ray < 8 && !moon; ++ray) {
             const float angle = static_cast<float>(ray) * radians(45.0F);
             const float x = std::cos(angle) * unit;
             const float y = std::sin(angle) * unit;
             list.AddLine({centre.x + x * 7.5F, centre.y + y * 7.5F},
                          {centre.x + x * 11.0F, centre.y + y * 11.0F}, colour, 2.0F * unit);
         }
-        if (selected && light->type == scene::LightComponent::Type::Directional) {
+        if (selected && light->type != scene::LightComponent::Type::Point) {
             const float length = 60.0F * unit * map.metres_per_pixel(position);
             if (const auto end = map.to_screen(position + light_direction(world) * length)) {
                 list.AddLine(centre, {end->x, end->y}, colour, 2.0F * unit);
@@ -396,7 +404,7 @@ void ViewportPanel::draw_toolbar() {
         ImGui::SameLine(0.0F, gap);
     }
 
-    group(3);
+    group(4);
     const bool local = gizmo_.axes == Axes::Local;
     if (ui::icon_button({.icon = local ? icon::local : icon::world,
                          .id = "axes",
@@ -418,6 +426,14 @@ void ViewportPanel::draw_toolbar() {
                          .active = show_grid})) {
         show_grid = !show_grid;
     }
+    ImGui::SameLine(0.0F, gap);
+    if (ui::icon_button({.icon = icon::sky,
+                         .id = "sky",
+                         .help = "Show sky, clouds and fog here. Hiding them makes slow "
+                                 "computers faster, and changes nothing in the scene",
+                         .active = show_sky})) {
+        show_sky = !show_sky;
+    }
 }
 
 void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {
@@ -435,6 +451,10 @@ std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Pictu
     ray::OffscreenView view{
         texture_, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), picture.draws};
     view.lighting = picture.lighting;
+    if (view.lighting && !show_sky) {
+        view.lighting->sky.reset();
+        view.lighting->fog.reset();
+    }
     if (show_grid) {
         view.grid_eye = camera_.position();
     }

@@ -75,7 +75,8 @@ struct Session {
     }
 
     [[nodiscard]] editor::Document& document() { return studio->document(); }
-    [[nodiscard]] std::size_t entity_count() { return document().scene().size(); }
+    /// Without the sky and the four things below it.
+    [[nodiscard]] std::size_t entity_count() { return document().scene().size() - 5; }
 };
 
 editor::StudioDesc with_layout(const std::filesystem::path& file) {
@@ -219,7 +220,7 @@ TEST_CASE("Ctrl+S saves to the file that was opened") {
     CHECK(session.studio->title() == "nexforge_studio_test.nfscene* - NEXFORGE Studio");
     session.press({Key::LeftControl, Key::S});
     CHECK_FALSE(session.document().has_unsaved_changes());
-    CHECK(editor::Document::open(path).value().scene().size() == 3);
+    CHECK(editor::Document::open(path).value().scene().size() == 8);
     std::filesystem::remove(path);
     // A file that cannot be opened leaves everything as it is.
     CHECK_FALSE(session.studio->open(path).ok());
@@ -231,7 +232,7 @@ TEST_CASE("The file dialogs work with the keyboard alone") {
     std::filesystem::remove_all(folder);
     std::filesystem::create_directory(folder);
     const auto size_of = [&](const char* name) {
-        return editor::Document::open(folder / name).value().scene().size();
+        return editor::Document::open(folder / name).value().scene().size() - 5; // Without the sky.
     };
     Session session;
     REQUIRE(session.document().save(folder / "a.nfscene").ok());
@@ -282,7 +283,7 @@ TEST_CASE("Saving from the question goes on with what was asked for") {
     session.frames(3);
     session.press({Key::Enter}); // "Save" is the default.
     CHECK(session.studio->should_close());
-    CHECK(editor::Document::open(path).value().scene().size() == 3);
+    CHECK(editor::Document::open(path).value().scene().size() == 8);
     std::filesystem::remove(path);
 }
 
@@ -516,7 +517,7 @@ TEST_CASE("Unsaved changes are offered again after a crash") {
         CHECK(copies() == 1);
         session.press({Key::LeftControl, Key::S});
         CHECK(copies() == 0);
-        CHECK(editor::Document::open(file).value().scene().size() == 4);
+        CHECK(editor::Document::open(file).value().scene().size() == 9);
         session.studio->on_event(platform::CloseRequested{});
         CHECK(session.studio->should_close());
     }

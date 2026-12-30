@@ -5,6 +5,7 @@ add_library(nexforge_scene STATIC
   src/orbit_camera.cpp
   src/scene.cpp
   src/scene_file.cpp
+  src/sky.cpp
   src/transform.cpp)
 add_library(nexforge::scene ALIAS nexforge_scene)
 target_include_directories(nexforge_scene PUBLIC include)

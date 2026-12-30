@@ -2,6 +2,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "scene.glsl"
+#define ENVIRONMENT_SET 2
+#include "environment.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D colour_map;
 layout(set = 1, binding = 1) uniform sampler2D metallic_roughness_map;
@@ -16,8 +18,6 @@ layout(location = 3) in vec2 in_uv;
 layout(location = 4) flat in uint in_object;
 
 layout(location = 0) out vec4 out_colour;
-
-const float pi = 3.14159265;
 
 // The normal with the detail of the normal map. The directions of the texture on the
 // surface come from how position and coordinates change from pixel to pixel, so meshes
@@ -43,6 +43,9 @@ vec3 detailed_normal(vec3 normal, vec3 texel, float strength, vec3 dx, vec3 dy, 
 
 // Light from the direction, as a rough surface sees it: blurred between sky and ground.
 vec3 surroundings(View view, vec3 direction, float roughness) {
+    if (view.sun_light.w > 0.5) {
+        return sky_light(direction, roughness * 6.0);
+    }
     const float blur = max(roughness, 0.05);
     return mix(view.ground.rgb, view.sky.rgb, clamp(0.5 + 0.5 * direction.y / blur, 0.0, 1.0));
 }
@@ -66,22 +69,37 @@ float highlight(float roughness, float n_dot_v, float n_dot_l, float n_dot_h) {
     return a2 / (d * d) * 0.5 / max(masking, 1e-5);
 }
 
-// Fits bright light into what a screen can show. Leaves colours below 0.76 nearly as they
-// are. This is the "Khronos PBR Neutral" tone mapper.
-vec3 fit_to_screen(vec3 colour) {
-    const float start = 0.8 - 0.04;
-    const float desaturation = 0.15;
-    const float low = min(colour.r, min(colour.g, colour.b));
-    colour -= low < 0.08 ? low - 6.25 * low * low : 0.04;
-    const float peak = max(colour.r, max(colour.g, colour.b));
-    if (peak < start) {
-        return colour;
+// How much of the light of the sun or the moon arrives, from 0 to 1.
+float unshadowed(View view, vec3 position, vec3 normal, vec3 to_light) {
+    const float slope = 1.0 - clamp(dot(normal, to_light), 0.0, 1.0);
+    for (int cascade = 0; cascade < 4; ++cascade) {
+        // Looks up a little above the surface, so that it does not shade itself.
+        const float texel = view.shadow_texels[cascade];
+        const vec3 lifted = position + normal * texel * (0.8 + 2.2 * slope);
+        const vec3 place = (view.shadow_from_world[cascade] * vec4(lifted, 1.0)).xyz;
+        const float edge = max(abs(place.x), abs(place.y));
+        if (edge >= 0.985 || place.z <= 0.0 || place.z >= 1.0) {
+            continue; // Not in this one, so try the next larger one.
+        }
+        // The four are side by side in one picture, two by two.
+        const vec2 corner = vec2(cascade & 1, cascade >> 1) * 0.5;
+        const vec2 at = corner + (place.xy * 0.5 + 0.5) * 0.5;
+        const vec2 size = 1.0 / vec2(textureSize(shadow_picture, 0));
+        // Several points in a circle, turned differently for each pixel, give soft edges.
+        const float turn = scatter_noise(gl_FragCoord.xy) * 2.0 * pi;
+        float sum = 0.0;
+        const int count = 12;
+        for (int i = 0; i < count; ++i) {
+            const float angle = float(i) * 2.399963 + turn;
+            const float radius = sqrt((float(i) + 0.5) / float(count)) * 2.2;
+            const vec2 offset = vec2(cos(angle), sin(angle)) * radius * size;
+            sum += textureLod(shadow_picture, vec3(at + offset, place.z), 0.0);
+        }
+        const float lit = sum / float(count);
+        // The last one ends gently.
+        return cascade < 3 ? lit : mix(lit, 1.0, smoothstep(0.8, 0.985, edge));
     }
-    const float d = 1.0 - start;
-    const float new_peak = 1.0 - d * d / (peak + d - start);
-    colour *= new_peak / peak;
-    const float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
-    return mix(colour, vec3(new_peak), g);
+    return 1.0;
 }
 
 void main() {
@@ -142,6 +160,12 @@ void main() {
         if (n_dot_l <= 0.0 || dot(smooth_normal, l) <= 0.0) {
             continue;
         }
+        const float arriving = view.lights.x + i == view.lights.z
+                                   ? unshadowed(view, in_position, smooth_normal, l)
+                                   : 1.0;
+        if (arriving <= 0.0) {
+            continue;
+        }
         const vec3 h = normalize(v + l);
         const float edge = pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
         const vec3 fresnel = f0 + (1.0 - f0) * edge;
@@ -149,9 +173,16 @@ void main() {
         const vec3 reflected =
             diffuse * (1.0 - fresnel) + fresnel * highlight(roughness, n_dot_v, n_dot_l, n_dot_h);
         const float falloff = source.position.w > 0.5 ? 1.0 / distance_squared : 1.0;
-        light += reflected * source.strength.rgb * (falloff * n_dot_l);
+        light += reflected * source.strength.rgb * (falloff * n_dot_l * arriving);
     }
 
     // Linear light. The sRGB render target encodes it for display.
-    out_colour = vec4(fit_to_screen((light + emission) * view.sky.w), 1.0);
+    light += emission;
+    if (view.fog.x > 0.0) {
+        const vec3 from_eye = in_position - view.eye.xyz * view.eye.w;
+        const float clear = through_fog(view, view.eye.xyz * view.eye.w, -v,
+                                        view.eye.w > 0.5 ? length(from_eye) : 0.0);
+        light = mix(fog_light(view, -v), light, clear);
+    }
+    out_colour = vec4(fit_to_screen(light * view.sky.w), 1.0);
 }

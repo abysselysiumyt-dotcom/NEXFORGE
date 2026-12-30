@@ -32,9 +32,12 @@ SceneRenderer::~SceneRenderer() {
     }
 }
 
-SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene) {
+SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds) {
     draws_.clear();
     lights_.clear();
+    ray::Lighting lighting;
+    ray::Sky sky;
+    bool has_sky = false;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         const scene::Components& components = scene.components(entity);
         if (const auto& shape = components.shape) {
@@ -51,15 +54,43 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene) {
             }
         }
         if (const auto& light = components.light) {
-            const bool point = light->type == scene::LightComponent::Type::Point;
+            using Type = scene::LightComponent::Type;
+            const bool point = light->type == Type::Point;
+            if (!point) {
+                auto& role = light->type == Type::Moon ? sky.moon : sky.sun;
+                role = role.value_or(lights_.size());
+            }
             lights_.push_back({point ? ray::Light::Type::Point : ray::Light::Type::Directional,
                                transform_point(world, {}), light_direction(world),
-                               light->colour * light->strength});
+                               light->colour * light->strength, light->shadows && !point});
+        }
+        if (components.sky && !has_sky) {
+            has_sky = true;
+            sky.brightness = components.sky->brightness;
+            sky.stars = components.sky->stars;
+        }
+        if (const auto& clouds = components.clouds; clouds && !sky.clouds) {
+            const float angle = radians(clouds->wind_direction);
+            const Vec2 blows{std::sin(angle), -std::cos(angle)};
+            const float way = clouds->wind * seconds;
+            // The pattern moves against the clouds: it says what is above a place.
+            sky.clouds = ray::Clouds{clouds->coverage,
+                                     clouds->density,
+                                     clouds->height,
+                                     clouds->thickness,
+                                     {-blows.x * way, -blows.y * way}};
+        }
+        if (const auto& fog = components.fog; fog && !lighting.fog) {
+            lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
         }
     });
     Picture picture{draws_, std::nullopt};
-    if (!lights_.empty()) {
-        picture.lighting.emplace().lights = lights_;
+    if (has_sky) {
+        lighting.sky = sky;
+    }
+    if (!lights_.empty() || has_sky || lighting.fog) {
+        lighting.lights = lights_;
+        picture.lighting = lighting;
     }
     return picture;
 }

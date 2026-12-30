@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+
+#include "vulkan/allocator.hpp"
+#include "vulkan/atmosphere.hpp"
+#include "vulkan/mesh_pass.hpp"
+#include "vulkan/scene_buffers.hpp"
+#include "vulkan/uploader.hpp"
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace nf::ray::vulkan {
+
+/// Paints the sky, the clouds and the shadows of the sun into images, which the shaders of
+/// objects and of the background then read. All pictures of a frame share these images, one
+/// after the other. They are only made when something needs them.
+class Environment {
+  public:
+    [[nodiscard]] static Result<std::unique_ptr<Environment>>
+    create(const Device& device, const Uploader& uploader, const SceneBuffers& scene,
+           const MaterialStore& materials);
+
+    Environment(const Environment&) = delete;
+    Environment& operator=(const Environment&) = delete;
+    /// The GPU must be idle.
+    ~Environment();
+
+    struct Needs {
+        bool sky = false;
+        bool shadows = false;
+        /// The size of the largest picture with clouds. Zero without any.
+        VkExtent2D clouds{};
+    };
+    /// Makes the images that are still missing. Waits for the GPU if it has to.
+    [[nodiscard]] Status prepare(const Needs& needs);
+    /// Makes the background pass for images of this format.
+    [[nodiscard]] Status prepare_background(VkFormat format);
+
+    /// How much of the cloud image a picture of this size uses.
+    [[nodiscard]] Vec2 cloud_part(VkExtent2D picture) const;
+    /// The width of the picture of one Cascade.
+    [[nodiscard]] std::uint32_t shadow_resolution() const { return shadow_size_ / 2; }
+
+    struct Job {
+        VkDescriptorSet scene = VK_NULL_HANDLE;
+        std::uint32_t view = 0;
+        const ViewData* data = nullptr;
+        VkExtent2D extent{};
+        std::uint32_t first_object = 0;
+        std::span<const ResolvedDraw> draws;
+        const std::array<Cascade, cascade_count>* cascades = nullptr; ///< Null: no shadows.
+    };
+    /// Call before rendering the picture. Sky and clouds that did not change are kept.
+    void record(VkCommandBuffer commands, const Job& job);
+    /// Fills everything that is still empty. Call while rendering, after the objects.
+    void record_background(VkCommandBuffer commands, VkFormat format, const Job& job) const;
+    /// Paint everything anew next time.
+    void forget() { painted_.reset(); }
+
+    [[nodiscard]] VkDescriptorSetLayout descriptor_layout() const { return set_layout_; }
+    [[nodiscard]] VkDescriptorSet descriptor() const { return set_; }
+
+  private:
+    struct Background {
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkPipeline pipeline = VK_NULL_HANDLE;
+    };
+
+    Environment(const Device& device, const Uploader& uploader)
+        : device_(device), uploader_(uploader) {}
+    [[nodiscard]] Status create_layouts(const SceneBuffers& scene, const MaterialStore& materials);
+    [[nodiscard]] Status create_samplers();
+    [[nodiscard]] Status create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
+                                       VkExtent2D clouds);
+    [[nodiscard]] Status create_shadow_pipelines();
+    [[nodiscard]] Status paint_noise();
+    void write_descriptors() const;
+    [[nodiscard]] Result<VkPipeline> fullscreen_pipeline(std::span<const std::uint32_t> fragment,
+                                                         VkFormat format, bool background) const;
+    /// Draws one triangle over the area.
+    void record_fullscreen(VkCommandBuffer commands, VkPipeline pipeline, VkImageView target,
+                           VkExtent2D area, const Job& job) const;
+    void record_sky(VkCommandBuffer commands, const Job& job) const;
+    void record_shadows(VkCommandBuffer commands, const Job& job) const;
+
+    const Device& device_;
+    const Uploader& uploader_;
+    bool slow_ = false; ///< No real GPU, so use smaller images.
+
+    VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorPool pool_ = VK_NULL_HANDLE;
+    VkDescriptorSet set_ = VK_NULL_HANDLE;
+    VkSampler sky_sampler_ = VK_NULL_HANDLE;
+    VkSampler repeat_sampler_ = VK_NULL_HANDLE;
+    VkSampler shadow_sampler_ = VK_NULL_HANDLE;
+    VkPipelineLayout layout_ = VK_NULL_HANDLE;        ///< Scene and environment.
+    VkPipelineLayout shadow_layout_ = VK_NULL_HANDLE; ///< Scene and material.
+    VkPipeline sky_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline cloud_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline shadow_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline cutout_pipeline_ = VK_NULL_HANDLE;
+    std::vector<Background> backgrounds_;
+
+    // One point each until they are needed, because a descriptor may not be empty.
+    std::optional<GpuImage> sky_;
+    VkImageView sky_target_ = VK_NULL_HANDLE; ///< The largest level only.
+    std::uint32_t sky_levels_ = 1;
+    std::optional<GpuImage> noise_;
+    std::optional<GpuImage> shadow_;
+    std::uint32_t shadow_size_ = 1;
+    std::optional<GpuImage> clouds_;
+
+    /// What the images of sky and clouds show now.
+    std::optional<ViewData> painted_;
+    VkExtent2D painted_extent_{};
+};
+
+} // namespace nf::ray::vulkan

@@ -39,13 +39,46 @@ struct LightComponent {
     enum class Type {
         Directional, ///< Like the sun: shines along the entity's -Z axis, everywhere.
         Point,       ///< Shines from the entity to all sides.
+        Moon,        ///< Like Directional, but a sky shows it as the moon.
     } type = Type::Directional;
     Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light.
     /// At 1, a white surface facing the light looks white. For a point light this is at a
     /// distance of one metre.
     float strength = 1.0F;
+    /// Things throw shadows. Only the strongest light that is not a point can do this.
+    bool shadows = true;
 
     friend bool operator==(const LightComponent&, const LightComponent&) = default;
+};
+
+/// Air. Its colour follows from where the first directional light and the first moon are.
+struct SkyComponent {
+    float brightness = 1.0F;
+    float stars = 1.0F; ///< Their brightness at night.
+
+    friend bool operator==(const SkyComponent&, const SkyComponent&) = default;
+};
+
+/// A layer of clouds. Only shows together with a sky.
+struct CloudsComponent {
+    float coverage = 0.4F; ///< From 0, a clear sky, to 1, covered.
+    float density = 1.0F;
+    float height = 1500.0F; ///< In metres, like the thickness.
+    float thickness = 1800.0F;
+    float wind = 20.0F; ///< In metres per second.
+    /// Where the wind blows to, in degrees: 0 is -Z and 90 is +X.
+    float wind_direction = 90.0F;
+
+    friend bool operator==(const CloudsComponent&, const CloudsComponent&) = default;
+};
+
+/// Mist close to the ground, everywhere.
+struct FogComponent {
+    Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Multiplied with the light of the sky.
+    float density = 0.001F;        ///< At a height of 0, per metre.
+    float height = 35.0F;          ///< Where about a third of it is left, in metres.
+
+    friend bool operator==(const FogComponent&, const FogComponent&) = default;
 };
 
 /// Shows an imported model.
@@ -75,6 +108,9 @@ struct Components {
     std::optional<ModelComponent> model;
     std::optional<BodyComponent> body;
     std::optional<AnimationComponent> animation;
+    std::optional<SkyComponent> sky;
+    std::optional<CloudsComponent> clouds;
+    std::optional<FogComponent> fog;
 
     /// Fails if a number is not finite or out of its range, or an ID is not valid.
     [[nodiscard]] Status check() const;

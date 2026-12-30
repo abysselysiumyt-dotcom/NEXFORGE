@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "nexforge/scene/sky.hpp"
 #include "panels/panels.hpp"
 #include "ui/widgets.hpp"
 
@@ -7,6 +8,7 @@
 
 #include <array>
 #include <cmath>
+#include <format>
 #include <string>
 
 namespace nf::editor {
@@ -18,7 +20,8 @@ using ui::row;
 
 constexpr std::array shape_names{"Cube", "Sphere", "Plane"}; // In the order of scene::Shape.
 constexpr std::array body_names{"Fixed", "Moving"}; // In the order of scene::BodyComponent::Type.
-constexpr std::array light_names{"Sun", "Lamp"};    // In the order of scene::LightComponent::Type.
+constexpr std::array light_names{"Sun", "Lamp",
+                                 "Moon"}; // In the order of scene::LightComponent::Type.
 
 /// Colours are stored as linear light, but people choose them as they look.
 bool edit_colour(Vec3& linear) {
@@ -151,6 +154,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files) {
             draw_model(document, entity, files);
             draw_shape(document, entity);
             draw_light(document, entity);
+            draw_sky(document, entity);
             draw_body(document, entity);
             draw_add_button(document, entity);
             ImGui::PopID();
@@ -278,7 +282,8 @@ void InspectorPanel::draw_light(Document& document, Entity entity) {
     }
     bool removed = false;
     bool changed = false;
-    if (ui::begin_card(icon::sun, "Light", &removed)) {
+    if (ui::begin_card(light->type == scene::LightComponent::Type::Moon ? icon::moon : icon::sun,
+                       "Light", &removed)) {
         row("Kind");
         if (const auto chosen = choose(light_names, static_cast<std::size_t>(light->type))) {
             light->type = static_cast<scene::LightComponent::Type>(*chosen);
@@ -288,7 +293,10 @@ void InspectorPanel::draw_light(Document& document, Entity entity) {
         row("Strength");
         changed |= ImGui::DragFloat("##strength", &light->strength, 0.02F, 0.0F, 100000.0F, "%.2f",
                                     ImGuiSliderFlags_AlwaysClamp);
-        if (light->type == scene::LightComponent::Type::Directional) {
+        if (light->type != scene::LightComponent::Type::Point) {
+            row("Shadows");
+            changed |= ImGui::Checkbox("##shadows", &light->shadows);
+            ImGui::SetItemTooltip("Only the strongest sun or moon throws shadows");
             ImGui::TextDisabled("Turn it to change where it shines.");
         }
         ui::end_card();
@@ -297,6 +305,100 @@ void InspectorPanel::draw_light(Document& document, Entity entity) {
         light.reset();
     }
     if (changed || removed) {
+        report(document.set_components(edited_, components));
+    }
+}
+
+void InspectorPanel::draw_sky(Document& document, Entity entity) {
+    scene::Components components = document.scene().components(entity);
+    bool changed = false;
+    const auto drag = [&changed](const char* label, const char* id, float& number, float speed,
+                                 float low, float high, const char* format, const char* help) {
+        row(label);
+        changed |=
+            ImGui::DragFloat(id, &number, speed, low, high, format, ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("%s", help);
+    };
+    if (auto& sky = components.sky) {
+        bool removed = false;
+        if (ui::begin_card(icon::sky, "Sky", &removed)) {
+            const scene::Transform before = document.scene().local(entity);
+            float hours = scene::time_of_day(before.rotation);
+            const int minutes = static_cast<int>(std::lround(hours * 60.0F)) % (24 * 60);
+            // Without a number in the format, the text is shown as it is.
+            const std::string clock = std::format("{:02}:{:02}", minutes / 60, minutes % 60);
+            row("Time of day");
+            if (ImGui::SliderFloat("##time", &hours, 0.0F, 23.99F, clock.c_str(),
+                                   ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
+                scene::Transform turned = before;
+                turned.rotation = scene::sky_rotation(hours);
+                report(document.set_transform(edited_, turned));
+            }
+            ImGui::SetItemTooltip("Turns the sky. The sun is highest at 12:00 and sets at 18:00");
+            drag("Brightness", "##brightness", sky->brightness, 0.01F, 0.0F, 1000.0F, "%.2f",
+                 "Of the sky alone, without the sun");
+            drag("Stars", "##stars", sky->stars, 0.01F, 0.0F, 1000.0F, "%.2f",
+                 "How bright the stars are at night");
+            ui::end_card();
+        }
+        if (removed) {
+            sky.reset();
+            changed = true;
+        }
+    }
+    const auto needs_sky = [&document] {
+        bool found = false;
+        document.scene().visit([&](Entity other, const Mat4&) {
+            found |= document.scene().components(other).sky.has_value();
+        });
+        if (!found) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::warning);
+            ImGui::TextWrapped("Clouds only show when the scene has a Sky.");
+            ImGui::PopStyleColor();
+        }
+    };
+    if (auto& clouds = components.clouds) {
+        bool removed = false;
+        if (ui::begin_card(icon::clouds, "Clouds", &removed)) {
+            changed |= edit_fraction("Coverage", "##coverage", clouds->coverage,
+                                     "0 is a clear sky, 1 is covered");
+            drag("Density", "##density", clouds->density, 0.01F, 0.0F, 10.0F, "%.2f",
+                 "How little light gets through");
+            drag("Height", "##height", clouds->height, 10.0F, 100.0F, 20000.0F, "%.0f m",
+                 "Where the clouds begin");
+            drag("Thickness", "##thickness", clouds->thickness, 10.0F, 100.0F, 10000.0F, "%.0f m",
+                 "How far up they reach from there");
+            drag("Wind", "##wind", clouds->wind, 0.2F, 0.0F, 1000.0F, "%.0f m/s",
+                 "Moves the clouds when the scene is played");
+            drag("Direction", "##direction", clouds->wind_direction, 1.0F, -360.0F, 360.0F,
+                 "%.0f\xC2\xB0", "Where the wind blows to");
+            needs_sky();
+            ui::end_card();
+        }
+        if (removed) {
+            clouds.reset();
+            changed = true;
+        }
+    }
+    if (auto& fog = components.fog) {
+        bool removed = false;
+        if (ui::begin_card(icon::fog, "Fog", &removed)) {
+            changed |= edit_colour(fog->colour);
+            row("Density");
+            changed |=
+                ImGui::SliderFloat("##fog", &fog->density, 0.0F, 0.5F, "%.4f",
+                                   ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetItemTooltip("0 is clear air, 0.01 is mist, 0.1 is thick fog");
+            drag("Height", "##fog height", fog->height, 0.5F, 0.1F, 100000.0F, "%.1f m",
+                 "Where only a third of the fog is left");
+            ui::end_card();
+        }
+        if (removed) {
+            fog.reset();
+            changed = true;
+        }
+    }
+    if (changed) {
         report(document.set_components(edited_, components));
     }
 }
@@ -343,7 +445,8 @@ void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFi
 
 void InspectorPanel::draw_add_button(Document& document, Entity entity) {
     scene::Components components = document.scene().components(entity);
-    if (components.shape && components.light && components.body) {
+    if (components.shape && components.light && components.body && components.sky &&
+        components.clouds && components.fog) {
         return;
     }
     ImGui::Dummy({0.0F, ui::px(2.0F)});
@@ -363,6 +466,9 @@ void InspectorPanel::draw_add_button(Document& document, Entity entity) {
         item(icon::shape, "Shape", components.shape, scene::ShapeComponent{});
         item(icon::sun, "Light", components.light, scene::LightComponent{});
         item(icon::physics, "Physics", components.body, scene::BodyComponent{});
+        item(icon::sky, "Sky", components.sky, scene::SkyComponent{});
+        item(icon::clouds, "Clouds", components.clouds, scene::CloudsComponent{});
+        item(icon::fog, "Fog", components.fog, scene::FogComponent{});
         if (changed) {
             report(document.set_components(edited_, components));
         }

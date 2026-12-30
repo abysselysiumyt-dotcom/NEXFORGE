@@ -4,6 +4,7 @@
 #include "nexforge/core/log.hpp"
 #include "vulkan/allocator.hpp"
 #include "vulkan/device.hpp"
+#include "vulkan/environment.hpp"
 #include "vulkan/grid_pass.hpp"
 #include "vulkan/image_use.hpp"
 #include "vulkan/instance.hpp"
@@ -17,6 +18,7 @@
 #include "vulkan/ui_pass.hpp"
 #include "vulkan/uploader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 
@@ -55,6 +57,10 @@ struct Picture {
     const Mat4* view_projection = nullptr;
     std::vector<ResolvedDraw> draws;
     const std::optional<Lighting>* lighting = nullptr;
+    VkExtent2D extent{};
+    bool background = false; ///< Something other than the clear colour is behind it all.
+    ViewData view;
+    std::optional<std::array<Cascade, cascade_count>> cascades;
     std::uint32_t view_index = 0;   ///< Of its data in the SceneBuffers.
     std::uint32_t first_object = 0; ///< The same.
     std::optional<Vec3> grid_eye;
@@ -112,13 +118,18 @@ class Renderer::Impl {
     [[nodiscard]] Result<std::vector<ResolvedDraw>> resolve(std::span<const DrawItem> items) const;
     [[nodiscard]] Result<std::vector<Picture>>
     resolve_views(std::span<const OffscreenView> views) const;
+    /// Fills in the sky, fog and shadows of a picture. Leaves its lights as the air lets them
+    /// through.
+    void prepare_sky(Picture& picture, const Lighting& lighting, std::span<LightData> lights) const;
+    /// Makes the images that the skies and shadows of these pictures need.
+    [[nodiscard]] Status prepare_environment(std::span<Picture* const> pictures);
     /// Collects what the shaders need to know about these pictures, and copies it to the GPU.
     [[nodiscard]] Status upload_scene(std::span<Picture* const> pictures);
     /// Makes sure that there is a pass that draws meshes to images of this format.
     [[nodiscard]] Status prepare_mesh_pass(VkFormat format);
-    void record_picture(VkCommandBuffer commands, const Picture& picture) const;
+    void record_picture(VkCommandBuffer commands, const Picture& picture);
     [[nodiscard]] Status record(const Frame& frame, std::span<const Picture> views,
-                                const Picture& main, const ReadbackBuffer* readback) const;
+                                const Picture& main, const ReadbackBuffer* readback);
     [[nodiscard]] Status submit(const Frame& frame);
     [[nodiscard]] Status present();
 
@@ -131,6 +142,7 @@ class Renderer::Impl {
     std::unique_ptr<TextureStore> textures_;
     std::unique_ptr<MaterialStore> materials_;
     std::unique_ptr<SceneBuffers> scene_;
+    std::unique_ptr<Environment> environment_;
     std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
     std::optional<GpuImage> offscreen_;    // Only without one.
     std::optional<GpuImage> depth_;
@@ -201,6 +213,11 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return scene.error();
     }
     scene_ = std::move(scene).value();
+    auto environment = Environment::create(*device_, *uploader_, *scene_, *materials_);
+    if (!environment) {
+        return environment.error();
+    }
+    environment_ = std::move(environment).value();
     // For offscreen views. Windows may need another one for their own format.
     NF_RETURN_IF_ERROR(prepare_mesh_pass(texture_format));
     auto grid = GridPass::create(*device_, texture_format);
@@ -400,6 +417,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         Picture& picture = pictures.emplace_back();
         const GpuImage& colour = texture->colour;
         picture.target = {colour.handle(), colour.view(), texture_format, colour.extent()};
+        picture.extent = colour.extent();
         picture.depth = texture->depth->handle();
         picture.depth_view = texture->depth->view();
         // An earlier view or frame may have shown it or drawn to it.
@@ -412,6 +430,117 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.grid_eye = view.grid_eye;
     }
     return pictures;
+}
+
+void Renderer::Impl::prepare_sky(Picture& picture, const Lighting& lighting,
+                                 std::span<LightData> lights) const {
+    ViewData& view = picture.view;
+    const auto camera = camera_rays(*picture.view_projection);
+    if (camera) {
+        view.rays = {Vec4{camera->right.x, camera->right.y, camera->right.z, 0.0F},
+                     Vec4{camera->down.x, camera->down.y, camera->down.z, 0.0F},
+                     Vec4{camera->forward.x, camera->forward.y, camera->forward.z, 0.0F}};
+    }
+    const auto directional = [&](std::optional<std::size_t> index) {
+        return index && *index < lights.size() &&
+               lighting.lights[*index].type == Light::Type::Directional;
+    };
+    const auto light_towards = [](const LightData& light) {
+        const Vec3 to{light.position.x, light.position.y, light.position.z};
+        return length(to) > 0.0F ? normalise(to) : Vec3{0.0F, 1.0F, 0.0F};
+    };
+    const auto brightness = [](const LightData& light) {
+        return light.strength.x + light.strength.y + light.strength.z;
+    };
+    view.fog.z = 1.0F; // Night, unless there is a sun.
+    if (lighting.sky) {
+        const Sky& sky = *lighting.sky;
+        view.sun_light.w = 1.0F;
+        view.moon_light.w = sky.brightness;
+        view.sun_colour.w = sky.stars;
+        if (directional(sky.sun)) {
+            LightData& sun = lights[*sky.sun];
+            const Vec3 to = light_towards(sun);
+            const Vec3 left = light_through_air(to.y);
+            view.sun_direction = {to.x, to.y, to.z, 1.0F};
+            view.sun_light = {sun.strength.x, sun.strength.y, sun.strength.z, 1.0F};
+            sun.strength = {sun.strength.x * left.x, sun.strength.y * left.y,
+                            sun.strength.z * left.z, 0.0F};
+            view.sun_colour = {sun.strength.x, sun.strength.y, sun.strength.z, sky.stars};
+            view.fog.z = night(to.y);
+        }
+        if (directional(sky.moon)) {
+            LightData& moon = lights[*sky.moon];
+            const Vec3 to = light_towards(moon);
+            // By day nobody notices its light. The sky shader needs a little for its colour.
+            const Vec3 left = light_through_air(to.y) * view.fog.z;
+            const float shown = std::max(view.fog.z, 0.01F);
+            view.moon_direction = {to.x, to.y, to.z, 1.0F};
+            view.moon_light = {moon.strength.x * shown, moon.strength.y * shown,
+                               moon.strength.z * shown, sky.brightness};
+            moon.strength = {moon.strength.x * left.x, moon.strength.y * left.y,
+                             moon.strength.z * left.z, 0.0F};
+            view.moon_colour = moon.strength;
+        }
+        if (sky.clouds && sky.clouds->coverage > 0.0F && sky.clouds->density > 0.0F &&
+            sky.clouds->thickness > 0.0F && camera) {
+            const Clouds& clouds = *sky.clouds;
+            constexpr float km = 0.001F;
+            const float covered = std::min(clouds.coverage, 1.0F);
+            // The noise covers more than half of the sky at a half, so this evens it out.
+            view.clouds = {covered * (0.45F + 0.55F * covered), clouds.density,
+                           std::max(clouds.height, 50.0F) * km, clouds.thickness * km};
+            view.cloud_picture.x = clouds.drift.x * km;
+            view.cloud_picture.y = clouds.drift.y * km;
+            // Little of the sun gets through an overcast sky.
+            const float overcast =
+                std::clamp((covered - 0.65F) / 0.35F, 0.0F, 1.0F) * std::min(clouds.density, 1.0F);
+            for (const auto index : {sky.sun, sky.moon}) {
+                if (directional(index)) {
+                    Vec4& strength = lights[*index].strength;
+                    const float left = 1.0F - 0.85F * overcast;
+                    strength = {strength.x * left, strength.y * left, strength.z * left, 0.0F};
+                }
+            }
+        }
+    }
+    if (lighting.fog && lighting.fog->density > 0.0F && camera) {
+        const Fog& fog = *lighting.fog;
+        view.fog.x = fog.density;
+        view.fog.y = std::max(fog.falloff, 0.0F);
+        view.fog_colour = {fog.colour.x, fog.colour.y, fog.colour.z, 0.0F};
+    }
+    picture.background = view.sun_light.w > 0.5F || view.fog.x > 0.0F;
+
+    // The strongest light that is allowed to throws shadows.
+    constexpr std::uint32_t none = 0xFFFFFFFFU;
+    view.lights[2] = none;
+    float strongest = 0.0F;
+    for (std::size_t i = 0; i < lights.size() && camera; ++i) {
+        if (lighting.lights[i].shadows && directional(i) && brightness(lights[i]) > strongest) {
+            strongest = brightness(lights[i]);
+            view.lights[2] = view.lights[0] + static_cast<std::uint32_t>(i);
+            picture.cascades =
+                make_cascades(*camera, light_towards(lights[i]), environment_->shadow_resolution());
+        }
+    }
+}
+
+Status Renderer::Impl::prepare_environment(std::span<Picture* const> pictures) {
+    Environment::Needs needs;
+    for (Picture* picture : pictures) {
+        const Lighting* lighting = *picture->lighting ? &**picture->lighting : nullptr;
+        if (lighting == nullptr) {
+            continue;
+        }
+        needs.sky |= lighting->sky.has_value();
+        if (lighting->sky && lighting->sky->clouds) {
+            needs.clouds = {std::max(needs.clouds.width, picture->extent.width),
+                            std::max(needs.clouds.height, picture->extent.height)};
+        }
+        needs.shadows |= std::ranges::any_of(lighting->lights, &Light::shadows);
+    }
+    return environment_->prepare(needs);
 }
 
 Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
@@ -427,11 +556,16 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         picture->view_index = static_cast<std::uint32_t>(views.size());
         picture->first_object = static_cast<std::uint32_t>(objects.size());
         const Lighting& lighting = *picture->lighting ? **picture->lighting : preview_lighting;
-        ViewData& view = views.emplace_back();
+        ViewData& view = picture->view;
+        view = {};
         view.clip_from_world = *picture->view_projection;
         view.eye = eye_from(view.clip_from_world);
-        view.sky = {lighting.sky.x, lighting.sky.y, lighting.sky.z, lighting.exposure};
-        view.ground = {lighting.ground.x, lighting.ground.y, lighting.ground.z, 0.0F};
+        const Vec3 above = lighting.ambient_sky;
+        const Vec3 below = lighting.ambient_ground;
+        view.sky = {above.x, above.y, above.z, lighting.exposure};
+        view.ground = {below.x, below.y, below.z, 0.0F};
+        const Colour& clear = picture->clear_colour;
+        view.background = {clear.r, clear.g, clear.b, clear.a};
         view.lights = {static_cast<std::uint32_t>(lights.size()),
                        static_cast<std::uint32_t>(lighting.lights.size()), 0, 0};
         for (const Light& light : lighting.lights) {
@@ -440,6 +574,21 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
             lights.push_back({{place.x, place.y, place.z, point ? 1.0F : 0.0F},
                               {light.strength.x, light.strength.y, light.strength.z, 0.0F}});
         }
+        prepare_sky(*picture, lighting, std::span(lights).subspan(view.lights[0]));
+        if (view.clouds.y > 0.0F) {
+            const Vec2 part = environment_->cloud_part(picture->extent);
+            view.cloud_picture.z = part.x;
+            view.cloud_picture.w = part.y;
+        }
+        if (picture->cascades) {
+            for (std::size_t i = 0; i < cascade_count; ++i) {
+                view.shadow_from_world.at(i) = picture->cascades->at(i).shadow_from_world;
+            }
+            const auto& cascades = *picture->cascades;
+            view.shadow_texels = {cascades[0].texel, cascades[1].texel, cascades[2].texel,
+                                  cascades[3].texel};
+        }
+        views.push_back(view);
         for (const ResolvedDraw& draw : picture->draws) {
             const DrawItem& item = *draw.item;
             const ray::Surface& surface = item.surface;
@@ -461,12 +610,14 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
 }
 
 Status Renderer::Impl::prepare_mesh_pass(VkFormat format) {
+    NF_RETURN_IF_ERROR(environment_->prepare_background(format));
     for (const auto& pass : mesh_passes_) {
         if (pass->colour_format() == format) {
             return {};
         }
     }
-    auto pass = MeshPass::create(*device_, *scene_, *materials_, format);
+    auto pass =
+        MeshPass::create(*device_, *scene_, *materials_, environment_->descriptor_layout(), format);
     if (!pass) {
         return pass.error();
     }
@@ -474,8 +625,16 @@ Status Renderer::Impl::prepare_mesh_pass(VkFormat format) {
     return {};
 }
 
-void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& picture) const {
+void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& picture) {
     const VolkDeviceTable& vk = device_->vk();
+    const Environment::Job job{scene_->descriptor(frame_index_),
+                               picture.view_index,
+                               &picture.view,
+                               picture.extent,
+                               picture.first_object,
+                               picture.draws,
+                               picture.cascades ? &*picture.cascades : nullptr};
+    environment_->record(commands, job);
     transition(vk, commands, picture.target.image, picture.previous_use, use::drawing);
 
     // All frames share one depth image per target, so this also waits for the
@@ -516,8 +675,12 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     for (const auto& pass : mesh_passes_) {
         if (pass->colour_format() == picture.target.format) {
             pass->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
-                         picture.view_index, picture.first_object, picture.draws);
+                         environment_->descriptor(), picture.view_index, picture.first_object,
+                         picture.draws);
         }
+    }
+    if (picture.background) {
+        environment_->record_background(commands, picture.target.format, job);
     }
     if (picture.grid_eye) {
         grid_pass_->record(commands, *picture.view_projection, *picture.grid_eye);
@@ -529,7 +692,7 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
 }
 
 Status Renderer::Impl::record(const Frame& frame, std::span<const Picture> views,
-                              const Picture& main, const ReadbackBuffer* readback) const {
+                              const Picture& main, const ReadbackBuffer* readback) {
     const VolkDeviceTable& vk = device_->vk();
     const VkCommandBuffer commands = frame.commands;
 
@@ -638,12 +801,15 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     Picture main;
     main.view_projection = &input.view_projection;
     main.lighting = &input.lighting;
+    main.extent = {input.extent.width, input.extent.height};
+    main.clear_colour = input.clear_colour;
     main.draws = std::move(draws).value();
     std::vector<Picture*> pictures;
     for (Picture& view : views.value()) {
         pictures.push_back(&view);
     }
     pictures.push_back(&main);
+    NF_RETURN_IF_ERROR(prepare_environment(pictures));
     NF_RETURN_IF_ERROR(upload_scene(pictures));
 
     // While a window is being resized the swapchain can go out of date between
@@ -681,7 +847,6 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     // is the previous frame's drawing and copying.
     main.previous_use = {VK_IMAGE_LAYOUT_UNDEFINED, use::drawing.stage | use::copy_source.stage,
                          use::drawing.access};
-    main.clear_colour = input.clear_colour;
     main.ui = &input.ui;
 
     std::optional<ReadbackBuffer> readback;
@@ -699,7 +864,11 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         // and presented. The error is returned after that.
     }
 
-    NF_RETURN_IF_ERROR(record(frame, views.value(), main, readback ? &*readback : nullptr));
+    if (const Status recorded = record(frame, views.value(), main, readback ? &*readback : nullptr);
+        !recorded) {
+        environment_->forget(); // Nothing of what was recorded will be painted.
+        return recorded.error();
+    }
     // Reset only when a submit is certain to follow. Otherwise the next wait on
     // this fence would never end.
     NF_RETURN_IF_ERROR(

@@ -248,7 +248,10 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     if (showing_start_) {
         return input;
     }
-    if (const auto view = viewport_.view(scene_renderer_->collect(shown_scene()))) {
+    // The clouds only move along with everything else, so that nothing has to be drawn anew
+    // while the scene rests.
+    const float seconds_shown = player_ ? static_cast<float>(player_->time()) : document_.time();
+    if (const auto view = viewport_.view(scene_renderer_->collect(shown_scene(), seconds_shown))) {
         views_[0] = *view;
         input.offscreen_views = views_;
     }
@@ -948,6 +951,7 @@ void Studio::Impl::draw_menu() {
             viewport_.focus_on(document_, document_.selection());
         }
         ImGui::MenuItem("Ground grid", nullptr, &viewport_.show_grid);
+        ImGui::MenuItem("Sky, clouds and fog", nullptr, &viewport_.show_sky);
         ImGui::MenuItem("Move in even steps", nullptr, &viewport_.snap);
         if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
             timeline_.toggle_preview(document_);

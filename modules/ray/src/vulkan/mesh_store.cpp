@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "vulkan/mesh_store.hpp"
 
+#include <algorithm>
+
 namespace nf::ray::vulkan {
 
 Result<MeshHandle> MeshStore::add(const geometry::MeshData& data) {
@@ -29,7 +31,16 @@ Result<MeshHandle> MeshStore::add(const geometry::MeshData& data) {
         return indices.error();
     }
     GpuMesh mesh{std::move(vertices).value(), std::move(indices).value(),
-                 static_cast<std::uint32_t>(data.indices.size())};
+                 static_cast<std::uint32_t>(data.indices.size()), Vec3{}, 0.0F};
+    Vec3 low = data.vertices.front().position;
+    Vec3 high = low;
+    for (const geometry::Vertex& vertex : data.vertices) {
+        const Vec3 p = vertex.position;
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+    }
+    mesh.centre = (low + high) * 0.5F;
+    mesh.radius = length(high - low) * 0.5F;
     NF_RETURN_IF_ERROR(uploader_.run([&](VkCommandBuffer commands) {
         const VolkDeviceTable& vk = device_.vk();
         const VkBuffer source = staging.value().handle();

@@ -34,7 +34,8 @@ struct KeyEdit {
                                 scene::Easing easing);
 
 /// Ready-made animations for beginners, over the whole timeline and fit for repeating.
-enum class Preset { Spin, Float, Pulse };
+/// Day turns a sky once around, from where it is.
+enum class Preset { Spin, Float, Pulse, Day };
 [[nodiscard]] scene::AnimationComponent make_preset(Preset preset, const scene::Transform& rest,
                                                     float length);
 

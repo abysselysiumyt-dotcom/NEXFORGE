@@ -105,6 +105,33 @@ Status Components::check() const {
     if (body && (!fraction(body->friction) || !fraction(body->bounce))) {
         return make_error(ErrorCode::InvalidArgument, "Friction and bounce have to be from 0 to 1");
     }
+    const auto within = [](float number, float low, float high) {
+        return number >= low && number <= high;
+    };
+    if (sky && !(within(sky->brightness, 0.0F, 1000.0F) && within(sky->stars, 0.0F, 1000.0F))) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The brightness of sky and stars has to be from 0 to 1000");
+    }
+    if (clouds && !(fraction(clouds->coverage) && within(clouds->density, 0.0F, 10.0F))) {
+        return make_error(
+            ErrorCode::InvalidArgument,
+            "The coverage of clouds has to be from 0 to 1, and their density from 0 to 10");
+    }
+    if (clouds && !(within(clouds->height, 100.0F, 20000.0F) &&
+                    within(clouds->thickness, 100.0F, 10000.0F))) {
+        return make_error(ErrorCode::InvalidArgument, "Clouds have to be from 100 to 20000 m high "
+                                                      "and from 100 to 10000 m thick");
+    }
+    if (clouds &&
+        !(within(clouds->wind, 0.0F, 1000.0F) && within(clouds->wind_direction, -360.0F, 360.0F))) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The wind has to be from 0 to 1000 m/s, and its direction in degrees");
+    }
+    if (fog && !(positive(fog->colour) && within(fog->density, 0.0F, 10.0F) &&
+                 within(fog->height, 0.1F, 100000.0F))) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "Fog needs a density from 0 to 10 and a height from 0.1 to 100000 m");
+    }
     return animation ? animation->check() : Status();
 }
 

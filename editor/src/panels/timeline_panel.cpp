@@ -303,7 +303,13 @@ void TimelinePanel::draw_toolbar(Document& document, float time, bool locked) {
     if (ImGui::BeginPopup("presets")) {
         for (const auto& [name, preset] :
              {std::pair{"Spin around", Preset::Spin}, std::pair{"Float up and down", Preset::Float},
-              std::pair{"Pulse", Preset::Pulse}}) {
+              std::pair{"Pulse", Preset::Pulse}, std::pair{"Day and night", Preset::Day}}) {
+            const scene::Entity last = document.scene().find(document.selection());
+            const bool is_sky =
+                last != Entity{} && document.scene().components(last).sky.has_value();
+            if (preset == Preset::Day && !is_sky) {
+                continue;
+            }
             if (ImGui::MenuItem(name)) {
                 std::vector<AnimationChange> changes;
                 for (const EntityId id : document.selected()) {

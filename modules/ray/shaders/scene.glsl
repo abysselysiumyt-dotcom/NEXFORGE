@@ -3,10 +3,24 @@
 
 struct View {
     mat4 clip_from_world;
+    vec4 rays[3]; // The camera sees x and y, from -1 to 1, in the direction [0]x + [1]y + [2].
     vec4 eye; // w is 0 for a parallel projection; then this is the direction to the viewer.
     vec4 sky; // w is the exposure.
     vec4 ground;
-    uvec4 lights; // The first one, and how many.
+    uvec4 lights; // The first one, how many, and which one has shadows (or no_light).
+    vec4 background;    // Behind everything, without a sky.
+    vec4 sun_direction; // To the sun. w is 1 if there is one.
+    vec4 sun_light;     // Above the air. w is 1 if there is a sky at all.
+    vec4 moon_direction;
+    vec4 moon_light;    // w is the brightness of the sky.
+    vec4 sun_colour;    // What is left of it below the air. w is the brightness of the stars.
+    vec4 moon_colour;
+    vec4 clouds;        // Coverage, density, bottom and thickness in km. No density: no clouds.
+    vec4 cloud_picture; // How far they have drifted in km, and the part of the picture in use.
+    vec4 fog;           // Density per metre, how fast it gets thinner with height, and how dark the night is.
+    vec4 fog_colour;
+    mat4 shadow_from_world[4];
+    vec4 shadow_texels; // The size of one, in metres, for each of the four.
 };
 
 struct Object {
@@ -26,4 +40,7 @@ layout(set = 0, binding = 0, std430) readonly buffer Views { View views[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Objects { Object objects[]; };
 layout(set = 0, binding = 2, std430) readonly buffer Lights { Light lights[]; };
 
-layout(push_constant) uniform Constants { uint view_index; } constants;
+layout(push_constant) uniform Constants {
+    uint view_index;
+    uint cascade; // Only for shadows.
+} constants;

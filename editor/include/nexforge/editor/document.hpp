@@ -27,7 +27,7 @@ struct AnimationChange {
 /// same entity under a new handle.
 class Document {
   public:
-    /// A new scene with a ground and a cube.
+    /// A new scene with a ground, a cube and a sky.
     Document();
     [[nodiscard]] static Result<Document> open(const std::filesystem::path& path);
 
@@ -89,6 +89,8 @@ class Document {
                                                  const scene::Components& components,
                                                  scene::EntityId parent = {},
                                                  const scene::Transform& local = {});
+    /// Adds a sky with a sun, a moon, clouds and fog, and selects it.
+    scene::EntityId create_sky();
     /// Copies an entity with everything below it, next to the original, and selects it.
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);

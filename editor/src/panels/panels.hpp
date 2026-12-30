@@ -29,6 +29,7 @@ struct NewEntity {
     scene::Components components;
     /// Seen from the parent, or in the world. Shapes look for a free place there.
     scene::Transform place;
+    bool whole_sky = false; ///< Several entities instead. Ignores the rest.
 };
 /// Draws the menu items for all of them. Returns the one that was chosen.
 [[nodiscard]] std::optional<NewEntity> draw_create_items();
@@ -73,6 +74,8 @@ class InspectorPanel {
     void draw_transform(Document& document, scene::Entity entity);
     void draw_shape(Document& document, scene::Entity entity);
     void draw_light(Document& document, scene::Entity entity);
+    /// Sky, clouds and fog.
+    void draw_sky(Document& document, scene::Entity entity);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
     void draw_add_button(Document& document, scene::Entity entity);
@@ -181,6 +184,8 @@ class ViewportPanel {
         }
     }
     bool show_grid = true;
+    /// Sky and fog. Without them, slow computers are faster.
+    bool show_sky = true;
     /// Drag in even steps without holding Ctrl.
     bool snap = false;
     /// Moves the camera while W, A, S, D, Q or E are held. Call it in every frame.
@@ -221,7 +226,7 @@ class ViewportPanel {
     ScenePicker picker_;
     std::optional<Drop> drop_;
     Gizmo gizmo_;
-    scene::OrbitCamera camera_{{0.0F, 0.5F, 0.0F}, 6.0F, radians(30.0F), radians(25.0F)};
+    scene::OrbitCamera camera_{{0.0F, 0.9F, 0.0F}, 7.0F, radians(30.0F), radians(8.0F)};
 };
 
 } // namespace nf::editor

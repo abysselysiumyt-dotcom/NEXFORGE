@@ -42,11 +42,11 @@ TEST_CASE("Unsaved changes survive a crash, and nothing else is offered") {
     CHECK(found[0].project == folder);
     auto recovered = Document::recover(found[0].copy, found[0].original);
     REQUIRE(recovered.ok());
-    CHECK(recovered.value().scene().size() == 3);
+    CHECK(recovered.value().scene().size() == 8);
     CHECK(recovered.value().path() == original);
     CHECK(recovered.value().has_unsaved_changes());
     CHECK_FALSE(recovered.value().can_undo());
-    CHECK(Document::open(original).value().scene().size() == 2); // Untouched so far.
+    CHECK(Document::open(original).value().scene().size() == 7); // Untouched so far.
 
     // The copy is kept until the new Studio has its own, so a second crash is no problem.
     REQUIRE(second.update(recovered.value(), folder).ok());
@@ -76,7 +76,7 @@ TEST_CASE("A copy without details, or from the same process ID, can be recovered
     REQUIRE(document.create("Extra", std::nullopt).ok());
     REQUIRE(recovery.update(document, {}).ok());
     recovery.discard(found[0]);
-    CHECK(Document::open(copies / "7.nfscene").value().scene().size() == 3);
+    CHECK(Document::open(copies / "7.nfscene").value().scene().size() == 8);
     fs::remove_all(copies);
 }
 

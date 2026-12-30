@@ -45,13 +45,16 @@ class Buffer {
     VkDeviceSize size_ = 0;
 };
 
-/// Owns a 2D image in GPU memory, and a view of all its mip levels.
+/// Owns an image in GPU memory, and a view of all its mip levels.
 class GpuImage {
   public:
     [[nodiscard]] static Result<GpuImage> create(const Device& device, VkExtent2D extent,
                                                  VkFormat format, VkImageUsageFlags usage,
                                                  VkImageAspectFlags aspect,
                                                  std::uint32_t mip_levels = 1);
+    /// A cube with `size` points along each side.
+    [[nodiscard]] static Result<GpuImage> create_volume(const Device& device, std::uint32_t size,
+                                                        VkFormat format, VkImageUsageFlags usage);
 
     GpuImage(GpuImage&& other) noexcept { swap(other); }
     GpuImage& operator=(GpuImage&& other) noexcept {
@@ -66,6 +69,8 @@ class GpuImage {
 
   private:
     GpuImage() = default;
+    [[nodiscard]] static Result<GpuImage>
+    create(const Device& device, const VkImageCreateInfo& image_info, VkImageAspectFlags aspect);
     void swap(GpuImage& other) noexcept;
 
     const Device* device_ = nullptr;
@@ -77,7 +82,8 @@ class GpuImage {
 
 [[nodiscard]] Result<VkImageView> create_image_view(const Device& device, VkImage image,
                                                     VkFormat format, VkImageAspectFlags aspect,
-                                                    std::uint32_t mip_levels = 1);
+                                                    std::uint32_t mip_levels = 1,
+                                                    VkImageViewType type = VK_IMAGE_VIEW_TYPE_2D);
 
 /// Used by Device, which owns the allocator.
 [[nodiscard]] Result<VmaAllocator> create_allocator(const Device& device);

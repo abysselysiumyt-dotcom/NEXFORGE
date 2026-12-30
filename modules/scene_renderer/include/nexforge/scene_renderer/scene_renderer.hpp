@@ -26,12 +26,13 @@ class SceneRenderer {
 
     struct Picture {
         std::span<const ray::DrawItem> draws;
-        /// Nothing if the scene has no lights. Then Ray uses a light of its own, so that
-        /// a scene without lights is not dark.
+        /// Nothing if the scene has no lights, sky or fog. Then Ray uses a light of its own, so
+        /// that a scene without lights is not dark.
         std::optional<ray::Lighting> lighting;
     };
-    /// Everything that a scene shows. Valid until the next call.
-    [[nodiscard]] Picture collect(const scene::Scene& scene);
+    /// Everything that a scene shows. The wind has moved the clouds for so many seconds. Valid
+    /// until the next call.
+    [[nodiscard]] Picture collect(const scene::Scene& scene, float seconds = 0.0F);
 
     /// Where the models come from. Without a finder, none are shown.
     [[nodiscard]] ModelCache& models() { return models_; }
