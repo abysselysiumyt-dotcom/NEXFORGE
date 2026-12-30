@@ -322,3 +322,77 @@ TEST_CASE("The sky of a scene reaches the renderer") {
     CHECK(sky.clouds->drift.x == doctest::Approx(-200.0F));
     CHECK(std::abs(sky.clouds->drift.y) < 0.01F);
 }
+
+TEST_CASE("By day there are no stars, and the moon lights nothing") {
+    World world;
+    ray::Sky& sky = world.input.lighting->sky.emplace();
+    world.add_light({0.0F, 0.8F, 0.6F}, 2.0F);
+    sky.sun = 0;
+    sky.stars = 0.0F;
+    world.input.view_projection = level_camera(radians(45.0F));
+    const Image without = world.capture();
+    sky.stars = 50.0F;
+    CHECK(world.capture().pixels == without.pixels);
+
+    // From the left, on a ball that the sun lights from behind the camera.
+    const auto ball = world.renderer->create_mesh(geometry::make_sphere(0.5F, 32, 16)).value();
+    world.input.view_projection = level_camera();
+    world.draws.push_back({ball, translation({0, 2, 2})});
+    world.add_light({-1.0F, 0.4F, 0.0F}, 3.0F);
+    const auto left_side = [&] { return sum(average(world.capture(), 62, 55, 68, 65)); };
+    sky.stars = 0.0F;
+    sky.moon.reset();
+    world.lights[1].strength = {};
+    const double sun_only = left_side();
+    sky.moon = 1;
+    world.lights[1].strength = {3, 3, 3};
+    CHECK(left_side() == doctest::Approx(sun_only).epsilon(0.02));
+    // At night it does.
+    world.lights[0].direction = {0.0F, 0.8F, -0.6F};
+    const double moonlit = left_side();
+    world.lights[1].strength = {};
+    CHECK(moonlit > left_side() + 100);
+}
+
+TEST_CASE("The moon does not shine through the ground") {
+    World world;
+    ray::Sky& sky = world.input.lighting->sky.emplace();
+    sky.stars = 0.0F;
+    sky.moon = 0;
+    world.add_light({0.0F, -0.3F, -0.95F}, 1.0F);
+    world.input.view_projection = level_camera(radians(-17.5F));
+    const Image image = world.capture();
+    CHECK(sum(average(image, 78, 58, 82, 62)) ==
+          doctest::Approx(sum(average(image, 20, 58, 24, 62))).epsilon(0.05));
+}
+
+TEST_CASE("An overcast sky dims the sun on the ground") {
+    World world;
+    const auto plane = world.renderer->create_mesh(geometry::make_plane()).value();
+    world.draws.push_back({plane, scaling({400, 1, 400}), {0.4F, 0.4F, 0.4F}});
+    world.add_light({0.0F, 0.8F, 0.6F}, 2.0F);
+    ray::Sky& sky = world.input.lighting->sky.emplace();
+    sky.sun = 0;
+    const auto ground = [&] { return sum(average(world.capture(), 60, 90, 100, 110)); };
+    const double clear = ground();
+    sky.clouds.emplace().coverage = 0.4F;
+    CHECK(ground() == doctest::Approx(clear).epsilon(0.02));
+    sky.clouds->coverage = 1.0F;
+    CHECK(ground() < clear * 0.75);
+}
+
+TEST_CASE("The sky is painted again when only the sun has moved") {
+    World world;
+    ray::Sky& sky = world.input.lighting->sky.emplace();
+    sky.sun = 0;
+    world.input.view_projection = level_camera(radians(30.0F));
+    world.add_light({0.0F, 0.9F, 0.4F}, 2.0F);
+    (void)world.capture();
+    world.lights[0].direction = -normalise(Vec3{0.9F, 0.2F, 0.4F});
+    const Image moved = world.capture();
+    World fresh;
+    fresh.input.lighting->sky = sky;
+    fresh.input.view_projection = world.input.view_projection;
+    fresh.lights = world.lights;
+    CHECK(moved.pixels == fresh.capture().pixels);
+}
