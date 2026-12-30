@@ -409,8 +409,8 @@ TEST_CASE("Smooth edges have shades between both sides, and everything else stay
             world.renderer->create_render_texture({extent.width, extent.height}, smooth).value();
         ray::OffscreenView view{target,     {},           level_camera(),
                                 {&item, 1}, std::nullopt, world.input.lighting};
-        const float w = extent.width;
-        const float h = extent.height;
+        const auto w = static_cast<float>(extent.width);
+        const auto h = static_cast<float>(extent.height);
         const std::array<ray::UiVertex, 4> vertices{{{{0, 0}, {0, 0}, 0xFFFFFFFFU},
                                                      {{w, 0}, {1, 0}, 0xFFFFFFFFU},
                                                      {{w, h}, {1, 1}, 0xFFFFFFFFU},
