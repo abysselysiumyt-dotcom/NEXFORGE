@@ -4,6 +4,7 @@
 #include "scene.glsl"
 #define ENVIRONMENT_SET 2
 #include "environment.glsl"
+#include "cloud_shape.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D colour_map;
 layout(set = 1, binding = 1) uniform sampler2D metallic_roughness_map;
@@ -11,10 +12,11 @@ layout(set = 1, binding = 2) uniform sampler2D normal_map;
 layout(set = 1, binding = 3) uniform sampler2D occlusion_map;
 layout(set = 1, binding = 4) uniform sampler2D emission_map;
 
-layout(location = 0) in vec3 in_position;
-layout(location = 1) in vec3 in_normal;
-layout(location = 2) in vec3 in_colour;
-layout(location = 3) in vec2 in_uv;
+// Taken inside of the triangle, also where only a part of a pixel is.
+layout(location = 0) centroid in vec3 in_position;
+layout(location = 1) centroid in vec3 in_normal;
+layout(location = 2) centroid in vec3 in_colour;
+layout(location = 3) centroid in vec2 in_uv;
 layout(location = 4) flat in uint in_object;
 
 layout(location = 0) out vec4 out_colour;
@@ -69,37 +71,45 @@ float highlight(float roughness, float n_dot_v, float n_dot_l, float n_dot_h) {
     return a2 / (d * d) * 0.5 / max(masking, 1e-5);
 }
 
+// How much light one of the four shadow pictures lets through at a place in it.
+float unshadowed_in(int cascade, vec3 place) {
+    // The four are side by side in one picture, two by two.
+    const vec2 corner = vec2(cascade & 1, cascade >> 1) * 0.5;
+    const vec2 at = corner + (place.xy * 0.5 + 0.5) * 0.5;
+    const vec2 texel = 1.0 / vec2(textureSize(shadow_picture, 0));
+    // Each look blends four pixels, and together they change evenly along the edge. So it is
+    // soft, without steps and without grain.
+    float sum = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        const vec2 offset = vec2(i & 3, i >> 2) - 1.5;
+        sum += textureLod(shadow_picture, vec3(at + offset * texel, place.z), 0.0);
+    }
+    return sum / 16.0;
+}
+
 // How much of the light of the sun or the moon arrives, from 0 to 1.
 float unshadowed(View view, vec3 position, vec3 normal, vec3 to_light) {
     const float slope = 1.0 - clamp(dot(normal, to_light), 0.0, 1.0);
-    for (int cascade = 0; cascade < 4; ++cascade) {
+    float lit = 1.0;
+    float missing = 1.0; // How much of the answer is still to be found.
+    for (int cascade = 0; cascade < 4 && missing > 0.0; ++cascade) {
         // Looks up a little above the surface, so that it does not shade itself.
         const float texel = view.shadow_texels[cascade];
-        const vec3 lifted = position + normal * texel * (0.8 + 2.2 * slope);
+        const vec3 lifted = position + normal * texel * (1.0 + 2.4 * slope);
         const vec3 place = (view.shadow_from_world[cascade] * vec4(lifted, 1.0)).xyz;
         const float edge = max(abs(place.x), abs(place.y));
         if (edge >= 0.985 || place.z <= 0.0 || place.z >= 1.0) {
             continue; // Not in this one, so try the next larger one.
         }
-        // The four are side by side in one picture, two by two.
-        const vec2 corner = vec2(cascade & 1, cascade >> 1) * 0.5;
-        const vec2 at = corner + (place.xy * 0.5 + 0.5) * 0.5;
-        const vec2 size = 1.0 / vec2(textureSize(shadow_picture, 0));
-        // Several points in a circle, turned differently for each pixel, give soft edges.
-        const float turn = scatter_noise(gl_FragCoord.xy) * 2.0 * pi;
-        float sum = 0.0;
-        const int count = 12;
-        for (int i = 0; i < count; ++i) {
-            const float angle = float(i) * 2.399963 + turn;
-            const float radius = sqrt((float(i) + 0.5) / float(count)) * 2.2;
-            const vec2 offset = vec2(cos(angle), sin(angle)) * radius * size;
-            sum += textureLod(shadow_picture, vec3(at + offset, place.z), 0.0);
+        // Blends into the next one, and the last one into light.
+        const float part = missing * (1.0 - smoothstep(0.85, 0.985, edge));
+        lit -= part * (1.0 - unshadowed_in(cascade, place));
+        missing -= part;
+        if (missing < 0.01) {
+            break;
         }
-        const float lit = sum / float(count);
-        // The last one ends gently.
-        return cascade < 3 ? lit : mix(lit, 1.0, smoothstep(0.8, 0.985, edge));
     }
-    return 1.0;
+    return lit;
 }
 
 void main() {
@@ -111,6 +121,8 @@ void main() {
     const vec3 dy = dFdy(in_position);
     const vec2 uv_dx = dFdx(in_uv);
     const vec2 uv_dy = dFdy(in_uv);
+    const vec3 normal_dx = dFdx(in_normal);
+    const vec3 normal_dy = dFdy(in_normal);
     const vec4 colour_texel = texture(colour_map, in_uv);
     const vec4 metallic_roughness = texture(metallic_roughness_map, in_uv);
     const vec3 normal_texel = texture(normal_map, in_uv).xyz;
@@ -128,7 +140,12 @@ void main() {
 
     const float metallic = clamp(object.surface.x * metallic_roughness.b, 0.0, 1.0);
     // A perfect mirror would only show point lights by chance.
-    const float roughness = clamp(object.surface.y * metallic_roughness.g, 0.045, 1.0);
+    float roughness = clamp(object.surface.y * metallic_roughness.g, 0.045, 1.0);
+    // Where a surface bends a lot within one pixel, its highlights would flicker. A rougher
+    // one has the same light, spread evenly. After Kaplanyan et al., "Filtering
+    // Distributions of Normals for Shading Antialiasing", 2016.
+    const float bend = 0.5 * (dot(normal_dx, normal_dx) + dot(normal_dy, normal_dy));
+    roughness = pow(clamp(pow(roughness, 4.0) + min(bend, 0.18), 0.0, 1.0), 0.25);
     const float occlusion = 1.0 + object.surface.w * (occlusion_texel - 1.0);
     const vec3 diffuse = colour * (1.0 - metallic);
     const vec3 f0 = mix(vec3(0.04), colour, metallic);
@@ -160,9 +177,15 @@ void main() {
         if (n_dot_l <= 0.0 || dot(smooth_normal, l) <= 0.0) {
             continue;
         }
-        const float arriving = view.lights.x + i == view.lights.z
-                                   ? unshadowed(view, in_position, smooth_normal, l)
-                                   : 1.0;
+        if (dot(source.strength.rgb, vec3(1.0)) <= 0.0) {
+            continue;
+        }
+        float arriving = view.lights.x + i == view.lights.z
+                             ? unshadowed(view, in_position, smooth_normal, l)
+                             : 1.0;
+        if (view.fog.w > 0.0 && source.position.w < 0.5 && arriving > 0.0) {
+            arriving *= mix(1.0, through_clouds(view, in_position, l), view.fog.w);
+        }
         if (arriving <= 0.0) {
             continue;
         }

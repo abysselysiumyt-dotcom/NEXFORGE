@@ -18,7 +18,7 @@ number (step 5). Note where they hesitate.
 1. **Profiling view** in Studio: time per frame for the CPU and the GPU (timestamp queries),
    split into parts; draw calls, triangles and memory.
 2. **Speed of the sky:** measure clouds and shadows on an integrated GPU first. If they are too
-   slow, paint clouds over several frames, and add a setting for quality.
+   slow, paint clouds over several frames.
 3. **Speed of objects:** acceptance test 5, 1,000 cubes above 60 frames per second on an integrated GPU.
    Do not calculate world positions again for things that did not move, leave out what is not
    visible, and draw equal meshes together. Measure first.
@@ -32,6 +32,5 @@ number (step 5). Note where they hesitate.
 ## Ideas that are close at hand
 
 - Animate colours, lights and glow. Copy and paste keys. Import animations from glTF.
-- Let clouds throw shadows on the ground, and animate clouds and fog.
-- Anti-aliasing. Edges against the bright sky show that it is missing.
+- Animate clouds and fog.
 - Show colliders in the viewport.

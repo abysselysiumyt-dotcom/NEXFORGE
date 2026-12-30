@@ -11,8 +11,8 @@ namespace nf::ray::vulkan {
 /// Draws a ground grid over the meshes of a view.
 class GridPass {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<GridPass>> create(const Device& device,
-                                                                  VkFormat colour_format);
+    [[nodiscard]] static Result<std::unique_ptr<GridPass>>
+    create(const Device& device, VkFormat colour_format, VkSampleCountFlagBits samples);
 
     GridPass(const GridPass&) = delete;
     GridPass& operator=(const GridPass&) = delete;
@@ -20,7 +20,8 @@ class GridPass {
     ~GridPass();
 
     /// Uses the viewport and scissor that MeshPass::record() has set.
-    void record(VkCommandBuffer commands, const Mat4& view_projection, Vec3 eye) const;
+    void record(VkCommandBuffer commands, const Mat4& view_projection, Vec3 eye,
+                float line_width) const;
 
   private:
     GridPass(const Device& device, VkFormat colour_format)

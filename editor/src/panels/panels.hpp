@@ -4,6 +4,7 @@
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
+#include "nexforge/editor/settings.hpp"
 #include "nexforge/project/asset_library.hpp"
 #include "nexforge/project/project.hpp"
 #include "nexforge/scene/orbit_camera.hpp"
@@ -186,6 +187,7 @@ class ViewportPanel {
     bool show_grid = true;
     /// Sky and fog. Without them, slow computers are faster.
     bool show_sky = true;
+    PictureQuality quality = PictureQuality::Smooth;
     /// Drag in even steps without holding Ctrl.
     bool snap = false;
     /// Moves the camera while W, A, S, D, Q or E are held. Call it in every frame.
@@ -198,9 +200,10 @@ class ViewportPanel {
     [[nodiscard]] bool focused() const { return focused_; }
 
     /// What Ray has to draw for this panel. Nothing while the panel is hidden.
-    [[nodiscard]] std::optional<ray::OffscreenView>
-    view(const SceneRenderer::Picture& picture) const;
+    [[nodiscard]] std::optional<ray::OffscreenView> view(const SceneRenderer::Picture& picture);
     [[nodiscard]] ray::Extent extent() const { return extent_; }
+    /// Menu items for the quality.
+    void draw_quality_items();
 
   private:
     void move_camera(float height);
@@ -217,8 +220,15 @@ class ViewportPanel {
     void draw_toolbar();
 
     ray::Renderer& renderer_;
+    /// Makes the texture that the scene is drawn into.
+    [[nodiscard]] Status make_texture(ray::Extent wanted);
+
     ray::TextureHandle texture_;
-    ray::Extent extent_;
+    ray::Extent extent_;                 ///< On the screen.
+    Mat4 last_camera_;                   ///< Of the last picture.
+    Vec2 last_drift_;                    ///< The same, for the clouds.
+    ray::Extent drawn_;                  ///< Of the texture.
+    std::optional<PictureQuality> made_; ///< The quality that the texture is for.
     bool shown_ = false;
     bool focused_ = false;
     bool flying_ = false;

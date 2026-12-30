@@ -4,6 +4,7 @@
 layout(push_constant) uniform Constants {
     mat4 view_projection;
     vec4 eye; // w is how far the grid reaches.
+    float line_width; // In pixels.
 } constants;
 
 layout(location = 0) in vec3 in_position;
@@ -23,7 +24,7 @@ float grid(vec2 p, vec2 pixel, float size) {
 
 void main() {
     const vec2 p = in_position.xz;
-    const vec2 pixel = fwidth(p);
+    const vec2 pixel = fwidth(p) * constants.line_width;
     const float fine = grid(p, pixel, 1.0) * 0.22;
     const float coarse = grid(p, pixel, 10.0) * 0.40;
     vec4 colour = vec4(vec3(0.75), max(fine, coarse));

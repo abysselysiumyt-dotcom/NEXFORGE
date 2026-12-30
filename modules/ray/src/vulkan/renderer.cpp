@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/ray/renderer.hpp"
 
+#include "nexforge/core/assert.hpp"
 #include "nexforge/core/log.hpp"
 #include "vulkan/allocator.hpp"
 #include "vulkan/device.hpp"
@@ -50,6 +51,7 @@ struct Target {
 /// One picture to draw: the main one or an offscreen view.
 struct Picture {
     Target target;
+    const GpuImage* samples = nullptr; ///< Drawn to instead of the target, which gets the average.
     VkImage depth = VK_NULL_HANDLE;
     VkImageView depth_view = VK_NULL_HANDLE;
     ImageUse previous_use = use::nothing; ///< By an earlier frame.
@@ -58,12 +60,14 @@ struct Picture {
     std::vector<ResolvedDraw> draws;
     const std::optional<Lighting>* lighting = nullptr;
     VkExtent2D extent{};
+    VkExtent2D clouds{};     ///< How large they are painted.
     bool background = false; ///< Something other than the clear colour is behind it all.
     ViewData view;
     std::optional<std::array<Cascade, cascade_count>> cascades;
     std::uint32_t view_index = 0;   ///< Of its data in the SceneBuffers.
     std::uint32_t first_object = 0; ///< The same.
     std::optional<Vec3> grid_eye;
+    float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
 };
 
@@ -97,8 +101,11 @@ class Renderer::Impl {
     [[nodiscard]] Status destroy_material(MaterialHandle material) {
         return materials_->remove(material, submitted_frames_);
     }
-    [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent) {
-        return textures_->add_render_target({extent.width, extent.height});
+    [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent, bool smooth_edges) {
+        if (smooth_edges) {
+            NF_RETURN_IF_ERROR(prepare_passes(texture_format, smooth_samples));
+        }
+        return textures_->add_render_target({extent.width, extent.height}, smooth_edges);
     }
     [[nodiscard]] Status destroy_texture(TextureHandle texture) {
         return textures_->remove(texture, submitted_frames_);
@@ -125,8 +132,8 @@ class Renderer::Impl {
     [[nodiscard]] Status prepare_environment(std::span<Picture* const> pictures);
     /// Collects what the shaders need to know about these pictures, and copies it to the GPU.
     [[nodiscard]] Status upload_scene(std::span<Picture* const> pictures);
-    /// Makes sure that there is a pass that draws meshes to images of this format.
-    [[nodiscard]] Status prepare_mesh_pass(VkFormat format);
+    /// Makes sure that there are passes that draw to images like this.
+    [[nodiscard]] Status prepare_passes(VkFormat format, VkSampleCountFlagBits samples);
     void record_picture(VkCommandBuffer commands, const Picture& picture);
     [[nodiscard]] Status record(const Frame& frame, std::span<const Picture> views,
                                 const Picture& main, const ReadbackBuffer* readback);
@@ -146,8 +153,13 @@ class Renderer::Impl {
     std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
     std::optional<GpuImage> offscreen_;    // Only without one.
     std::optional<GpuImage> depth_;
-    std::vector<std::unique_ptr<MeshPass>> mesh_passes_; // One per image format.
-    std::unique_ptr<GridPass> grid_pass_;                // For offscreen views only.
+    struct Passes {
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
+        std::unique_ptr<MeshPass> meshes;
+        std::unique_ptr<GridPass> grid;
+    };
+    std::vector<Passes> passes_;
     std::unique_ptr<UiPass> ui_pass_;
 
     std::array<Frame, frames_in_flight> frames_{};
@@ -219,12 +231,7 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
     }
     environment_ = std::move(environment).value();
     // For offscreen views. Windows may need another one for their own format.
-    NF_RETURN_IF_ERROR(prepare_mesh_pass(texture_format));
-    auto grid = GridPass::create(*device_, texture_format);
-    if (!grid) {
-        return grid.error();
-    }
-    grid_pass_ = std::move(grid).value();
+    NF_RETURN_IF_ERROR(prepare_passes(texture_format, VK_SAMPLE_COUNT_1_BIT));
     return create_frames();
 }
 
@@ -332,7 +339,7 @@ Result<bool> Renderer::Impl::prepare_target(Extent extent) {
     depth_ = std::move(depth).value();
 
     // The pixel format can change when a window moves to another monitor.
-    NF_RETURN_IF_ERROR(prepare_mesh_pass(target.format));
+    NF_RETURN_IF_ERROR(prepare_passes(target.format, VK_SAMPLE_COUNT_1_BIT));
     if (!ui_pass_ || ui_pass_->colour_format() != target.format) {
         auto pass = UiPass::create(*device_, *textures_, target.format);
         if (!pass) {
@@ -418,6 +425,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         const GpuImage& colour = texture->colour;
         picture.target = {colour.handle(), colour.view(), texture_format, colour.extent()};
         picture.extent = colour.extent();
+        picture.samples = texture->samples ? &*texture->samples : nullptr;
         picture.depth = texture->depth->handle();
         picture.depth_view = texture->depth->view();
         // An earlier view or frame may have shown it or drawn to it.
@@ -428,6 +436,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.draws = std::move(draws).value();
         picture.lighting = &view.lighting;
         picture.grid_eye = view.grid_eye;
+        picture.grid_line_width = view.grid_line_width;
     }
     return pictures;
 }
@@ -492,13 +501,14 @@ void Renderer::Impl::prepare_sky(Picture& picture, const Lighting& lighting,
                            std::max(clouds.height, 50.0F) * km, clouds.thickness * km};
             view.cloud_picture.x = clouds.drift.x * km;
             view.cloud_picture.y = clouds.drift.y * km;
+            view.fog.w = std::clamp(clouds.shadows, 0.0F, 1.0F);
             // Little of the sun gets through an overcast sky.
             const float overcast =
                 std::clamp((covered - 0.65F) / 0.35F, 0.0F, 1.0F) * std::min(clouds.density, 1.0F);
             for (const auto index : {sky.sun, sky.moon}) {
                 if (directional(index)) {
                     Vec4& strength = lights[*index].strength;
-                    const float left = 1.0F - 0.85F * overcast;
+                    const float left = 1.0F - 0.85F * overcast * (1.0F - view.fog.w);
                     strength = {strength.x * left, strength.y * left, strength.z * left, 0.0F};
                 }
             }
@@ -535,8 +545,10 @@ Status Renderer::Impl::prepare_environment(std::span<Picture* const> pictures) {
         }
         needs.sky |= lighting->sky.has_value();
         if (lighting->sky && lighting->sky->clouds) {
-            needs.clouds = {std::max(needs.clouds.width, picture->extent.width),
-                            std::max(needs.clouds.height, picture->extent.height)};
+            picture->clouds =
+                environment_->cloud_size(picture->extent, lighting->sky->clouds->detail);
+            needs.clouds = {std::max(needs.clouds.width, picture->clouds.width),
+                            std::max(needs.clouds.height, picture->clouds.height)};
         }
         needs.shadows |= std::ranges::any_of(lighting->lights, &Light::shadows);
     }
@@ -576,7 +588,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         }
         prepare_sky(*picture, lighting, std::span(lights).subspan(view.lights[0]));
         if (view.clouds.y > 0.0F) {
-            const Vec2 part = environment_->cloud_part(picture->extent);
+            const Vec2 part = environment_->cloud_part(picture->clouds);
             view.cloud_picture.z = part.x;
             view.cloud_picture.w = part.y;
         }
@@ -609,19 +621,23 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
     return scene_->upload(frame_index_, views, objects, lights);
 }
 
-Status Renderer::Impl::prepare_mesh_pass(VkFormat format) {
-    NF_RETURN_IF_ERROR(environment_->prepare_background(format));
-    for (const auto& pass : mesh_passes_) {
-        if (pass->colour_format() == format) {
+Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits samples) {
+    NF_RETURN_IF_ERROR(environment_->prepare_background(format, samples));
+    for (const Passes& passes : passes_) {
+        if (passes.format == format && passes.samples == samples) {
             return {};
         }
     }
-    auto pass =
-        MeshPass::create(*device_, *scene_, *materials_, environment_->descriptor_layout(), format);
-    if (!pass) {
-        return pass.error();
+    auto meshes = MeshPass::create(*device_, *scene_, *materials_,
+                                   environment_->descriptor_layout(), format, samples);
+    if (!meshes) {
+        return meshes.error();
     }
-    mesh_passes_.push_back(std::move(pass).value());
+    auto grid = GridPass::create(*device_, format, samples);
+    if (!grid) {
+        return grid.error();
+    }
+    passes_.push_back({format, samples, std::move(meshes).value(), std::move(grid).value()});
     return {};
 }
 
@@ -631,6 +647,8 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
                                picture.view_index,
                                &picture.view,
                                picture.extent,
+                               picture.clouds,
+                               picture.samples != nullptr ? smooth_samples : VK_SAMPLE_COUNT_1_BIT,
                                picture.first_object,
                                picture.draws,
                                picture.cascades ? &*picture.cascades : nullptr};
@@ -653,6 +671,17 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     attachment.imageLayout = use::drawing.layout;
     attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    if (picture.samples != nullptr) {
+        // As with depth, all frames share it.
+        constexpr ImageUse previous{VK_IMAGE_LAYOUT_UNDEFINED, use::drawing.stage,
+                                    use::drawing.access};
+        transition(vk, commands, picture.samples->handle(), previous, use::drawing);
+        attachment.imageView = picture.samples->view();
+        attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachment.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        attachment.resolveImageView = picture.target.view;
+        attachment.resolveImageLayout = use::drawing.layout;
+    }
     const Colour clear_colour = picture.clear_colour;
     attachment.clearValue.color = {
         {clear_colour.r, clear_colour.g, clear_colour.b, clear_colour.a}};
@@ -672,18 +701,19 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     rendering.pDepthAttachment = &depth_attachment;
 
     vk.vkCmdBeginRendering(commands, &rendering);
-    for (const auto& pass : mesh_passes_) {
-        if (pass->colour_format() == picture.target.format) {
-            pass->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
-                         environment_->descriptor(), picture.view_index, picture.first_object,
-                         picture.draws);
-        }
-    }
+    const auto passes = std::ranges::find_if(passes_, [&](const Passes& candidate) {
+        return candidate.format == picture.target.format && candidate.samples == job.samples;
+    });
+    NF_VERIFY(passes != passes_.end(), "passes are made together with the images they draw to");
+    passes->meshes->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
+                           environment_->descriptor(), picture.view_index, picture.first_object,
+                           picture.draws);
     if (picture.background) {
         environment_->record_background(commands, picture.target.format, job);
     }
     if (picture.grid_eye) {
-        grid_pass_->record(commands, *picture.view_projection, *picture.grid_eye);
+        passes->grid->record(commands, *picture.view_projection, *picture.grid_eye,
+                             picture.grid_line_width);
     }
     if (picture.ui != nullptr) {
         ui_pass_->record(commands, picture.target.extent, *picture.ui, frame_index_);
@@ -943,8 +973,8 @@ Result<TextureHandle> Renderer::create_texture(const Image& image, const Texture
     return impl_->create_texture(image, options);
 }
 
-Result<TextureHandle> Renderer::create_render_texture(Extent extent) {
-    return impl_->create_render_texture(extent);
+Result<TextureHandle> Renderer::create_render_texture(Extent extent, bool smooth_edges) {
+    return impl_->create_render_texture(extent, smooth_edges);
 }
 
 Status Renderer::destroy_texture(TextureHandle texture) { return impl_->destroy_texture(texture); }

@@ -22,7 +22,8 @@ class MeshPass {
   public:
     [[nodiscard]] static Result<std::unique_ptr<MeshPass>>
     create(const Device& device, const SceneBuffers& scene, const MaterialStore& materials,
-           VkDescriptorSetLayout environment, VkFormat colour_format);
+           VkDescriptorSetLayout environment, VkFormat colour_format,
+           VkSampleCountFlagBits samples);
 
     MeshPass(const MeshPass&) = delete;
     MeshPass& operator=(const MeshPass&) = delete;

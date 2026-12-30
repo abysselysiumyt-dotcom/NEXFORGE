@@ -17,7 +17,8 @@ struct View {
     vec4 moon_colour;
     vec4 clouds;        // Coverage, density, bottom and thickness in km. No density: no clouds.
     vec4 cloud_picture; // How far they have drifted in km, and the part of the picture in use.
-    vec4 fog;           // Density per metre, how fast it gets thinner with height, and how dark the night is.
+    vec4 fog;           // Density per metre, how fast it gets thinner with height, how dark the night is,
+                        // and how strong the shadows of clouds are.
     vec4 fog_colour;
     mat4 shadow_from_world[4];
     vec4 shadow_texels; // The size of one, in metres, for each of the four.

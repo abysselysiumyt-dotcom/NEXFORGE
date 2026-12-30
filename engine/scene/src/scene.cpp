@@ -112,10 +112,11 @@ Status Components::check() const {
         return make_error(ErrorCode::InvalidArgument,
                           "The brightness of sky and stars has to be from 0 to 1000");
     }
-    if (clouds && !(fraction(clouds->coverage) && within(clouds->density, 0.0F, 10.0F))) {
-        return make_error(
-            ErrorCode::InvalidArgument,
-            "The coverage of clouds has to be from 0 to 1, and their density from 0 to 10");
+    if (clouds && !(fraction(clouds->coverage) && fraction(clouds->shadows) &&
+                    within(clouds->density, 0.0F, 10.0F))) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "The coverage and shadows of clouds have to be from 0 to 1, and the "
+                          "density from 0 to 10");
     }
     if (clouds && !(within(clouds->height, 100.0F, 20000.0F) &&
                     within(clouds->thickness, 100.0F, 10000.0F))) {

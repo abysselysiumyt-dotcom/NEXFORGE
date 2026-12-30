@@ -40,7 +40,8 @@ other objects, transparency, skeletons, profiling, scripting and plugins.
 
 **2026-12-30, tenth.** The founder asked for sky, volumetric clouds, sun, moon and fog in every
 new project, so step 10 became these and shadows. Profiling and release moved to step 11. A test
-showed that a fully covered sky was dark blue instead of grey.
+showed that a fully covered sky was dark blue instead of grey. The founder then found the viewport pixelated. Edges are
+smooth now, and Studio has a choice of qualities.
 
 **2026-12-29, ninth.** The founder asked for a better interface and a timeline, so step 9
 became these two, and profiling and release moved to step 10. A test for the timeline found

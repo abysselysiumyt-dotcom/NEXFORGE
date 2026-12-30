@@ -108,7 +108,7 @@ void main() {
             const vec2 offset = vec2(i % 3 - 1, i / 3 - 1);
             const float weight = (2.0 - abs(offset.x)) * (2.0 - abs(offset.y)) / 16.0;
             clouds += weight * textureLod(cloud_picture,
-                                          clamp(place + offset * 2.0 * half_texel, half_texel,
+                                          clamp(place + offset * 2.6 * half_texel, half_texel,
                                                 view.cloud_picture.zw - half_texel), 0.0);
         }
         light = light * clouds.a + clouds.rgb;

@@ -242,9 +242,9 @@ Status read_environment(const Json& object, const std::string& where, Components
     }
     if (const auto found = object.find("clouds"); found != object.end()) {
         const std::string place = where + ".clouds";
-        NF_RETURN_IF_ERROR(
-            check_fields(*found, place,
-                         {"coverage", "density", "height", "thickness", "wind", "wind_direction"}));
+        NF_RETURN_IF_ERROR(check_fields(
+            *found, place,
+            {"coverage", "density", "height", "thickness", "wind", "wind_direction", "shadows"}));
         CloudsComponent& clouds = out.clouds.emplace();
         NF_RETURN_IF_ERROR(read_number(*found, "coverage", place, clouds.coverage));
         NF_RETURN_IF_ERROR(read_number(*found, "density", place, clouds.density));
@@ -252,6 +252,7 @@ Status read_environment(const Json& object, const std::string& where, Components
         NF_RETURN_IF_ERROR(read_number(*found, "thickness", place, clouds.thickness));
         NF_RETURN_IF_ERROR(read_number(*found, "wind", place, clouds.wind));
         NF_RETURN_IF_ERROR(read_number(*found, "wind_direction", place, clouds.wind_direction));
+        NF_RETURN_IF_ERROR(read_number(*found, "shadows", place, clouds.shadows));
     }
     if (const auto found = object.find("fog"); found != object.end()) {
         const std::string place = where + ".fog";
@@ -529,10 +530,11 @@ Result<std::string> scene_to_text(const Scene& scene) {
         if (const auto& clouds = components.clouds) {
             text += std::format(",\n      \"clouds\": {{ \"coverage\": {}, \"density\": {}, "
                                 "\"height\": {}, \"thickness\": {}, \"wind\": {}, "
-                                "\"wind_direction\": {} }}",
+                                "\"wind_direction\": {}, \"shadows\": {} }}",
                                 text_of(clouds->coverage), text_of(clouds->density),
                                 text_of(clouds->height), text_of(clouds->thickness),
-                                text_of(clouds->wind), text_of(clouds->wind_direction));
+                                text_of(clouds->wind), text_of(clouds->wind_direction),
+                                text_of(clouds->shadows));
         }
         if (const auto& fog = components.fog) {
             text += std::format(",\n      \"fog\": {{ \"colour\": {}, \"density\": {}, "

@@ -16,6 +16,7 @@ namespace {
 struct GridConstants {
     Mat4 view_projection;
     Vec4 eye;
+    float line_width;
 };
 
 constexpr VkShaderStageFlags constant_stages =
@@ -23,7 +24,8 @@ constexpr VkShaderStageFlags constant_stages =
 
 } // namespace
 
-Result<std::unique_ptr<GridPass>> GridPass::create(const Device& device, VkFormat colour_format) {
+Result<std::unique_ptr<GridPass>> GridPass::create(const Device& device, VkFormat colour_format,
+                                                   VkSampleCountFlagBits samples) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<GridPass> pass(new GridPass(device, colour_format));
 
@@ -63,7 +65,7 @@ Result<std::unique_ptr<GridPass>> GridPass::create(const Device& device, VkForma
 
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    multisample.rasterizationSamples = samples;
 
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
@@ -121,11 +123,12 @@ GridPass::~GridPass() {
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
 }
 
-void GridPass::record(VkCommandBuffer commands, const Mat4& view_projection, Vec3 eye) const {
+void GridPass::record(VkCommandBuffer commands, const Mat4& view_projection, Vec3 eye,
+                      float line_width) const {
     const VolkDeviceTable& vk = device_.vk();
     // From high up one sees farther, so the grid has to reach farther.
     const float reach = std::max(60.0F, std::abs(eye.y) * 20.0F);
-    const GridConstants constants{view_projection, {eye.x, eye.y, eye.z, reach}};
+    const GridConstants constants{view_projection, {eye.x, eye.y, eye.z, reach}, line_width};
     vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(constants), &constants);
     vk.vkCmdDraw(commands, 6, 1, 0, 0);

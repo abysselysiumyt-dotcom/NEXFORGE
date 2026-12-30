@@ -144,11 +144,19 @@ Before a picture is drawn, `Environment` prepares up to three images for it:
 1. **Sky**, 256 x 128: the light of the air in every direction, after Hillaire (2020), with an
    estimate for light that is scattered more than once. Its smaller copies are the reflections
    and the light from all around for objects.
-2. **Clouds**, half the size of the picture in each direction and at most 640 x 360 pixels: a
+2. **Clouds**, as fine as `Clouds::detail` says and at most 1920 x 1080 pixels: a
    walk through a layer of 3D noise, after Schneider (2015). A compute shader makes the noise
    once.
 3. **Shadows**, 4096 x 4096: four parts that get larger with distance. They move in whole
    pixels, so edges do not shimmer. Objects that cannot reach a part are left out.
+
+Shadow edges are the average of 4 x 4 looks into the picture, each blended between four of its
+pixels. That is soft without grain. Shadows of clouds on the ground are calculated for each
+point, from the same noise.
+
+Textures from `create_render_texture()` can have smooth edges: four samples for each pixel, whose
+average ends up in the texture (MSAA). Studio also draws at twice the size for its best quality,
+which smooths everything else, such as shadows and highlights.
 
 Sky and clouds are kept as long as nothing they depend on changes. All pictures share these
 images one after the other. Software GPUs get smaller ones for clouds and shadows. Stars, sun,

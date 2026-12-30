@@ -68,6 +68,9 @@ struct CloudsComponent {
     float wind = 20.0F; ///< In metres per second.
     /// Where the wind blows to, in degrees: 0 is -Z and 90 is +X.
     float wind_direction = 90.0F;
+    /// How dark their shadows on the ground are, from 0 to 1. Clouds are so large that all of a
+    /// small scene can be in the shadow of one.
+    float shadows = 0.0F;
 
     friend bool operator==(const CloudsComponent&, const CloudsComponent&) = default;
 };

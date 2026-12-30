@@ -73,12 +73,14 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             const float angle = radians(clouds->wind_direction);
             const Vec2 blows{std::sin(angle), -std::cos(angle)};
             const float way = clouds->wind * seconds;
+            ray::Clouds& layer = sky.clouds.emplace();
+            layer.coverage = clouds->coverage;
+            layer.density = clouds->density;
+            layer.height = clouds->height;
+            layer.thickness = clouds->thickness;
+            layer.shadows = clouds->shadows;
             // The pattern moves against the clouds: it says what is above a place.
-            sky.clouds = ray::Clouds{clouds->coverage,
-                                     clouds->density,
-                                     clouds->height,
-                                     clouds->thickness,
-                                     {-blows.x * way, -blows.y * way}};
+            layer.drift = {-blows.x * way, -blows.y * way};
         }
         if (const auto& fog = components.fog; fog && !lighting.fog) {
             lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};

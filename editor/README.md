@@ -34,7 +34,9 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Let a day pass | Select Sky, then Ready-made > Day and night in the timeline. Press F5 or Space. |
 | Change the weather | Select Clouds or Fog. The wind blows when the scene is played. |
 | Add the whole sky to an older scene | Create > Sky |
-| Hide sky, clouds and fog while working | The last button above the viewport, or View |
+| Make the picture finer or faster | The button with the stars above the viewport, or View > Picture quality: Fast, Smooth, or Best (4K) |
+| Let clouds darken the ground | Select Clouds and raise Shadows |
+| Hide sky, clouds and fog while working | The button with the sun and cloud above the viewport, or View |
 | Change a material | Select a shape: colour, metallic, roughness and glow |
 | Make something fall | Select it and set Physics to Moving |
 | Create | The Create menu, or the Create button in the hierarchy |

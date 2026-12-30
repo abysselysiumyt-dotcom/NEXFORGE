@@ -372,6 +372,9 @@ void InspectorPanel::draw_sky(Document& document, Entity entity) {
                  "Moves the clouds when the scene is played");
             drag("Direction", "##direction", clouds->wind_direction, 1.0F, -360.0F, 360.0F,
                  "%.0f\xC2\xB0", "Where the wind blows to");
+            changed |= edit_fraction("Shadows", "##cloud shadows", clouds->shadows,
+                                     "How dark their shadows on the ground are. One can cover "
+                                     "the whole scene");
             needs_sky();
             ui::end_card();
         }

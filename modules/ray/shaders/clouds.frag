@@ -4,49 +4,13 @@
 #include "scene.glsl"
 #define ENVIRONMENT_SET 1
 #include "environment.glsl"
+#include "cloud_shape.glsl"
 
 // Walks along the ray through a layer of clouds. After Andrew Schneider, "The Real-Time
 // Volumetric Cloudscapes of Horizon Zero Dawn", 2015. Lengths are in km.
 
 layout(location = 0) in vec2 in_point;
 layout(location = 0) out vec4 out_colour; // The light of the clouds, and what they let through.
-
-const float planet = 6360.0;
-
-// The distance to a height above the ground, looking up from below it. Written so that
-// small differences between large numbers do not matter.
-float distance_to_height(float from, float to, float up) {
-    const float r = planet + from;
-    const float b = r * up;
-    const float c = (to - from) * (2.0 * planet + from + to);
-    const float root = sqrt(max(b * b + c, 0.0));
-    return b >= 0.0 ? c / (b + root) : root - b;
-}
-
-float between(float value, float low, float high) {
-    return clamp((value - low) / (high - low), 0.0, 1.0);
-}
-
-// How dense the clouds are. `level` is the place in the layer, from 0 to 1.
-float density_at(View view, vec3 place, float level, bool fine) {
-    const vec3 moved = place + vec3(view.cloud_picture.x, 0.0, view.cloud_picture.y);
-    // Fair weather clouds: flat below, round above, with gaps of blue.
-    const float where = textureLod(cloud_noise, vec3(moved.xz / 23.0, 0.37).xzy, 0.0).g;
-    const float coverage = clamp(view.clouds.x + (where - 0.55) * 0.75 * (1.0 - view.clouds.x), 0.0, 1.0);
-    const float profile = smoothstep(0.0, 0.12, level) * (1.0 - smoothstep(0.30, 1.0, level));
-    const vec4 shape = textureLod(cloud_noise, vec3(moved.x, moved.y * 1.2, moved.z) / 5.2, 0.0);
-    const float lumps = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
-    const float base = between(shape.r, lumps - 1.0, 1.0) * profile;
-    float density = between(base, 1.0 - coverage * 0.86, 1.0);
-    if (density <= 0.0 || !fine) {
-        return density;
-    }
-    // The edges are eaten away in small pieces: wispy below and billowy above.
-    const vec3 small = textureLod(cloud_noise, moved / 0.83, 0.0).gba;
-    const float detail = small.r * 0.55 + small.g * 0.30 + small.b * 0.15;
-    const float bite = mix(detail, 1.0 - detail, clamp(level * 6.0, 0.0, 1.0)) * 0.32;
-    return between(density, bite, 1.0);
-}
 
 float forward(float c, float g) {
     return (1.0 - g * g) / (4.0 * pi * pow(1.0 + g * g - 2.0 * g * c, 1.5));
@@ -95,7 +59,7 @@ void main() {
     const vec3 above = sky_light(vec3(0.0, 1.0, 0.0), 5.0);
     const vec3 around = sky_light(normalize(vec3(direction.x, 0.25, direction.z)), 5.0);
 
-    const float strength = view.clouds.y * 34.0; // Lost light per km, at full density.
+    const float strength = cloud_strength(view);
     const int steps = int(mix(76.0, 44.0, clamp(abs(direction.y) * 1.6, 0.0, 1.0)));
     const float size = (end - start) / float(steps);
     float t = start + size * scatter_noise(gl_FragCoord.xy);

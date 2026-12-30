@@ -31,16 +31,18 @@ class Environment {
     struct Needs {
         bool sky = false;
         bool shadows = false;
-        /// The size of the largest picture with clouds. Zero without any.
+        /// The size of the largest clouds, from cloud_size(). Zero without any.
         VkExtent2D clouds{};
     };
     /// Makes the images that are still missing. Waits for the GPU if it has to.
     [[nodiscard]] Status prepare(const Needs& needs);
-    /// Makes the background pass for images of this format.
-    [[nodiscard]] Status prepare_background(VkFormat format);
+    /// Makes the background pass for images like this.
+    [[nodiscard]] Status prepare_background(VkFormat format, VkSampleCountFlagBits samples);
 
-    /// How much of the cloud image a picture of this size uses.
-    [[nodiscard]] Vec2 cloud_part(VkExtent2D picture) const;
+    /// With how many pixels the clouds of a picture are painted.
+    [[nodiscard]] VkExtent2D cloud_size(VkExtent2D picture, float detail) const;
+    /// How much of the cloud image clouds of this size use.
+    [[nodiscard]] Vec2 cloud_part(VkExtent2D size) const;
     /// The width of the picture of one Cascade.
     [[nodiscard]] std::uint32_t shadow_resolution() const { return shadow_size_ / 2; }
 
@@ -49,6 +51,8 @@ class Environment {
         std::uint32_t view = 0;
         const ViewData* data = nullptr;
         VkExtent2D extent{};
+        VkExtent2D clouds{}; ///< From cloud_size().
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
         std::uint32_t first_object = 0;
         std::span<const ResolvedDraw> draws;
         const std::array<Cascade, cascade_count>* cascades = nullptr; ///< Null: no shadows.
@@ -66,8 +70,11 @@ class Environment {
   private:
     struct Background {
         VkFormat format = VK_FORMAT_UNDEFINED;
+        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
         VkPipeline pipeline = VK_NULL_HANDLE;
     };
+    [[nodiscard]] const Background* find_background(VkFormat format,
+                                                    VkSampleCountFlagBits samples) const;
 
     Environment(const Device& device, const Uploader& uploader)
         : device_(device), uploader_(uploader) {}
@@ -78,8 +85,9 @@ class Environment {
     [[nodiscard]] Status create_shadow_pipelines();
     [[nodiscard]] Status paint_noise();
     void write_descriptors() const;
-    [[nodiscard]] Result<VkPipeline> fullscreen_pipeline(std::span<const std::uint32_t> fragment,
-                                                         VkFormat format, bool background) const;
+    [[nodiscard]] Result<VkPipeline>
+    fullscreen_pipeline(std::span<const std::uint32_t> fragment, VkFormat format, bool background,
+                        VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT) const;
     /// Draws one triangle over the area.
     void record_fullscreen(VkCommandBuffer commands, VkPipeline pipeline, VkImageView target,
                            VkExtent2D area, const Job& job) const;

@@ -8,10 +8,10 @@ layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec3 in_colour;
 layout(location = 3) in vec2 in_uv;
 
-layout(location = 0) out vec3 out_position;
-layout(location = 1) out vec3 out_normal;
-layout(location = 2) out vec3 out_colour;
-layout(location = 3) out vec2 out_uv;
+layout(location = 0) centroid out vec3 out_position;
+layout(location = 1) centroid out vec3 out_normal;
+layout(location = 2) centroid out vec3 out_colour;
+layout(location = 3) centroid out vec2 out_uv;
 layout(location = 4) flat out uint out_object;
 
 void main() {

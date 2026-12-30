@@ -47,11 +47,26 @@ class Studio::Impl {
           viewport_(*desc.renderer, scene_renderer_->models()),
           settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
           showing_start_(desc.start_screen) {
+        switch (desc.renderer->gpu().type) {
+        case ray::GpuType::Discrete:
+            viewport_.quality = PictureQuality::Best;
+            break;
+        case ray::GpuType::Software:
+            viewport_.quality = PictureQuality::Fast;
+            break;
+        default:
+            viewport_.quality = PictureQuality::Smooth;
+            break;
+        }
+        viewport_.quality = desc.quality.value_or(viewport_.quality);
+        known_quality_ = viewport_.quality;
         if (settings_folder_.empty()) {
             return;
         }
         if (auto settings = Settings::load(settings_folder_ / "settings.json")) {
             settings_ = std::move(settings).value();
+            viewport_.quality = settings_.quality.value_or(viewport_.quality);
+            known_quality_ = viewport_.quality;
         } else {
             log::warning("studio", "The settings could not be read: {}", settings.error().message);
         }
@@ -130,6 +145,9 @@ class Studio::Impl {
         return project_ ? project_->folder() : std::filesystem::path();
     }
     void save_settings();
+    /// Lowers the quality of the picture if this computer is too slow for it, unless the user
+    /// has chosen it.
+    void watch_speed(float seconds);
     /// Notices files that were changed, moved or renamed outside of Studio.
     void update_assets(float seconds);
     void close_project();
@@ -175,6 +193,8 @@ class Studio::Impl {
 
     std::filesystem::path settings_folder_;
     Settings settings_;
+    float slow_seconds_ = 0.0F;                             ///< For how long it has been slow.
+    PictureQuality known_quality_ = PictureQuality::Smooth; ///< To notice when it changes.
     std::optional<project::Project> project_;
     std::optional<project::AssetLibrary> assets_; ///< Of the project.
     float seconds_since_scan_ = 0.0F;
@@ -219,6 +239,12 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         draw_files();
         console_.draw();
         viewport = viewport_.draw(document_, playing());
+        watch_speed(seconds);
+        if (viewport_.quality != known_quality_) { // Chosen here or in the menu.
+            known_quality_ = viewport_.quality;
+            settings_.quality = known_quality_;
+            save_settings();
+        }
         if (const auto drop = viewport_.take_drop()) {
             report_visibly(add_model(drop->file, drop->place));
         }
@@ -562,6 +588,25 @@ void Studio::Impl::show_import_dialog() {
         }
     }
     file_browser_.show(FileBrowser::Mode::Model, last_import_folder_);
+}
+
+void Studio::Impl::watch_speed(float seconds) {
+    // Frames only follow each other quickly while something moves. Very long ones are not
+    // about drawing, for example loading a model.
+    constexpr float too_long = 1.0F / 24.0F;
+    if (!animating() || seconds > 0.5F) {
+        return;
+    }
+    slow_seconds_ = seconds > too_long ? slow_seconds_ + seconds : 0.0F;
+    if (slow_seconds_ < 2.0F || settings_.quality || viewport_.quality == PictureQuality::Fast) {
+        return;
+    }
+    slow_seconds_ = 0.0F;
+    viewport_.quality =
+        viewport_.quality == PictureQuality::Best ? PictureQuality::Smooth : PictureQuality::Fast;
+    known_quality_ = viewport_.quality;
+    log::info("studio", "Lowered the quality of the picture, because this computer draws it "
+                        "slowly. You can choose it in View > Picture quality");
 }
 
 void Studio::Impl::save_settings() {
@@ -952,6 +997,10 @@ void Studio::Impl::draw_menu() {
         }
         ImGui::MenuItem("Ground grid", nullptr, &viewport_.show_grid);
         ImGui::MenuItem("Sky, clouds and fog", nullptr, &viewport_.show_sky);
+        if (ImGui::BeginMenu("Picture quality")) {
+            viewport_.draw_quality_items();
+            ImGui::EndMenu();
+        }
         ImGui::MenuItem("Move in even steps", nullptr, &viewport_.snap);
         if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
             timeline_.toggle_preview(document_);

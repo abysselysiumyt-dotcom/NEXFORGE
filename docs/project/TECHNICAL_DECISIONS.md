@@ -270,3 +270,15 @@ be animated with the timeline that exists already.
 They could drift all the time in the editor. But then every frame would need the most expensive
 part of the picture, on laptops too, only to watch the clouds while placing a chair. They move
 with the time of the scene: when it is played or previewed.
+
+## ADR-0035: Smooth edges with four samples, and twice the size for the best quality
+
+The founder saw steps on all edges. Filters such as FXAA only blur them. Temporal methods are
+cheap and very smooth, but need the motion of every object and leave trails. Four samples for
+each pixel work on every GPU and are exact, and drawing at twice the size smooths what they
+cannot reach. Our renderer lights objects while drawing them, so both fit without changes
+elsewhere. Look at temporal methods again when the GPU has much more to do.
+
+The default follows the graphics card: Best for separate cards, Smooth for others, Fast without
+one. If moving pictures stay below 24 per second for two seconds, Studio goes one step down,
+except when the user chose the quality. Clouds are coarser while something moves.

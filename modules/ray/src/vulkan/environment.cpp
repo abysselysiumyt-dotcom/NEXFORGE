@@ -340,31 +340,21 @@ Environment::~Environment() {
     vk.vkDestroyImageView(device_.handle(), sky_target_, nullptr);
 }
 
-namespace {
-
-/// Clouds are soft, so they need fewer pixels than the picture.
-VkExtent2D cloud_size(VkExtent2D picture, bool slow) {
-    const std::uint32_t divisor = slow ? 4 : 2;
-    std::uint32_t width = std::max(picture.width / divisor, 1U);
-    std::uint32_t height = std::max(picture.height / divisor, 1U);
+VkExtent2D Environment::cloud_size(VkExtent2D picture, float detail) const {
     // Large screens get larger pixels instead of more of them.
-    constexpr std::uint32_t most = 640U * 360U;
-    if (width * height > most) {
-        const float scale =
-            std::sqrt(static_cast<float>(most) / static_cast<float>(width * height));
-        width = std::max(static_cast<std::uint32_t>(static_cast<float>(width) * scale), 1U);
-        height = std::max(static_cast<std::uint32_t>(static_cast<float>(height) * scale), 1U);
-    }
-    return {width, height};
+    const float most = slow_ ? 640.0F * 360.0F : 1920.0F * 1080.0F;
+    const float width = static_cast<float>(picture.width);
+    const float height = static_cast<float>(picture.height);
+    const float wanted = std::clamp(slow_ ? detail * 0.5F : detail, 0.05F, 1.0F);
+    const float scale = std::min(wanted, std::sqrt(most / (width * height)));
+    return {std::max(static_cast<std::uint32_t>(width * scale), 1U),
+            std::max(static_cast<std::uint32_t>(height * scale), 1U)};
 }
 
-} // namespace
-
-Vec2 Environment::cloud_part(VkExtent2D picture) const {
-    const VkExtent2D used = cloud_size(picture, slow_);
+Vec2 Environment::cloud_part(VkExtent2D size) const {
     const VkExtent2D whole = clouds_->extent();
-    return {static_cast<float>(used.width) / static_cast<float>(whole.width),
-            static_cast<float>(used.height) / static_cast<float>(whole.height)};
+    return {static_cast<float>(size.width) / static_cast<float>(whole.width),
+            static_cast<float>(size.height) / static_cast<float>(whole.height)};
 }
 
 Status Environment::prepare(const Needs& needs) {
@@ -394,7 +384,7 @@ Status Environment::prepare(const Needs& needs) {
         noise = slow_ ? 64 : 128;
     }
     if (cloudy) {
-        const VkExtent2D size = cloud_size(needs.clouds, slow_);
+        const VkExtent2D size = needs.clouds;
         const VkExtent2D present = clouds_->extent();
         if (size.width > present.width || size.height > present.height) {
             // In steps, so that enlarging a window does not make a new one every frame.
@@ -506,7 +496,8 @@ Status Environment::paint_noise() {
 }
 
 Result<VkPipeline> Environment::fullscreen_pipeline(std::span<const std::uint32_t> fragment_code,
-                                                    VkFormat format, bool background) const {
+                                                    VkFormat format, bool background,
+                                                    VkSampleCountFlagBits samples) const {
     ShaderModule vertex(device_);
     ShaderModule fragment(device_);
     NF_RETURN_IF_ERROR(vertex.load(fullscreen_vert));
@@ -520,6 +511,7 @@ Result<VkPipeline> Environment::fullscreen_pipeline(std::span<const std::uint32_
     parts.blend.attachmentCount = 1;
     parts.rendering.colorAttachmentCount = 1;
     parts.rendering.pColorAttachmentFormats = &format;
+    parts.multisample.rasterizationSamples = samples;
     if (background) {
         // Only where nothing was drawn, which is infinitely far away.
         parts.depth.depthTestEnable = VK_TRUE;
@@ -529,15 +521,23 @@ Result<VkPipeline> Environment::fullscreen_pipeline(std::span<const std::uint32_
     return parts.create(device_);
 }
 
-Status Environment::prepare_background(VkFormat format) {
-    if (std::ranges::find(backgrounds_, format, &Background::format) != backgrounds_.end()) {
+const Environment::Background* Environment::find_background(VkFormat format,
+                                                            VkSampleCountFlagBits samples) const {
+    const auto found = std::ranges::find_if(backgrounds_, [&](const Background& background) {
+        return background.format == format && background.samples == samples;
+    });
+    return found == backgrounds_.end() ? nullptr : &*found;
+}
+
+Status Environment::prepare_background(VkFormat format, VkSampleCountFlagBits samples) {
+    if (find_background(format, samples) != nullptr) {
         return {};
     }
-    auto pipeline = fullscreen_pipeline(sky_frag, format, true);
+    auto pipeline = fullscreen_pipeline(sky_frag, format, true, samples);
     if (!pipeline) {
         return pipeline.error();
     }
-    backgrounds_.push_back({format, pipeline.value()});
+    backgrounds_.push_back({format, samples, pipeline.value()});
     return {};
 }
 
@@ -709,7 +709,7 @@ void Environment::record(VkCommandBuffer commands, const Job& job) {
     const ViewData& view = *job.data;
     if (view.sun_light.w > 0.5F) {
         const bool cloudy = view.clouds.y > 0.0F;
-        const VkExtent2D part = cloud_size(job.extent, slow_);
+        const VkExtent2D part = job.clouds;
         const bool same_size =
             part.width == painted_extent_.width && part.height == painted_extent_.height;
         const bool sky_ready = painted_ && same_sky(*painted_, view);
@@ -736,8 +736,8 @@ void Environment::record(VkCommandBuffer commands, const Job& job) {
 void Environment::record_background(VkCommandBuffer commands, VkFormat format,
                                     const Job& job) const {
     const VolkDeviceTable& vk = device_.vk();
-    const auto background = std::ranges::find(backgrounds_, format, &Background::format);
-    if (background == backgrounds_.end()) {
+    const Background* background = find_background(format, job.samples);
+    if (background == nullptr) {
         return;
     }
     vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, background->pipeline);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "imgui_layer.hpp"
 #include "nexforge/core/file.hpp"
+#include "nexforge/core/log.hpp"
 #include "panels/panels.hpp"
 
 #include "ui/widgets.hpp"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace nf::editor {
@@ -18,6 +20,55 @@ namespace nf::editor {
 ViewportPanel::~ViewportPanel() {
     if (texture_ != ray::TextureHandle{}) {
         (void)renderer_.destroy_texture(texture_);
+    }
+}
+
+Status ViewportPanel::make_texture(ray::Extent wanted) {
+    if (texture_ != ray::TextureHandle{}) {
+        // First, since two large ones may not fit into memory.
+        NF_RETURN_IF_ERROR(renderer_.destroy_texture(std::exchange(texture_, {})));
+    }
+    made_.reset();
+    extent_ = wanted;
+    // On a screen that is this large already, twice the size would be too much.
+    constexpr std::uint32_t largest = 3840;
+    const bool doubled =
+        quality == PictureQuality::Best && std::max(wanted.width, wanted.height) <= largest;
+    const std::uint32_t factor = doubled ? 2 : 1;
+    const ray::Extent size{wanted.width * factor, wanted.height * factor};
+    auto created = renderer_.create_render_texture(size, quality != PictureQuality::Fast);
+    if (!created && quality != PictureQuality::Fast) {
+        log::warning("studio", "There is not enough memory for this quality, so it is lower: {}",
+                     created.error().message);
+        quality = PictureQuality::Fast;
+        created = renderer_.create_render_texture(wanted);
+    }
+    if (!created) {
+        return created.error();
+    }
+    texture_ = created.value();
+    drawn_ = quality == PictureQuality::Fast ? wanted : size;
+    made_ = quality;
+    return {};
+}
+
+void ViewportPanel::draw_quality_items() {
+    struct Choice {
+        const char* name;
+        const char* help;
+        PictureQuality quality;
+    };
+    for (const Choice& choice :
+         {Choice{"Fast", "For slow computers", PictureQuality::Fast},
+          Choice{"Smooth", "Smooth edges and finer clouds", PictureQuality::Smooth},
+          Choice{"Best (4K)",
+                 "Draws at twice the width and height, and makes that smaller. A view of "
+                 "1920 x 1080 is drawn in 4K. Needs a good graphics card",
+                 PictureQuality::Best}}) {
+        if (ImGui::MenuItem(choice.name, nullptr, quality == choice.quality)) {
+            quality = choice.quality;
+        }
+        ImGui::SetItemTooltip("%s", choice.help);
     }
 }
 
@@ -34,18 +85,9 @@ Status ViewportPanel::draw(Document& document, bool playing) {
     if (shown_) {
         const ray::Extent wanted{static_cast<std::uint32_t>(available.x),
                                  static_cast<std::uint32_t>(available.y)};
-        if (wanted != extent_ || texture_ == ray::TextureHandle{}) {
-            const auto created = renderer_.create_render_texture(wanted);
-            if (created) {
-                if (texture_ != ray::TextureHandle{}) {
-                    status = renderer_.destroy_texture(texture_);
-                }
-                texture_ = created.value();
-                extent_ = wanted;
-            } else {
-                status = created.error();
-                shown_ = false;
-            }
+        if (wanted != extent_ || made_ != quality) {
+            status = make_texture(wanted);
+            shown_ = made_.has_value();
         }
     }
     if (shown_) {
@@ -404,7 +446,7 @@ void ViewportPanel::draw_toolbar() {
         ImGui::SameLine(0.0F, gap);
     }
 
-    group(4);
+    group(5);
     const bool local = gizmo_.axes == Axes::Local;
     if (ui::icon_button({.icon = local ? icon::local : icon::world,
                          .id = "axes",
@@ -434,6 +476,16 @@ void ViewportPanel::draw_toolbar() {
                          .active = show_sky})) {
         show_sky = !show_sky;
     }
+    ImGui::SameLine(0.0F, gap);
+    if (ui::icon_button({.icon = icon::quality,
+                         .id = "quality",
+                         .help = "Quality of the picture: fast, smooth, or best in 4K"})) {
+        ImGui::OpenPopup("quality menu");
+    }
+    if (ImGui::BeginPopup("quality menu")) {
+        draw_quality_items();
+        ImGui::EndPopup();
+    }
 }
 
 void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {
@@ -443,7 +495,7 @@ void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {
     }
 }
 
-std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Picture& picture) const {
+std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Picture& picture) {
     if (!shown_) {
         return std::nullopt;
     }
@@ -455,8 +507,25 @@ std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Pictu
         view.lighting->sky.reset();
         view.lighting->fog.reset();
     }
+    if (view.lighting && view.lighting->sky && view.lighting->sky->clouds) {
+        // Clouds are the most expensive part. While something moves nobody looks at details,
+        // so the fine ones come as soon as everything rests.
+        const ray::Clouds& clouds = *view.lighting->sky->clouds;
+        const bool moves = view.view_projection != last_camera_ || clouds.drift != last_drift_;
+        last_camera_ = view.view_projection;
+        last_drift_ = clouds.drift;
+        const float pixels = static_cast<float>(drawn_.width) * static_cast<float>(drawn_.height);
+        const float most =
+            quality == PictureQuality::Best     ? (moves ? 960.0F * 540.0F : 1920.0F * 1080.0F)
+            : quality == PictureQuality::Smooth ? (moves ? 640.0F * 360.0F : 1280.0F * 720.0F)
+                                                : 640.0F * 360.0F;
+        const float finest = quality == PictureQuality::Smooth ? 1.0F : 0.5F;
+        view.lighting->sky->clouds->detail = std::min(finest, std::sqrt(most / pixels));
+    }
     if (show_grid) {
         view.grid_eye = camera_.position();
+        // Seen on the screen, the lines are as wide as with every other quality.
+        view.grid_line_width = static_cast<float>(drawn_.width) / static_cast<float>(extent_.width);
     }
     return view;
 }

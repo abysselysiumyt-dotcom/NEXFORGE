@@ -28,6 +28,8 @@ struct PhysicalGpu {
 };
 
 /// Reversed depth needs floating point to benefit from it.
+/// How many points of each pixel are looked at for smooth edges. Every GPU can do four.
+inline constexpr VkSampleCountFlagBits smooth_samples = VK_SAMPLE_COUNT_4_BIT;
 inline constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 
 /// `surface` may be null, in which case presenting is not required.

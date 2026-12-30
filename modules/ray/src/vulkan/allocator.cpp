@@ -78,7 +78,7 @@ Status Buffer::read(void* data, VkDeviceSize size) const {
 
 Result<GpuImage> GpuImage::create(const Device& device, VkExtent2D extent, VkFormat format,
                                   VkImageUsageFlags usage, VkImageAspectFlags aspect,
-                                  std::uint32_t mip_levels) {
+                                  std::uint32_t mip_levels, VkSampleCountFlagBits samples) {
     VkImageCreateInfo image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -86,7 +86,7 @@ Result<GpuImage> GpuImage::create(const Device& device, VkExtent2D extent, VkFor
     image_info.extent = {extent.width, extent.height, 1};
     image_info.mipLevels = mip_levels;
     image_info.arrayLayers = 1;
-    image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+    image_info.samples = samples;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
     image_info.usage = usage;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;

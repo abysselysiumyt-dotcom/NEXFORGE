@@ -156,10 +156,11 @@ Result<TextureHandle> TextureStore::add(const Image& image, const TextureOptions
         }
         transition_level(vk, commands, target, levels - 1, use::transfer_target, use::sampling);
     }));
-    return insert({std::move(colour).value(), std::nullopt, VK_NULL_HANDLE, sampler.value()});
+    return insert(
+        {std::move(colour).value(), std::nullopt, std::nullopt, VK_NULL_HANDLE, sampler.value()});
 }
 
-Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent) {
+Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent, bool smooth_edges) {
     NF_RETURN_IF_ERROR(check_size(extent.width, extent.height));
     const auto sampler = sampler_for({});
     if (!sampler) {
@@ -172,11 +173,22 @@ Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent) {
     if (!colour) {
         return colour.error();
     }
+    const VkSampleCountFlagBits samples = smooth_edges ? smooth_samples : VK_SAMPLE_COUNT_1_BIT;
     auto depth =
         GpuImage::create(device_, extent, depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                         VK_IMAGE_ASPECT_DEPTH_BIT);
+                         VK_IMAGE_ASPECT_DEPTH_BIT, 1, samples);
     if (!depth) {
         return depth.error();
+    }
+    std::optional<GpuImage> several;
+    if (smooth_edges) {
+        auto image =
+            GpuImage::create(device_, extent, texture_format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+                             VK_IMAGE_ASPECT_COLOR_BIT, 1, samples);
+        if (!image) {
+            return image.error();
+        }
+        several.emplace(std::move(image).value());
     }
     // It can be shown before anything was drawn into it.
     const VkImage target = colour.value().handle();
@@ -189,8 +201,8 @@ Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent) {
                                 &range);
         transition(vk, commands, target, use::transfer_target, use::sampling);
     }));
-    return insert(
-        {std::move(colour).value(), std::move(depth).value(), VK_NULL_HANDLE, sampler.value()});
+    return insert({std::move(colour).value(), std::move(depth).value(), std::move(several),
+                   VK_NULL_HANDLE, sampler.value()});
 }
 
 Result<TextureHandle> TextureStore::insert(GpuTexture texture) {

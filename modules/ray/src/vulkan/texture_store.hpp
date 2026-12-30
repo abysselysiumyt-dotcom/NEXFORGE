@@ -19,6 +19,7 @@ inline constexpr VkFormat texture_format = VK_FORMAT_R8G8B8A8_SRGB;
 struct GpuTexture {
     GpuImage colour;
     std::optional<GpuImage> depth;               ///< Only for textures that can be rendered to.
+    std::optional<GpuImage> samples;             ///< Drawn to instead, for smooth edges.
     VkDescriptorSet descriptor = VK_NULL_HANDLE; ///< For showing it in the interface.
     VkSampler sampler = VK_NULL_HANDLE;
     std::uint32_t users = 0; ///< Materials that need it.
@@ -37,7 +38,7 @@ class TextureStore {
 
     [[nodiscard]] Result<TextureHandle> add(const Image& image, const TextureOptions& options);
     /// Starts out black.
-    [[nodiscard]] Result<TextureHandle> add_render_target(VkExtent2D extent);
+    [[nodiscard]] Result<TextureHandle> add_render_target(VkExtent2D extent, bool smooth_edges);
     [[nodiscard]] const GpuTexture* find(TextureHandle handle) const {
         return textures_.find(handle);
     }

@@ -125,6 +125,10 @@ struct Clouds {
     float density = 1.0F;  ///< How little light gets through. 1 is usual.
     float height = 1500.0F;
     float thickness = 1800.0F;
+    float shadows = 0.0F; ///< How dark their shadows on the ground are, from 0 to 1.
+    /// How finely they are painted: their pixels for each pixel of the picture, along one
+    /// side. Limited to 1920 x 1080 pixels in total.
+    float detail = 0.5F;
     Vec2 drift; ///< Along X and Z. The clouds look as if the camera had moved this far.
 };
 
@@ -177,6 +181,7 @@ struct OffscreenView {
     /// axis in blue. Needs the position of the camera.
     std::optional<Vec3> grid_eye = {};
     std::optional<Lighting> lighting = {}; ///< See FrameInput.
+    float grid_line_width = 1.0F;          ///< In pixels.
 };
 
 struct UiVertex {
@@ -260,8 +265,10 @@ class Renderer {
     /// Copies an image to the GPU and waits for it.
     [[nodiscard]] Result<TextureHandle> create_texture(const Image& image,
                                                        const TextureOptions& options = {});
-    /// Makes a black texture that OffscreenView can draw into.
-    [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent);
+    /// Makes a black texture that OffscreenView can draw into. Smooth edges have no steps,
+    /// and need about five times the memory.
+    [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent,
+                                                              bool smooth_edges = false);
     /// Works like destroy_mesh(). Fails while a material uses the texture.
     [[nodiscard]] Status destroy_texture(TextureHandle texture);
 

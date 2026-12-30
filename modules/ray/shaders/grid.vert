@@ -4,6 +4,7 @@
 layout(push_constant) uniform Constants {
     mat4 view_projection;
     vec4 eye; // w is how far the grid reaches.
+    float line_width; // In pixels.
 } constants;
 
 layout(location = 0) out vec3 out_position;

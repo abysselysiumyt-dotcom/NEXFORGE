@@ -396,3 +396,93 @@ TEST_CASE("The sky is painted again when only the sun has moved") {
     fresh.lights = world.lights;
     CHECK(moved.pixels == fresh.capture().pixels);
 }
+
+TEST_CASE("Smooth edges have shades between both sides, and everything else stays the same") {
+    World world;
+    const auto cube = world.renderer->create_mesh(geometry::make_cube()).value();
+    world.input.lighting->ambient_sky = {0.5F, 0.5F, 0.5F};
+    world.input.lighting->ambient_ground = {0.5F, 0.5F, 0.5F};
+    ray::DrawItem item{cube,
+                       translation({0, 2, 0}) * rotation(Vec3{0, 0, 1}, 0.2F) * scaling({3, 3, 1})};
+    const auto shown = [&](bool smooth) {
+        const auto target =
+            world.renderer->create_render_texture({extent.width, extent.height}, smooth).value();
+        ray::OffscreenView view{target,     {},           level_camera(),
+                                {&item, 1}, std::nullopt, world.input.lighting};
+        const float w = extent.width;
+        const float h = extent.height;
+        const std::array<ray::UiVertex, 4> vertices{{{{0, 0}, {0, 0}, 0xFFFFFFFFU},
+                                                     {{w, 0}, {1, 0}, 0xFFFFFFFFU},
+                                                     {{w, h}, {1, 1}, 0xFFFFFFFFU},
+                                                     {{0, h}, {0, 1}, 0xFFFFFFFFU}}};
+        const std::array<std::uint16_t, 6> indices{0, 1, 2, 0, 2, 3};
+        const ray::UiCommand command{target, {0, 0}, {w, h}, 0, 6, 0};
+        const ray::UiDrawList list{vertices, indices, {&command, 1}};
+        ray::FrameInput input;
+        input.extent = extent;
+        input.offscreen_views = {&view, 1};
+        input.ui.lists = {&list, 1};
+        // Twice, since the second frame uses the same images again.
+        REQUIRE(world.renderer->render(input).ok());
+        Image image = *world.renderer->render_and_capture(input).value();
+        REQUIRE(world.renderer->destroy_texture(target).ok());
+        return image;
+    };
+    const Image hard = shown(false);
+    const Image smooth = shown(true);
+    const int inside = hard.at(80, 60)[0];
+    const int outside = hard.at(2, 2)[0];
+    REQUIRE(inside > outside + 80);
+    const auto between = [&](const Image& image) {
+        int count = 0;
+        for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
+            count += image.pixels[i] > outside + 10 && image.pixels[i] < inside - 10 ? 1 : 0;
+        }
+        return count;
+    };
+    CHECK(between(hard) == 0);
+    CHECK(between(smooth) > 50);
+    int different = 0;
+    for (std::size_t i = 0; i < hard.pixels.size(); i += 4) {
+        different += std::abs(hard.pixels[i] - smooth.pixels[i]) > 2 ? 1 : 0;
+    }
+    CHECK(different < 400); // Only along the edges.
+    check_no_validation_messages(*world.renderer);
+}
+
+TEST_CASE("Clouds throw shadows on the ground when told to") {
+    World world;
+    const auto plane = world.renderer->create_mesh(geometry::make_plane()).value();
+    world.draws.push_back({plane, scaling({40000, 1, 40000}), {0.4F, 0.4F, 0.4F}});
+    world.add_light({0.2F, 0.9F, 0.1F}, 2.0F);
+    ray::Sky& sky = world.input.lighting->sky.emplace();
+    sky.sun = 0;
+    sky.clouds.emplace().coverage = 0.4F;
+    // From below the clouds, straight down on some square kilometres.
+    world.input.view_projection = perspective(radians(100.0F), 4.0F / 3.0F, 0.1F) *
+                                  look_at({0, 1400, 0}, {0, 0, 0.1F}, {0, 0, -1});
+    const auto range = [&](const Image& image) {
+        int least = 255;
+        int most = 0;
+        for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
+            least = std::min<int>(least, image.pixels[i]);
+            most = std::max<int>(most, image.pixels[i]);
+        }
+        return most - least;
+    };
+    const Image without = world.capture();
+    const int even = range(without);
+    CHECK(even < 25);
+    sky.clouds->shadows = 1.0F;
+    const Image with = world.capture();
+    const int full = range(with);
+    CHECK(full > even + 40);
+    sky.clouds->shadows = 0.4F;
+    CHECK(range(world.capture()) < full);
+    CHECK(range(world.capture()) > even);
+    // They follow the clouds.
+    sky.clouds->shadows = 1.0F;
+    sky.clouds->drift = {1500.0F, 0.0F};
+    CHECK(world.capture().pixels != with.pixels);
+    check_no_validation_messages(*world.renderer);
+}

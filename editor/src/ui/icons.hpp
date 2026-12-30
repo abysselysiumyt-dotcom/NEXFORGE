@@ -48,6 +48,7 @@ inline constexpr const char* plane = "\xEE\x87\x8B";       // square-dashed
 inline constexpr const char* play = "\xEE\x84\xBC";        // play
 inline constexpr const char* previous = "\xEE\x8F\xA9";    // step-back
 inline constexpr const char* project = "\xEE\x83\xAD";     // hard-drive
+inline constexpr const char* quality = "\xEE\x90\x92";     // sparkles
 inline constexpr const char* redo = "\xEE\x8A\xA0";        // redo-2
 inline constexpr const char* remove = "\xEE\x86\x8E";      // trash-2
 inline constexpr const char* rename = "\xEE\x87\xB9";      // pencil

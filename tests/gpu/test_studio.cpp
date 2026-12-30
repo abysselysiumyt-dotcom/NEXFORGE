@@ -787,3 +787,55 @@ TEST_CASE("Every part of the interface can be drawn at every size of text") {
         check_no_validation_messages(*session.renderer);
     }
 }
+
+TEST_CASE("The quality of the picture is used, remembered, and lowered on slow computers") {
+    const TemporaryFolder folder("nexforge_quality_test");
+    using Quality = editor::PictureQuality;
+    const auto lines = [](Session& session) {
+        // Lines of the grid are twice as wide in a picture of twice the size.
+        const auto input = session.studio->frame(session.extent, 1.0F / 60.0F);
+        REQUIRE(input.ok());
+        REQUIRE(input.value().offscreen_views.size() == 1);
+        return input.value().offscreen_views[0].grid_line_width;
+    };
+    editor::Settings settings;
+    settings.quality = Quality::Best;
+    REQUIRE(settings.save(folder.path / "settings.json").ok());
+    CHECK(editor::Settings::load(folder.path / "settings.json").value().quality == Quality::Best);
+    editor::StudioDesc desc;
+    desc.settings_folder = folder.path;
+    {
+        Session best(desc);
+        CHECK(lines(best) == 2.0F);
+        check_no_validation_messages(*best.renderer);
+    }
+    const auto play_slowly = [](Session& session, float seconds) {
+        session.press({Key::F5});
+        for (int i = 0; i < 25; ++i) {
+            const auto input = session.studio->frame(session.extent, seconds);
+            REQUIRE(input.ok());
+            REQUIRE(session.renderer->render(input.value()).ok());
+        }
+        session.press({Key::F5});
+    };
+    {
+        Session chosen(desc);
+        play_slowly(chosen, 0.12F); // 8 frames per second, but the user wants it.
+        CHECK(lines(chosen) == 2.0F);
+    }
+    std::filesystem::remove(folder.path / "settings.json");
+    desc.quality = Quality::Best;
+    {
+        Session fast_enough(desc);
+        play_slowly(fast_enough, 1.0F / 60.0F);
+        CHECK(lines(fast_enough) == 2.0F);
+    }
+    {
+        Session slow(desc);
+        play_slowly(slow, 0.12F);
+        CHECK(lines(slow) == 1.0F);
+        check_no_validation_messages(*slow.renderer);
+    }
+    // That was not a choice of the user, so the next start may try again.
+    CHECK_FALSE(editor::Settings::load(folder.path / "settings.json").value().quality.has_value());
+}

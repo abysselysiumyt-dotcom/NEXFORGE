@@ -19,7 +19,8 @@ constexpr VkShaderStageFlags constant_stages =
 Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const SceneBuffers& scene,
                                                    const MaterialStore& materials,
                                                    VkDescriptorSetLayout environment,
-                                                   VkFormat colour_format) {
+                                                   VkFormat colour_format,
+                                                   VkSampleCountFlagBits samples) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<MeshPass> pass(new MeshPass(device, colour_format));
 
@@ -75,7 +76,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
 
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    multisample.rasterizationSamples = samples;
 
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;

@@ -50,13 +50,13 @@ These block a public launch, not development.
 - The inspector shows the values from before Play while a scene is played.
 - Very different masses on top of each other (more than about 1 to 10) make stacks springy.
 - Physics uses one thread. See BUILD_STATUS.md for its speed.
-- There is no anti-aliasing.
+- Cut-outs, such as leaves, have hard edges, except with the best quality.
 - Only the strongest sun or moon throws shadows, lamps never do. There are none in pictures
   with a parallel projection.
-- Clouds throw no shadows on the ground. Fog is not brighter where the sun reaches it.
-- Clouds are soft on large screens, since they are painted with at most 640 x 360 pixels.
+- Fog is not brighter where the sun reaches it.
+- Clouds are painted coarser while the view or the time moves, and get sharp when it rests.
 - Sky and clouds are the most expensive part of a picture, and their speed on a real GPU has
-  not been measured. The last button above the viewport hides them.
+  not been measured. A button above the viewport hides them.
 - The first picture with a sky takes longer, since its shaders are prepared then.
 - Clouds, fog and light do not follow an animation other than through the rotation of Sky.
 - Reflections show the sky, but no other objects.

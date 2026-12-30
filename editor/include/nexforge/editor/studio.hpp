@@ -3,6 +3,7 @@
 
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
+#include "nexforge/editor/settings.hpp"
 #include "nexforge/platform/window.hpp"
 #include "nexforge/project/project.hpp"
 #include "nexforge/ray/renderer.hpp"
@@ -29,6 +30,8 @@ struct StudioDesc {
     float recovery_interval = 60.0F;
     /// Size of text and controls. 1.5 means 150%.
     float scale = 1.0F;
+    /// Used until the user chooses one. Without it, it depends on the graphics card.
+    std::optional<PictureQuality> quality = {};
 };
 
 /// The whole editor interface. It gets events, and returns pictures to draw.

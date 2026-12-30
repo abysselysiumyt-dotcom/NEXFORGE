@@ -6,9 +6,18 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <array>
+
 namespace nf::editor {
 
 using Json = nlohmann::json;
+
+namespace {
+
+constexpr std::array quality_names{"fast", "smooth", "best"}; // In the order of PictureQuality.
+
+} // namespace
 
 void Settings::add_recent(const std::filesystem::path& folder) {
     remove_recent(folder);
@@ -26,6 +35,9 @@ Status Settings::save(const std::filesystem::path& file) const {
     Json root{{"recent_projects", Json::array()}};
     for (const auto& folder : recent_projects) {
         root["recent_projects"].push_back(display_path(folder));
+    }
+    if (quality) {
+        root["picture_quality"] = quality_names.at(static_cast<std::size_t>(*quality));
     }
     // Paths that are not valid text, which Linux allows, are written approximately.
     return write_file_atomic(file, root.dump(2, ' ', false, Json::error_handler_t::replace) + "\n");
@@ -50,6 +62,13 @@ Result<Settings> Settings::load(const std::filesystem::path& file) {
                 settings.recent_projects.push_back(
                     path_from_utf8(folder.get_ref<const std::string&>()));
             }
+        }
+    }
+    if (const auto quality = root.find("picture_quality");
+        quality != root.end() && quality->is_string()) {
+        const auto name = std::ranges::find(quality_names, quality->get_ref<const std::string&>());
+        if (name != quality_names.end()) {
+            settings.quality = static_cast<PictureQuality>(name - quality_names.begin());
         }
     }
     return settings;

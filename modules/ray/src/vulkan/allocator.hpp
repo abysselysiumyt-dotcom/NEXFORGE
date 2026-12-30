@@ -48,10 +48,10 @@ class Buffer {
 /// Owns an image in GPU memory, and a view of all its mip levels.
 class GpuImage {
   public:
-    [[nodiscard]] static Result<GpuImage> create(const Device& device, VkExtent2D extent,
-                                                 VkFormat format, VkImageUsageFlags usage,
-                                                 VkImageAspectFlags aspect,
-                                                 std::uint32_t mip_levels = 1);
+    [[nodiscard]] static Result<GpuImage>
+    create(const Device& device, VkExtent2D extent, VkFormat format, VkImageUsageFlags usage,
+           VkImageAspectFlags aspect, std::uint32_t mip_levels = 1,
+           VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
     /// A cube with `size` points along each side.
     [[nodiscard]] static Result<GpuImage> create_volume(const Device& device, std::uint32_t size,
                                                         VkFormat format, VkImageUsageFlags usage);

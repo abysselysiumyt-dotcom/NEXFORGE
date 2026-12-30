@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Studio: three qualities for the picture, with smooth edges, and up to 4K for a full HD view.
+- Shadows have even, soft edges without grain. Clouds are painted finer, and can throw shadows.
+- Scene format 6, with shadows of clouds.
 - Every new scene has a sky with a sun, a moon, stars, volumetric clouds and fog. Studio has a
   slider for the time of day, a ready-made day and night, and a button to hide the sky.
 - Shadows of the sun and the moon. Lights in older scenes throw them too.
