@@ -34,6 +34,8 @@ function(nexforge_configure_target target)
     target_compile_options(${target} PRIVATE
       -fsanitize=${NEXFORGE_SANITIZE} -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
     target_link_options(${target} PUBLIC -fsanitize=${NEXFORGE_SANITIZE})
+    # The standard library stops at a value that is not there, as that of Visual Studio does.
+    target_compile_definitions(${target} PUBLIC _GLIBCXX_ASSERTIONS)
   endif()
 
   if(MINGW)

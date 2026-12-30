@@ -44,7 +44,11 @@ struct Modeler {
         const float y = (p.y - 50.0F) / 800.0F * 2.0F - 1.0F;
         return {p, {camera.position(), camera.ray_direction(x, y, 1.5F)}};
     }
-    [[nodiscard]] Pointer over(Vec3 place) const { return at(*mapping().to_screen(place)); }
+    [[nodiscard]] Pointer over(Vec3 place) const {
+        const auto on_screen = mapping().to_screen(place);
+        REQUIRE(on_screen.has_value()); // Not behind the camera.
+        return at(*on_screen);
+    }
     void click(Vec3 place, bool add = false, bool loop = false) {
         editor.click(mapping(), over(place), add, loop);
     }
@@ -91,7 +95,7 @@ TEST_CASE("Clicking selects faces, edges and points that can be seen") {
     CHECK(m.editor.faces().size() == 2);
     m.click(front, true); // Takes it away again.
     CHECK(m.editor.faces().size() == 1);
-    m.click({5, 0, 5});
+    m.click({-3, 0, -3}); // Nothing is there.
     CHECK_FALSE(m.editor.any_selected());
 
     m.editor.set_element(Element::Edge);
