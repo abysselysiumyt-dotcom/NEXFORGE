@@ -135,6 +135,10 @@ void ViewportPanel::move_camera(float height) {
     if (!ImGui::IsItemActive()) {
         return;
     }
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
+        ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+        return; // In a slow frame, the mouse may have come a long way before the click.
+    }
     const float right = io.MouseDelta.x / height;
     const float down = io.MouseDelta.y / height;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||

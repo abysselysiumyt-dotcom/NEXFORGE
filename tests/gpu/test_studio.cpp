@@ -839,3 +839,24 @@ TEST_CASE("The quality of the picture is used, remembered, and lowered on slow c
     // That was not a choice of the user, so the next start may try again.
     CHECK_FALSE(editor::Settings::load(folder.path / "settings.json").value().quality.has_value());
 }
+
+TEST_CASE("Turning the camera only counts what the mouse moves after the click") {
+    Session session;
+    const auto camera = [&] {
+        const auto input = session.studio->frame(session.extent, 1.0F / 60.0F);
+        REQUIRE(input.ok());
+        return input.value().offscreen_views[0].view_projection;
+    };
+    session.studio->on_event(platform::MouseMoved{560.0F, 180.0F});
+    session.frames(3);
+    const Mat4 before = camera();
+    // All of this in one frame, as on a slow computer.
+    session.studio->on_event(platform::MouseMoved{560.0F, 320.0F});
+    session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, true});
+    session.frames(4);
+    CHECK(camera() == before);
+    session.studio->on_event(platform::MouseMoved{620.0F, 320.0F});
+    session.frames(2);
+    CHECK_FALSE(camera() == before);
+    session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, false});
+}
