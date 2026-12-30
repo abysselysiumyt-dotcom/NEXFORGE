@@ -307,3 +307,47 @@ TEST_CASE("Deleting the object or its shape ends modeling") {
     CHECK(m.editor.running() == Tool::None);
     CHECK(m.editor.mesh().points.size() == 8);
 }
+
+TEST_CASE("Slanted faces of stretched objects are pulled straight out") {
+    Modeler m;
+    REQUIRE(m.document.set_mesh(m.cube, scene::MeshRef(geometry::poly_cone(8)), "Cone").ok());
+    REQUIRE(m.document.set_transform(m.cube, {{0, 1, 0}, {}, {1, 3, 1}}).ok());
+    m.editor.sync(m.document);
+    m.click({0, 1, 0.25F}); // The slope that looks at the viewer.
+    REQUIRE(m.editor.faces().size() == 1);
+    const auto& face = m.editor.mesh().faces[*m.editor.faces().begin()];
+    const auto corner = [&](std::size_t i) {
+        return transform_point(m.editor.world(), m.editor.mesh().points[face[i]]);
+    };
+    const Vec3 normal = normalise(cross(corner(1) - corner(0), corner(2) - corner(0)));
+    const Vec3 before = m.editor.centre();
+    m.drag(Tool::Extrude, before, before);
+    m.type("1");
+    m.editor.confirm(m.document);
+    CHECK(length(m.editor.centre() - before - normal) < 1e-3F);
+}
+
+TEST_CASE("What is behind another part of the same shape cannot be clicked") {
+    Modeler m;
+    // Two cubes in one mesh, one behind the other as seen by the camera.
+    geometry::PolyMesh two = geometry::poly_cube();
+    const Vec3 away = normalise(Vec3{0, 0.5F, 0} - m.camera.position()) * 3.0F;
+    for (const Vec3 p : geometry::poly_cube().points) {
+        two.points.push_back(p * 0.3F + away);
+    }
+    for (auto face : geometry::poly_cube().faces) {
+        for (auto& p : face) {
+            p += 8;
+        }
+        two.faces.push_back(face);
+    }
+    REQUIRE(m.document.set_mesh(m.cube, scene::MeshRef(two), "Two").ok());
+    m.editor.sync(m.document);
+    m.editor.set_element(Element::Point);
+    m.editor.select_box(m.mapping(), {100, 50}, {1300, 850}, false);
+    CHECK(m.editor.points().size() == 7); // Those of the first cube.
+    CHECK(*m.editor.points().rbegin() < 8);
+    m.editor.see_through = true;
+    m.editor.select_box(m.mapping(), {100, 50}, {1300, 850}, false);
+    CHECK(m.editor.points().size() == 16);
+}

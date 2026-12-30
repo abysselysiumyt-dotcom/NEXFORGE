@@ -24,12 +24,14 @@ engine/core (everything uses it)
 An arrow means "may use". Nothing may use something above it.
 
 - **engine/core** uses the standard library, and stb_image for reading pictures.
-- **engine/geometry** has mesh data and shape generators, without any GPU code.
+- **engine/geometry** has mesh data, shape generators and the modeling tools, without any GPU
+  code. A tool is a function from one mesh to another.
 - **engine/model** reads glTF files into meshes, materials and pictures in main memory.
 - **engine/project** has project folders, the paths inside them, and the IDs of imported
   files. It does not know what is in the files.
 - **engine/scene** has entities, their hierarchy, scene files and the orbit camera. It
-  knows nothing about drawing.
+  knows nothing about drawing. Modeled meshes are part of a scene, so it uses
+  engine/geometry.
 - **modules/scene_renderer** turns a scene into a list of things to draw, loads the models
   that it uses, and finds out what is under the mouse.
 - **modules/physics** moves bodies. It is the only place that knows Jolt Physics.
