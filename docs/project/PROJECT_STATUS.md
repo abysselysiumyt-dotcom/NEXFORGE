@@ -38,6 +38,10 @@ other objects, transparency, skeletons, profiling, scripting and plugins.
 
 ## Sessions
 
+**2026-12-30, eleventh.** The repository went to GitHub, as a private one. The first Visual Studio
+build found a comparison that it calls ambiguous, in two places, and two implicit conversions in
+a test. All CI jobs pass since then.
+
 **2026-12-30, tenth.** The founder asked for sky, volumetric clouds, sun, moon and fog in every
 new project, so step 10 became these and shadows. Profiling and release moved to step 11. A test
 showed that a fully covered sky was dark blue instead of grey. The founder then found the viewport pixelated. Edges are

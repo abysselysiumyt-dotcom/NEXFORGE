@@ -14,6 +14,8 @@ architecture tests.
 | Ubuntu 24.04, Clang 18.1, release | llvmpipe | All pass | Active, silent |
 | Ubuntu 24.04, GCC 13.3, address and undefined-behaviour sanitizers | llvmpipe | All pass | Active, silent |
 | Ubuntu 24.04, no shader compiler installed (glslang built from source) | llvmpipe | All passed at step 1, not repeated since | Active, silent |
+| GitHub Actions, Ubuntu 24.04: GCC debug, Clang release, sanitizers | llvmpipe | All pass since 2026-12-30 | Active, silent |
+| GitHub Actions, Windows, Visual Studio 2022 (MSVC 19.44), debug | None | Unit and architecture pass since 2026-12-30. GPU and window tests are skipped, since there is no Vulkan driver | Not available |
 | Windows x64 program made with MinGW-w64 GCC 13, run in Wine 9.0 | llvmpipe | Unit, GPU and window pass | Not available |
 
 The Windows and Linux programs produced identical pixels at 1280x720. Mouse control was tested
@@ -41,8 +43,7 @@ The speed of drawing was not measured, because a software GPU says nothing about
 | Configuration | Why |
 | --- | --- |
 | Studio on a real PC | The step 3 build was reported to work on a Windows PC on 2026-12-28. The GPU model is not recorded. Studio is newer than that. |
-| Visual Studio 2022 | None available. The CI job will be the first run |
-| GitHub Actions | The repository is not on GitHub yet |
+| Programs built with Visual Studio, drawing on a GPU | The build works and unit tests pass, but nobody has started Studio from it |
 | Wayland | None available in this session |
 
 ## Reproducing this

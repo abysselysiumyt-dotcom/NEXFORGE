@@ -16,8 +16,8 @@ These block a public launch, not development.
 
 - Studio on a real GPU. The founder reported on 2026-12-28 that the step 3 test build works
   on a Windows PC; which GPU it has is not recorded.
-- Visual Studio (MSVC). The presets and CI job are written but have never run.
-- GitHub Actions. The workflow was checked with a linter only.
+- Programs built with Visual Studio have not been used by hand. CI builds them and runs the unit
+  tests, but its Windows computers cannot draw.
 - Wayland, high-DPI screens, several monitors, minimising by hand, touchpads.
 
 - What the tests can miss: Ubuntu 24.04's validation layer (1.3.275) does not notice when

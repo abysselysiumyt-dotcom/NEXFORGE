@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Builds with Visual Studio 2022.
 - Studio: three qualities for the picture, with smooth edges, and up to 4K for a full HD view.
 - Shadows have even, soft edges without grain. Clouds are painted finer, and can throw shadows.
 - Scene format 6, with shadows of clouds.

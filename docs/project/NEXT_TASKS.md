@@ -5,8 +5,7 @@
 1. Use Studio on a real PC, and record the GPU (`check_gpu.bat` or
    `nexforge_shapes --list-gpus`) in [BUILD_STATUS.md](BUILD_STATUS.md). **Step 11 needs this:**
    its speed test is about real GPUs.
-2. Create the GitHub repository, push, and check that CI passes. The Visual Studio
-   build has never been run. A release needs both.
+2. Decide when the repository, which is on GitHub and private, becomes public.
 3. Deal with the "Founder decisions" in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a scene of ten
