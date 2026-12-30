@@ -6,7 +6,7 @@ line, so that Git can show and merge changes.
 ```json
 {
   "format": "nexforge-scene",
-  "version": 4,
+  "version": 5,
   "timeline": { "length": 5, "loop": true },
   "entities": [
     {
@@ -38,7 +38,10 @@ line, so that Git can show and merge changes.
 | `rotation` | Quaternion X, Y, Z, W of length 1 | `[0, 0, 0, 1]` |
 | `scale` | X, Y, Z factors. Negative ones mirror. | `[1, 1, 1]` |
 | `shape` | `type` is `cube`, `sphere` or `plane`; `colour` is linear red, green, blue; `metallic` and `roughness` are from 0 to 1; `glow` is how much light of its colour it gives off | No shape |
-| `light` | `type` is `directional`, which shines along the entity's -Z axis, or `point`; `colour`; `strength` | No light |
+| `light` | `type` is `directional`, which shines along the entity's -Z axis, `moon`, which does the same, or `point`; `colour`; `strength`; `shadows` is `true` or `false` | No light |
+| `sky` | Air around the world. `brightness` of the sky and `stars`, both usually 1. The first `directional` light is its sun, the first `moon` its moon | No sky |
+| `clouds` | `coverage` from 0 to 1; `density`, usually 1; `height` and `thickness` in metres; `wind` in metres per second; `wind_direction` in degrees, where 0 is -Z and 90 is +X. Needs a `sky` in the scene | No clouds |
+| `fog` | `colour`; `density` per metre at a height of 0; `height` in metres at which about a third is left | No fog |
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
 | `animation` | Lists of keys for `position`, `rotation` and `scale`, in the order of their times. Until the next key, `easing` is `smooth`, `linear` or `hold`. | Not animated |
 | `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
@@ -51,7 +54,8 @@ Siblings are ordered as in the file. NEXFORGE writes parents before their childr
 reads any order. Unknown fields are errors, since they would be lost on the next save.
 
 Within `shape`, `light` and `body`, only `type` is needed. The others start as white, 0, 0.6, 0,
-a strength of 1, a mass of 1, a friction of 0.5 and a bounce of 0.
+a strength of 1, shadows, a mass of 1, a friction of 0.5 and a bounce of 0. No field of `sky`,
+`clouds` and `fog` is needed.
 
 ## Versions
 
@@ -61,6 +65,7 @@ a strength of 1, a mass of 1, a friction of 0.5 and a bounce of 0.
 | 2 | Foundation 0.1, step 7 | `light`, `model`, and `metallic`, `roughness` and `glow` of shapes |
 | 3 | Foundation 0.1, step 8 | `body` |
 | 4 | Foundation 0.1, step 9 | `timeline`, `animation` |
+| 5 | Foundation 0.1, step 10 | `sky`, `clouds`, `fog`, lights of type `moon`, `shadows` of lights. Lights in older files throw shadows |
 
 ## Changing the format
 

@@ -96,6 +96,8 @@ completely. The format is described in [scene-format.md](scene-format.md).
 | `mesh_store` | Uploading, finding and safely freeing meshes |
 | `texture_store` | Textures, including ones that views are drawn into |
 | `material_store` | Sets of textures that surfaces use |
+| `atmosphere` | What the CPU works out about sky and shadows. Needs no GPU, so unit tests cover it |
+| `environment` | Paints sky, clouds and shadows into images, and the background |
 | `scene_buffers` | Views, objects and lights of a frame, for the shaders |
 | `grid_pass` | The ground grid |
 | `ui_pass` | Draws interface triangles over the picture |
@@ -129,11 +131,32 @@ Colours are linear in shaders. The render target is sRGB, so the GPU encodes the
 ### Light
 
 `mesh.frag` follows the material model of glTF 2.0: a GGX highlight and diffuse light, from
-each light and from a plain sky and ground around everything. The result is fitted to the
+each light and from the sky, or from a plain sky and ground if there is none. The result is fitted to the
 screen with the Khronos PBR Neutral tone mapper. Every object is lit by every light.
 
 The tests compare this with physics. The most useful one is the "white furnace": a white
 object in even light must be invisible, whatever its roughness.
+
+### Sky, clouds, fog and shadows
+
+Before a picture is drawn, `Environment` prepares up to three images for it:
+
+1. **Sky**, 256 x 128: the light of the air in every direction, after Hillaire (2020), with an
+   estimate for light that is scattered more than once. Its smaller copies are the reflections
+   and the light from all around for objects.
+2. **Clouds**, half the size of the picture in each direction and at most 640 x 360 pixels: a
+   walk through a layer of 3D noise, after Schneider (2015). A compute shader makes the noise
+   once.
+3. **Shadows**, 4096 x 4096: four parts that get larger with distance. They move in whole
+   pixels, so edges do not shimmer. Objects that cannot reach a part are left out.
+
+Sky and clouds are kept as long as nothing they depend on changes. All pictures share these
+images one after the other. Software GPUs get smaller ones for clouds and shadows. Stars, sun,
+moon and the mixing of clouds and fog happen in `sky.frag`, at full size.
+
+Strengths follow one rule: light of strength 1 makes a white surface white. The sun counts
+above the air, and `light_through_air()` gives what is left of it. `atmosphere.cpp` and
+`atmosphere.frag` calculate the same air and must be changed together.
 
 ## Animation
 

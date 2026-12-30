@@ -247,3 +247,26 @@ Inter is made for small text on screens. Lucide has one style for all symbols. B
 for programs of any kind, and are downloaded from the npm registry at build time, like the
 other dependencies. Colours, sizes and shared pieces are in `editor/src/ui`, and panels take
 them only from there.
+
+## ADR-0032: The sky is calculated, not a picture
+
+The founder asked for sky, volumetric clouds, sun, moon and fog in every new project, like the
+default level of Unreal Engine. A picture of a sky would be cheaper to draw, but the sun could
+not move, and we would have to find pictures with a suitable licence. Air that is calculated
+gives sunsets, night and matching light on objects from a single number, the time of day.
+
+Known shortcuts: light scattered several times is an estimate, clouds throw no shadows on the
+ground, and there is no automatic exposure as in a camera.
+
+## ADR-0033: The sky is an ordinary group of objects
+
+Sky, Sun, Moon, Clouds and Fog are entities with components, not settings of the scene. They can
+be selected, animated, copied, undone and deleted like everything else, without another concept
+to learn. The sun and the moon are below Sky, so its rotation is the time of day, and a day can
+be animated with the timeline that exists already.
+
+## ADR-0034: Clouds rest while nothing plays
+
+They could drift all the time in the editor. But then every frame would need the most expensive
+part of the picture, on laptops too, only to watch the clouds while placing a chair. They move
+with the time of the scene: when it is played or previewed.

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Every new scene has a sky with a sun, a moon, stars, volumetric clouds and fog. Studio has a
+  slider for the time of day, a ready-made day and night, and a button to hide the sky.
+- Shadows of the sun and the moon. Lights in older scenes throw them too.
+- Scene format 5, with sky, clouds, fog, moon and shadows.
 - Build system for Windows and Linux, with pinned and hash-checked dependencies.
 - Core library: logging with console, file and memory sinks; `Result` and `Error`;
   PNG output.

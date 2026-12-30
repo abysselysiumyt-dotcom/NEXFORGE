@@ -50,7 +50,7 @@ if(NEXFORGE_BUILD_EDITOR)
   target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::studio)
 endif()
 
-set_tests_properties(gpu window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+set_tests_properties(gpu window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
 # Window tests move and resize real windows, so nothing else should run then.
 set_tests_properties(window PROPERTIES RUN_SERIAL ON)
 

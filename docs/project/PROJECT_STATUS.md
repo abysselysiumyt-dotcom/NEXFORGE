@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-29. Foundation 0.1, steps 1 to 9 of 10 are done.
+Last updated: 2026-12-30. Foundation 0.1, steps 1 to 10 of 11 are done.
 
 ## What works
 
@@ -10,6 +10,8 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 9 of 10 are done.
 - Finds GPUs, explains why one is unsuitable, and picks the best one.
 - Draws meshes with textures and physically based materials, lit by directional and point
   lights, in a window or offscreen.
+- A sky with sun, moon, stars, volumetric clouds and fog in every new project; the time of day;
+  shadows.
 - Imports glTF 2.0 models with their materials and pictures. Scenes find them again after
   their files were moved or renamed.
 - Makes cubes, spheres and planes.
@@ -31,10 +33,14 @@ Last updated: 2026-12-29. Foundation 0.1, steps 1 to 9 of 10 are done.
 
 ## What does not exist yet
 
-Everything else. In particular: shadows, reflections of
-surroundings, transparency, skeletons, profiling, scripting and plugins.
+Everything else. In particular: reflections of
+other objects, transparency, skeletons, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-30, tenth.** The founder asked for sky, volumetric clouds, sun, moon and fog in every
+new project, so step 10 became these and shadows. Profiling and release moved to step 11. A test
+showed that a fully covered sky was dark blue instead of grey.
 
 **2026-12-29, ninth.** The founder asked for a better interface and a timeline, so step 9
 became these two, and profiling and release moved to step 10. A test for the timeline found

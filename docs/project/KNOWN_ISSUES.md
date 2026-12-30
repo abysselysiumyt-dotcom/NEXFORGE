@@ -50,9 +50,16 @@ These block a public launch, not development.
 - The inspector shows the values from before Play while a scene is played.
 - Very different masses on top of each other (more than about 1 to 10) make stacks springy.
 - Physics uses one thread. See BUILD_STATUS.md for its speed.
-- There are no shadows and no anti-aliasing.
-- Reflections show only a plain sky and ground, so smooth metals look duller than in other
-  programs. An environment picture will fix that.
+- There is no anti-aliasing.
+- Only the strongest sun or moon throws shadows, lamps never do. There are none in pictures
+  with a parallel projection.
+- Clouds throw no shadows on the ground. Fog is not brighter where the sun reaches it.
+- Clouds are soft on large screens, since they are painted with at most 640 x 360 pixels.
+- Sky and clouds are the most expensive part of a picture, and their speed on a real GPU has
+  not been measured. The last button above the viewport hides them.
+- The first picture with a sky takes longer, since its shaders are prepared then.
+- Clouds, fog and light do not follow an animation other than through the rotation of Sky.
+- Reflections show the sky, but no other objects.
 - Every light is calculated for every object, so many lights are slow.
 - Transparent materials are drawn solid or cut out. Animations, skeletons, morph targets,
   texture transforms, second texture coordinates and compressed glTF files are not

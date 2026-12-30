@@ -21,7 +21,8 @@ A reliable small prototype.
 | 7 | GLB/glTF import, textures, basic PBR, directional and point lights | Done |
 | 8 | Jolt Physics through an adapter, isolated Play and Stop | Done |
 | 9 | Timeline for objects, new look of Studio | Done |
-| 10 | Basic profiling view, stability, release | **Next** |
+| 10 | Sky with sun, moon, volumetric clouds and fog, shadows | Done |
+| 11 | Basic profiling view, stability, release | **Next** |
 
 Acceptance tests for 0.1:
 

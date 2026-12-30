@@ -29,7 +29,12 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Zoom the timeline | Wheel over the ruler, or Ctrl + wheel. Middle drag moves it |
 | Import a model | Create > Import model, or the button in the Files panel. GLB is best. |
 | Use a model of the project again | Drag it from the Files panel into the viewport, or double-click it |
-| Add a light | Create > Sun or Lamp. Turn a sun to change where it shines. |
+| Add a light | Create > Sun, Moon or Lamp. Turn a sun to change where it shines. |
+| Change the time of day | Select Sky and drag "Time of day". The moon and stars come out at night. |
+| Let a day pass | Select Sky, then Ready-made > Day and night in the timeline. Press F5 or Space. |
+| Change the weather | Select Clouds or Fog. The wind blows when the scene is played. |
+| Add the whole sky to an older scene | Create > Sky |
+| Hide sky, clouds and fog while working | The last button above the viewport, or View |
 | Change a material | Select a shape: colour, metallic, roughness and glow |
 | Make something fall | Select it and set Physics to Moving |
 | Create | The Create menu, or the Create button in the hierarchy |
