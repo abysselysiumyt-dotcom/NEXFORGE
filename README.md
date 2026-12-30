@@ -7,9 +7,10 @@ India for developers everywhere. The long-term goal is one application in which
 you can model, texture, animate, simulate, program, render and publish.
 
 > **Status: very early.** NEXFORGE Studio can build scenes from simple shapes
-> and imported glTF models, light them under a sky with clouds, animate them on a timeline, and play them with physics. There
-> are no scripts yet. You cannot make a game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists
-> exactly what works.
+> and imported glTF models, light them under a sky with clouds, animate them on a
+> timeline, and play them with physics. There are no scripts yet. You cannot make a
+> game with it today. [Project status](docs/project/PROJECT_STATUS.md) lists exactly
+> what works.
 
 ![NEXFORGE Studio](docs/images/studio.png)
 

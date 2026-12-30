@@ -17,8 +17,8 @@ unless you prefer otherwise. There is no bug bounty.
 ## What matters most
 
 Problems caused by opening an untrusted project, scene, model, image or plugin
-are the most important kind. NEXFORGE cannot open any of these yet. This list will
-grow with the engine.
+are the most important kind. NEXFORGE opens projects, scenes, GLB models and PNG and JPEG
+images. There are no plugins or scripts yet.
 
 <!--
 Maintainers: private reporting has to be switched on once, under

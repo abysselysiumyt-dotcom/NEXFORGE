@@ -5,7 +5,8 @@
 1. Use Studio on a real PC, and record the GPU (`check_gpu.bat` or
    `nexforge_shapes --list-gpus`) in [BUILD_STATUS.md](BUILD_STATUS.md). **Step 11 needs this:**
    its speed test is about real GPUs.
-2. Decide when the repository, which is on GitHub and private, becomes public.
+2. The repository is public since 2026-12-30. Switch on private vulnerability reporting, and
+   add a contact address to the Code of Conduct before inviting contributors.
 3. Deal with the "Founder decisions" in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a scene of ten
