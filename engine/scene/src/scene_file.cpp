@@ -384,7 +384,7 @@ Result<EntityRecord> read_entity(const Json& object, std::string where) {
 
 Status check_header(const Json& root) {
     // Before the fields, since another version may have other fields.
-    if (!root.is_object() || !root.contains("format") || root["format"] != format_name) {
+    if (!root.is_object() || !root.contains("format") || root["format"] != Json(format_name)) {
         return make_error(ErrorCode::InvalidArgument, "This is not a NEXFORGE scene");
     }
     const auto version = root.find("version");

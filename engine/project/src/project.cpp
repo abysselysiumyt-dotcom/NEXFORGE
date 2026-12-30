@@ -119,7 +119,7 @@ Result<Project> Project::open(const fs::path& path) {
         return damaged(file, prefix_end == std::string_view::npos ? message
                                                                   : message.substr(prefix_end + 2));
     }
-    if (!root.is_object() || !root.contains("format") || root["format"] != format_name) {
+    if (!root.is_object() || !root.contains("format") || root["format"] != Json(format_name)) {
         return damaged(file, "This is not a NEXFORGE project");
     }
     const auto version = root.find("version");
