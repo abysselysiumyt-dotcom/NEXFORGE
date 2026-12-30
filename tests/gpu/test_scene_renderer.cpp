@@ -71,3 +71,25 @@ TEST_CASE("A scene is drawn with its hierarchy, shapes and colours") {
     CHECK(renderer->stats().meshes == 0);
     check_no_validation_messages(*renderer);
 }
+
+TEST_CASE("Meshes can be replaced in every frame, as while modeling") {
+    const auto renderer = make_renderer();
+    const auto scene_renderer = SceneRenderer::create(*renderer).value();
+    scene::Scene scene;
+    const scene::Entity entity = scene.create("Shape");
+    const scene::OrbitCamera camera({}, 3.0F, 0.6F, 0.5F);
+    for (int i = 0; i < 40; ++i) {
+        geometry::PolyMesh mesh = geometry::poly_cube();
+        mesh.points[7].y += 0.01F * static_cast<float>(i);
+        scene::Components components;
+        components.shape.emplace().shape = scene::Shape::Custom;
+        components.shape->mesh = scene::MeshRef(mesh);
+        REQUIRE(scene.set_components(entity, components).ok());
+        const auto picture = scene_renderer->collect(scene);
+        REQUIRE(picture.draws.size() == 1);
+        const ray::FrameInput input{{64, 64}, {}, camera.view_projection(1.0F), picture.draws};
+        REQUIRE(renderer->render(input).ok());
+        CHECK(renderer->stats().meshes <= 5); // The three built-in ones, this and the last one.
+    }
+    check_no_validation_messages(*renderer);
+}

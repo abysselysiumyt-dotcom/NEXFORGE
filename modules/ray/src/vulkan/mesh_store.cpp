@@ -46,6 +46,17 @@ Result<MeshHandle> MeshStore::add(const geometry::MeshData& data) {
         const VkBuffer source = staging.value().handle();
         const VkBufferCopy vertex_region{0, 0, vertex_bytes};
         const VkBufferCopy index_region{vertex_bytes, 0, index_bytes};
+        // The memory may have belonged to a mesh that was drawn a moment ago. That frame has
+        // finished, but the validation layer only knows so if the order is also stated here.
+        VkMemoryBarrier2 before{};
+        before.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        before.srcStageMask = VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT;
+        before.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        VkDependencyInfo order{};
+        order.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        order.memoryBarrierCount = 1;
+        order.pMemoryBarriers = &before;
+        vk.vkCmdPipelineBarrier2(commands, &order);
         vk.vkCmdCopyBuffer(commands, source, mesh.vertices.handle(), 1, &vertex_region);
         vk.vkCmdCopyBuffer(commands, source, mesh.indices.handle(), 1, &index_region);
 

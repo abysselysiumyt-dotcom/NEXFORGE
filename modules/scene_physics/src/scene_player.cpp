@@ -2,6 +2,7 @@
 #include "nexforge/scene_physics/scene_player.hpp"
 
 #include "nexforge/geometry/primitives.hpp"
+#include "nexforge/scene/shape_mesh.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +53,8 @@ void add_points(Collider& collider, const geometry::MeshData& mesh, const Mat4& 
 }
 
 /// `placement` is from the entity to the body.
-Collider collider_of(scene::Shape shape, const Mat4& placement) {
+Collider collider_of(const scene::ShapeComponent& component, const Mat4& placement, bool moving) {
+    const scene::Shape shape = component.shape;
     const auto parts = scene::decompose(placement);
     const bool simple = parts && same(parts->matrix(), placement);
     Collider collider;
@@ -80,6 +82,12 @@ Collider collider_of(scene::Shape shape, const Mat4& placement) {
     }
     collider.pose = {};
     collider.type = Collider::Type::Hull;
+    if (shape == scene::Shape::Custom) {
+        // What moves has to be without dents. What stands still can have any form.
+        collider.type = moving ? Collider::Type::Hull : Collider::Type::Mesh;
+        add_points(collider, scene::mesh_of(component), placement);
+        return collider;
+    }
     add_points(collider,
                shape == scene::Shape::Cube     ? geometry::make_cube()
                : shape == scene::Shape::Sphere ? geometry::make_sphere(0.5F, 24, 12)
@@ -201,7 +209,8 @@ Status ScenePlayer::build(const ModelFinder& models) {
         Plan& target = plans[*plan];
         const Mat4 placement = target.to_body * world;
         if (components.shape) {
-            target.desc.colliders.push_back(collider_of(components.shape->shape, placement));
+            target.desc.colliders.push_back(
+                collider_of(*components.shape, placement, target.desc.moving));
         }
         if (components.model) {
             if (const model::Model* model = models ? models(components.model->model) : nullptr) {

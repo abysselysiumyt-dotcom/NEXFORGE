@@ -282,3 +282,24 @@ elsewhere. Look at temporal methods again when the GPU has much more to do.
 The default follows the graphics card: Best for separate cards, Smooth for others, Fast without
 one. If moving pictures stay below 24 per second for two seconds, Studio goes one step down,
 except when the user chose the quality. Clouds are coarser while something moves.
+
+## ADR-0036: Modeled meshes are plain lists of points and faces that never change
+
+Modeling programs often use half-edges, which make walking along a surface quick but every tool
+complicated. Our tools take a whole mesh and return a new one, and look up edges when they need
+them. That costs some time on large meshes, but each tool is a function that can be tested on its
+own, undo keeps the old mesh instead of recording what happened, and a tool that follows the
+mouse starts again from the beginning every time, so errors do not add up. If meshes with hundreds
+of thousands of faces become usual, look at this again.
+
+The mesh is part of the shape in the scene file. So it can be merged and needs no file of its own.
+When several objects should share a mesh, it can become an asset.
+
+`scene` may use `geometry` since then, because a scene now contains meshes.
+
+## ADR-0037: The keys of Blender for modeling
+
+The founder asked for modeling like in Blender. Its keys are the ones that most people know, and
+countless lessons teach them. In the rest of Studio, W, A, S and D move the camera. While modeling,
+letters are tools, and the camera only moves while the right button is held, as in Unreal. Every
+tool also has a button or a place in the menu, so nobody has to know a key.

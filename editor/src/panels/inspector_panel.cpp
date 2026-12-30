@@ -18,7 +18,8 @@ using scene::Entity;
 
 using ui::row;
 
-constexpr std::array shape_names{"Cube", "Sphere", "Plane"}; // In the order of scene::Shape.
+/// In the order of scene::Shape. A modeled one is none of them.
+constexpr std::array shape_names{"Cube", "Sphere", "Plane"};
 constexpr std::array body_names{"Fixed", "Moving"}; // In the order of scene::BodyComponent::Type.
 constexpr std::array light_names{"Sun", "Lamp",
                                  "Moon"}; // In the order of scene::LightComponent::Type.
@@ -120,7 +121,7 @@ void key_button(Document& document, scene::EntityId id, scene::Channel channel) 
 
 } // namespace
 
-void InspectorPanel::draw(Document& document, const ModelFiles& files) {
+void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportPanel& viewport) {
     if (ImGui::Begin("Inspector")) {
         const scene::Scene& scene = document.scene();
         const Entity entity = scene.find(document.selection());
@@ -152,7 +153,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files) {
             draw_transform(document, entity);
             // Each asks again what is there, since the one before may have changed it.
             draw_model(document, entity, files);
-            draw_shape(document, entity);
+            draw_shape(document, entity, viewport);
             draw_light(document, entity);
             draw_sky(document, entity);
             draw_body(document, entity);
@@ -198,7 +199,7 @@ void InspectorPanel::draw_transform(Document& document, Entity entity) {
     ui::end_card();
 }
 
-void InspectorPanel::draw_shape(Document& document, Entity entity) {
+void InspectorPanel::draw_shape(Document& document, Entity entity, ViewportPanel& viewport) {
     std::optional<scene::ShapeComponent> shape = document.scene().shape(entity);
     if (!shape) {
         return;
@@ -206,11 +207,37 @@ void InspectorPanel::draw_shape(Document& document, Entity entity) {
     bool removed = false;
     const bool open = ui::begin_card(icon::shape, "Shape", &removed);
     if (open) {
-        row("Form");
         bool changed = false;
-        if (const auto chosen = choose(shape_names, static_cast<std::size_t>(shape->shape))) {
-            shape->shape = static_cast<scene::Shape>(*chosen);
-            changed = true;
+        if (shape->shape == scene::Shape::Custom && shape->mesh) {
+            row("Mesh");
+            ImGui::Text("%zu points, %zu faces", shape->mesh->points.size(),
+                        shape->mesh->faces.size());
+            row("Smooth");
+            ImGui::BeginDisabled(shape->rounding > 0); // That is always smooth.
+            bool smooth = shape->smooth || shape->rounding > 0;
+            if (ImGui::Checkbox("##smooth", &smooth)) {
+                shape->smooth = smooth;
+                changed = true;
+            }
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Edges look round, unless they are sharp");
+            row("Rounding");
+            changed |= ImGui::SliderInt("##rounding", &shape->rounding, 0, scene::max_rounding,
+                                        "%d", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetItemTooltip("Draws the shape rounder and finer. What you model stays "
+                                  "simple. Each step has four times as many faces");
+        } else {
+            row("Form");
+            if (const auto chosen = choose(shape_names, static_cast<std::size_t>(shape->shape))) {
+                shape->shape = static_cast<scene::Shape>(*chosen);
+                changed = true;
+            }
+        }
+        const bool modeling = viewport.modeling();
+        if (ui::text_button(modeling ? icon::check : icon::modeling,
+                            modeling ? "Done modeling" : "Model",
+                            "Change points, edges and faces. Key: Tab", modeling, -0.001F)) {
+            viewport.toggle_modeling(document);
         }
         changed |= edit_colour(shape->colour);
         changed |= edit_fraction("Metallic", "##metallic", shape->metallic,

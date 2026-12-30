@@ -24,7 +24,8 @@ struct ShapeName {
     std::string_view name;
 };
 constexpr std::array shape_names{ShapeName{Shape::Cube, "cube"}, ShapeName{Shape::Sphere, "sphere"},
-                                 ShapeName{Shape::Plane, "plane"}};
+                                 ShapeName{Shape::Plane, "plane"},
+                                 ShapeName{Shape::Custom, "mesh"}};
 struct LightName {
     LightComponent::Type type;
     std::string_view name;
@@ -90,6 +91,27 @@ std::string text_of(const AnimationComponent& animation) {
         text += (text.empty() ? "" : ",") + channel;
     }
     return "{" + text + "\n      }";
+}
+
+/// Points and faces in rows, so that a file with a mesh does not have endless lines, and small
+/// changes stay small in Git.
+std::string text_of(const geometry::PolyMesh& mesh) {
+    constexpr std::size_t in_a_row = 6;
+    std::string text = "{\n        \"points\": [";
+    for (std::size_t i = 0; i < mesh.points.size(); ++i) {
+        text += i % in_a_row == 0 ? (i == 0 ? "\n          " : ",\n          ") : ", ";
+        text += text_of(mesh.points[i]);
+    }
+    text += "\n        ],\n        \"faces\": [";
+    for (std::size_t i = 0; i < mesh.faces.size(); ++i) {
+        text += i % in_a_row == 0 ? (i == 0 ? "\n          " : ",\n          ") : ", ";
+        text += "[";
+        for (std::size_t k = 0; k < mesh.faces[i].size(); ++k) {
+            text += std::format("{}{}", k == 0 ? "" : ", ", mesh.faces[i][k]);
+        }
+        text += "]";
+    }
+    return text + "\n        ]\n      }";
 }
 
 std::string_view name_of(Shape shape) {
@@ -266,14 +288,58 @@ Status read_environment(const Json& object, const std::string& where, Components
     return {};
 }
 
+Result<geometry::PolyMesh> read_mesh(const Json& object, const std::string& where) {
+    NF_RETURN_IF_ERROR(check_fields(object, where, {"points", "faces"}));
+    geometry::PolyMesh mesh;
+    const auto points = object.find("points");
+    const auto faces = object.find("faces");
+    if (points == object.end() || !points->is_array() || faces == object.end() ||
+        !faces->is_array()) {
+        return problem(where, "should have lists of \"points\" and \"faces\"");
+    }
+    if (points->size() > geometry::max_mesh_points) {
+        return problem(where + ".points", "are too many");
+    }
+    mesh.points.reserve(points->size());
+    for (const Json& point : *points) {
+        Vec3& p = mesh.points.emplace_back();
+        std::size_t i = 0;
+        for (float* number : {&p.x, &p.y, &p.z}) {
+            if (!point.is_array() || point.size() != 3 || !point[i].is_number()) {
+                return problem(std::format("{}.points[{}]", where, mesh.points.size() - 1),
+                               "should be a list of 3 numbers");
+            }
+            *number = static_cast<float>(point[i++].get<double>());
+        }
+    }
+    mesh.faces.reserve(faces->size());
+    for (const Json& face : *faces) {
+        auto& corners = mesh.faces.emplace_back();
+        bool fine = face.is_array();
+        for (std::size_t i = 0; fine && i < face.size(); ++i) {
+            fine =
+                face[i].is_number_unsigned() && face[i].get<std::uint64_t>() < mesh.points.size();
+            if (fine) {
+                corners.push_back(face[i].get<std::uint32_t>());
+            }
+        }
+        if (!fine) {
+            return problem(std::format("{}.faces[{}]", where, mesh.faces.size() - 1),
+                           "should be a list of numbers of points");
+        }
+    }
+    return mesh;
+}
+
 Status read_components(const Json& object, const std::string& where, Components& out) {
     if (const auto found = object.find("shape"); found != object.end()) {
         const std::string place = where + ".shape";
-        NF_RETURN_IF_ERROR(
-            check_fields(*found, place, {"type", "colour", "metallic", "roughness", "glow"}));
+        NF_RETURN_IF_ERROR(check_fields(
+            *found, place,
+            {"type", "colour", "metallic", "roughness", "glow", "smooth", "rounding", "mesh"}));
         const ShapeName* type = find_type(*found, shape_names);
         if (type == nullptr) {
-            return problem(place + ".type", R"(should be "cube", "sphere" or "plane")");
+            return problem(place + ".type", R"(should be "cube", "sphere", "plane" or "mesh")");
         }
         ShapeComponent& shape = out.shape.emplace();
         shape.shape = type->shape;
@@ -282,6 +348,22 @@ Status read_components(const Json& object, const std::string& where, Components&
         NF_RETURN_IF_ERROR(read_number(*found, "metallic", place, shape.metallic));
         NF_RETURN_IF_ERROR(read_number(*found, "roughness", place, shape.roughness));
         NF_RETURN_IF_ERROR(read_number(*found, "glow", place, shape.glow));
+        NF_RETURN_IF_ERROR(read_flag(*found, "smooth", place, shape.smooth));
+        if (const auto rounding = found->find("rounding"); rounding != found->end()) {
+            if (!rounding->is_number_unsigned() ||
+                rounding->get<std::uint64_t>() > static_cast<std::uint64_t>(max_rounding)) {
+                return problem(place + ".rounding",
+                               std::format("should be a whole number from 0 to {}", max_rounding));
+            }
+            shape.rounding = rounding->get<int>();
+        }
+        if (const auto mesh = found->find("mesh"); mesh != found->end()) {
+            auto read = read_mesh(*mesh, place + ".mesh");
+            if (!read) {
+                return read.error();
+            }
+            shape.mesh = MeshRef(std::move(read).value());
+        }
     }
     if (const auto found = object.find("light"); found != object.end()) {
         const std::string place = where + ".light";
@@ -502,9 +584,15 @@ Result<std::string> scene_to_text(const Scene& scene) {
         if (const auto& shape = components.shape) {
             text +=
                 std::format(",\n      \"shape\": {{ \"type\": \"{}\", \"colour\": {}, "
-                            "\"metallic\": {}, \"roughness\": {}, \"glow\": {} }}",
+                            "\"metallic\": {}, \"roughness\": {}, \"glow\": {}",
                             name_of(shape->shape), text_of(shape->colour), text_of(shape->metallic),
                             text_of(shape->roughness), text_of(shape->glow));
+            if (shape->shape == Shape::Custom && shape->mesh) {
+                text += std::format(", \"smooth\": {}, \"rounding\": {}, \"mesh\": {} }}",
+                                    shape->smooth, shape->rounding, text_of(*shape->mesh));
+            } else {
+                text += " }";
+            }
         }
         if (const auto& light = components.light) {
             const auto type = std::ranges::find(light_names, light->type, &LightName::type);

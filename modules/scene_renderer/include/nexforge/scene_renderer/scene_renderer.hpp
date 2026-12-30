@@ -4,6 +4,7 @@
 #include "nexforge/ray/renderer.hpp"
 #include "nexforge/scene/scene.hpp"
 #include "nexforge/scene_renderer/model_cache.hpp"
+#include "nexforge/scene_renderer/shape_cache.hpp"
 
 #include <array>
 #include <memory>
@@ -38,12 +39,15 @@ class SceneRenderer {
     [[nodiscard]] ModelCache& models() { return models_; }
 
   private:
+    /// Nothing if the mesh does not fit into the GPU's memory.
+    [[nodiscard]] std::optional<ray::MeshHandle> mesh_for(const scene::ShapeComponent& shape);
     void add_model(const ModelCache::Model& model, const Mat4& world);
     explicit SceneRenderer(ray::Renderer& renderer) : renderer_(renderer), models_(renderer) {}
 
     ray::Renderer& renderer_;
     std::array<ray::MeshHandle, 3> meshes_; ///< Indexed by scene::Shape.
     ModelCache models_;
+    ShapeCache<ray::MeshHandle> modeled_;
     std::vector<ray::DrawItem> draws_;
     std::vector<ray::Light> lights_;
 };

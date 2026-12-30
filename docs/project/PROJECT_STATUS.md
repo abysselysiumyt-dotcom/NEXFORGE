@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-30. Foundation 0.1, steps 1 to 10 of 11 are done.
+Last updated: 2026-12-30. Foundation 0.1, steps 1 to 11 of 12 are done.
 
 ## What works
 
@@ -12,6 +12,7 @@ Last updated: 2026-12-30. Foundation 0.1, steps 1 to 10 of 11 are done.
   lights, in a window or offscreen.
 - A sky with sun, moon, stars, volumetric clouds and fog in every new project; the time of day;
   shadows.
+- Modeling of points, edges and faces, with the keys of Blender, and smooth surfaces.
 - Imports glTF 2.0 models with their materials and pictures. Scenes find them again after
   their files were moved or renamed.
 - Makes cubes, spheres and planes.
@@ -37,6 +38,12 @@ Everything else. In particular: reflections of
 other objects, transparency, skeletons, profiling, scripting and plugins.
 
 ## Sessions
+
+**2026-12-30, twelfth.** The founder made the repository public and asked for modeling like in
+Blender. It became step 11, and profiling and release step 12. All 4,095 ways to bevel edges of a
+cube are tested. The validation layer reported a wrong order when meshes were replaced quickly in
+a window; the order is now stated explicitly. A tool started before the mouse was ever in the
+window got a place that is not a number.
 
 **2026-12-30, eleventh.** The repository went to GitHub, as a private one. The first Visual Studio
 build found a comparison that it calls ambiguous, in two places, and two implicit conversions in

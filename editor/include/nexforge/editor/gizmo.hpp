@@ -58,6 +58,8 @@ class Gizmo {
 
     /// Works out where the handles are. Call in every frame, before anything below.
     void update(const Document& document, const ViewportMapping& mapping);
+    /// The same for a place of any kind, such as a part of a mesh. `world` gives the local axes.
+    void update(const Mat4& world, Vec3 centre, const ViewportMapping& mapping);
     /// Nothing is selected, or the tool has no handles.
     [[nodiscard]] bool visible() const { return visible_; }
     [[nodiscard]] const std::vector<Part>& parts() const { return parts_; }
@@ -74,6 +76,10 @@ class Gizmo {
     /// useless, such as at the horizon.
     [[nodiscard]] std::vector<std::pair<scene::EntityId, scene::Transform>>
     drag(const Pointer& pointer, bool snap) const;
+    /// Starts dragging handles that were put at a place.
+    bool begin(Handle handle, const Pointer& pointer);
+    /// How far the drag moves, turns or stretches everything, in world space.
+    [[nodiscard]] std::optional<Mat4> drag_matrix(const Pointer& pointer, bool snap) const;
     void end() { handle_ = Handle::None; }
 
     /// Steps that are used while snapping.

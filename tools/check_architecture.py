@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULES = {
     "core": ("engine/core", []),
     "geometry": ("engine/geometry", ["nexforge/core/"]),
-    "scene": ("engine/scene", ["nexforge/core/"]),
+    "scene": ("engine/scene", ["nexforge/core/", "nexforge/geometry/"]),
     "scene_renderer": (
         "modules/scene_renderer",
         ["nexforge/core/", "nexforge/geometry/", "nexforge/model/", "nexforge/ray/", "nexforge/scene/"],

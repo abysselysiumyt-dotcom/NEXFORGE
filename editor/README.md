@@ -48,6 +48,36 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Change a number | Drag it, or double-click it to type |
 
+## Modeling
+
+Select a shape and press **Tab**. The keys are those of Blender. Everything is also in the menu of
+the right mouse button, and the most common tools are at the left of the viewport.
+
+| To do this | Do that |
+| --- | --- |
+| Choose points, edges or faces | 1, 2 or 3 |
+| Select | Click, or draw a box. Shift adds. Alt+click takes a whole line of edges |
+| Select all, nothing, the rest, what is connected | A, Alt+A, Ctrl+I, L |
+| Move, rotate, scale | G, R, S, or drag the coloured handles |
+| Pull faces out, or an edge at an opening | E |
+| Make a border inside faces | I |
+| Cut edges off | Ctrl+B |
+| Cut a line all around | Ctrl+R, then the mouse wheel for more, and click |
+| Close a hole, or connect points | F |
+| Make one point of several | M |
+| Remove edges but keep the surface | Ctrl+X |
+| Delete | X or Del |
+| Also see and select what is behind | Alt+Z |
+| Look around | Right drag. With W, A, S, D, Q and E held as well, the camera moves |
+
+While a tool runs, the mouse sets how much. Press X, Y or Z for one axis, type a number for an
+exact amount, and hold Ctrl for even steps. Click or Enter keeps the result, Esc or a right click
+undoes it.
+
+**Rounding** in the inspector makes a simple shape smooth: it is drawn with more and smaller
+faces, while you go on modeling the few that you made. Create has a cylinder, a cone and a ring to
+start from. Imported models cannot be modeled yet.
+
 ## Animation
 
 1. Select an object and press K. The timeline now remembers where it is.

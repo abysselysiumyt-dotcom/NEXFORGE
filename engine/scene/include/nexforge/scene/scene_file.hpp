@@ -13,7 +13,7 @@ namespace nf::scene {
 
 /// Raise this when a change would make older versions of NEXFORGE misread a file, and
 /// keep reading all earlier versions.
-inline constexpr int scene_format_version = 6;
+inline constexpr int scene_format_version = 7;
 
 /// Equal scenes give equal text. Fails when a name is not valid UTF-8.
 [[nodiscard]] Result<std::string> scene_to_text(const Scene& scene);

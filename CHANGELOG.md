@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Modeling in Studio: select and change points, edges and faces of shapes, with extrude, inset,
+  bevel, loop cut, subdivide, fill, merge, dissolve and delete; exact numbers; smooth surfaces by
+  rounding. Cylinders, cones and rings.
+- Scene format 7, with modeled shapes.
 - Builds with Visual Studio 2022.
 - Studio: three qualities for the picture, with smooth edges, and up to 4K for a full HD view.
 - Shadows have even, soft edges without grain. Clouds are painted finer, and can throw shadows.

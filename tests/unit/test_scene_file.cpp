@@ -129,7 +129,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 7})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 8})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -304,6 +304,64 @@ TEST_CASE("Format version 6 stays readable") {
     REQUIRE(scene.children({}).size() == 2);
     CHECK(scene.components(scene.children({})[1]).clouds ==
           CloudsComponent{0.25F, 2.0F, 900.0F, 700.0F, 12.0F, -45.0F, 0.75F});
+}
+
+TEST_CASE("Modeled shapes are kept exactly, and damaged ones are refused") {
+    Scene scene;
+    const Entity entity = scene.create("Ring");
+    Components components;
+    ShapeComponent& shape = components.shape.emplace();
+    shape.shape = Shape::Custom;
+    shape.mesh = MeshRef(geometry::poly_ring());
+    shape.smooth = true;
+    shape.rounding = 2;
+    REQUIRE(scene.set_components(entity, components).ok());
+    const auto text = scene_to_text(scene).value();
+    const auto again = scene_from_text(text);
+    REQUIRE(again.ok());
+    CHECK(again.value().components(again.value().find(scene.id(entity))) == components);
+    // No line is so long that Git cannot show a change in it.
+    std::size_t longest = 0;
+    for (std::size_t from = 0; from < text.size();) {
+        const std::size_t to = std::min(text.find('\n', from), text.size());
+        longest = std::max(longest, to - from);
+        from = to + 1;
+    }
+    CHECK(longest < 400);
+
+    const std::string fine = R"("points": [[0,0,0],[1,0,0],[0,1,0]], "faces": [[0,1,2]])";
+    CHECK(
+        scene_from_text(file_with(R"(, "shape": {"type": "mesh", "mesh": {)" + fine + "}}")).ok());
+    for (const auto& [mesh, place] :
+         {std::pair{R"("points": [[0,0,0],[1,0,0],[0,1,0]], "faces": [[0,1,3]])", "faces[0]"},
+          std::pair{R"("points": [[0,0,0],[1,0,0],[0,1,0]], "faces": [[0,1,-1]])", "faces[0]"},
+          std::pair{R"("points": [[0,0,0],[1,0,0],[0,1,0]], "faces": [[0,1]])", "entities[0]"},
+          std::pair{R"("points": [[0,0,0],[1,0,0],[0,1,0]], "faces": [])", "entities[0]"},
+          std::pair{R"("points": [[0,0],[1,0,0],[0,1,0]], "faces": [[0,1,2]])", "points[0]"},
+          std::pair{R"("points": [[0,0,0],[1e99,0,0],[0,1,0]], "faces": [[0,1,2]])", "entities[0]"},
+          std::pair{R"("points": 7, "faces": [[0,1,2]])", "mesh"},
+          std::pair{R"("faces": [[0,1,2]])", "mesh"}}) {
+        CAPTURE(mesh);
+        CHECK(contains(error_of(file_with(std::string(R"(, "shape": {"type": "mesh", "mesh": {)") +
+                                          mesh + "}}")),
+                       place));
+    }
+    CHECK(contains(error_of(file_with(R"(, "shape": {"type": "mesh"})")), "entities[0]"));
+    CHECK(contains(error_of(file_with(R"(, "shape": {"type": "mesh", "rounding": 9, "mesh": {)" +
+                                      fine + "}}")),
+                   "rounding"));
+}
+
+TEST_CASE("Format version 7 stays readable") {
+    const auto loaded =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_7.nfscene");
+    REQUIRE(loaded.ok());
+    const auto& shape = loaded.value().shape(loaded.value().children({})[0]);
+    REQUIRE(shape.has_value());
+    CHECK(shape->shape == Shape::Custom);
+    CHECK(shape->rounding == 1);
+    CHECK(shape->mesh->points.size() == 5);
+    CHECK(shape->mesh->faces.size() == 5);
 }
 
 TEST_CASE("Format version 3 stays readable") {

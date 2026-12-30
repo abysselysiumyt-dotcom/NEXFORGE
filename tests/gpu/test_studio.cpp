@@ -860,3 +860,59 @@ TEST_CASE("Turning the camera only counts what the mouse moves after the click")
     CHECK_FALSE(camera() == before);
     session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, false});
 }
+
+TEST_CASE("A shape can be modeled with the keys of Blender") {
+    Session session;
+    const auto cube = [&] {
+        scene::EntityId id;
+        const scene::Scene& scene = session.document().scene();
+        scene.visit(
+            [&](scene::Entity e, const Mat4&) { id = scene.name(e) == "Cube" ? scene.id(e) : id; });
+        return id;
+    }();
+    const auto mesh = [&]() -> const geometry::PolyMesh* {
+        const auto& shape = session.document().scene().shape(session.document().scene().find(cube));
+        return shape && shape->mesh ? shape->mesh.get() : nullptr;
+    };
+    session.document().select(cube);
+    session.press({Key::Tab});
+    session.press({Key::A});
+    session.press({Key::LeftAlt, Key::A});
+    session.press({Key::E}); // Nothing is selected, so nothing happens.
+    CHECK(mesh() == nullptr);
+    CHECK(session.entity_count() == 2);
+    session.press({Key::A});
+    session.press({Key::Digit2});
+    session.press({Key::LeftControl, Key::B});
+    session.type("0.1");
+    session.press({Key::Enter});
+    REQUIRE(mesh() != nullptr);
+    CHECK(mesh()->faces.size() == 26);
+    // Keys that mean something else outside do not get through.
+    session.press({Key::Digit3});
+    session.press({Key::S});
+    session.type("2");
+    session.press({Key::Escape});
+    CHECK(mesh()->faces.size() == 26);
+    session.press({Key::A});
+    session.press({Key::Delete}); // Everything is selected, and that would leave nothing.
+    CHECK(session.entity_count() == 2);
+    CHECK(mesh()->faces.size() == 26);
+    session.press({Key::LeftControl, Key::Z});
+    CHECK(mesh() == nullptr);
+    session.press({Key::LeftControl, Key::Y});
+    CHECK(mesh() != nullptr);
+    session.press({Key::Tab});
+    session.press({Key::Delete}); // Outside, this is about the object.
+    CHECK(session.entity_count() == 1);
+    session.press({Key::LeftControl, Key::Z});
+    // Playing ends modeling.
+    session.document().select(cube);
+    session.press({Key::Tab});
+    session.press({Key::F5});
+    session.frames(10);
+    session.press({Key::F5});
+    session.press({Key::Delete});
+    CHECK(session.entity_count() == 1);
+    check_no_validation_messages(*session.renderer);
+}

@@ -42,6 +42,12 @@ These block a public launch, not development.
   files are not imported. There are no curves to edit, only three kinds of easing.
 - Rotations go the short way round. For a full turn, set a key at every quarter, or use the
   ready-made "Spin around".
+- Modeling: bevels have one step, not a round profile. There is no knife, mirror, bridge,
+  proportional editing or combining of shapes (boolean), and no texture coordinates to edit.
+- Imported models cannot be modeled, and modeled shapes cannot be exported to other programs.
+- Modeling was tested with small shapes. With many thousands of faces, tools that follow the mouse
+  will be slow, since they begin again in every frame.
+- Moving objects are solid without their dents, also modeled ones. Fixed ones have their exact form.
 - Keys cannot be copied and pasted yet.
 - Colliders do not follow an animated scale.
 - Moving models are solid as one hull for each part, without dents. A moving cup is closed.

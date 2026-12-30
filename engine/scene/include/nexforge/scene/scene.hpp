@@ -3,11 +3,13 @@
 
 #include "nexforge/core/handle_pool.hpp"
 #include "nexforge/core/result.hpp"
+#include "nexforge/geometry/poly_mesh.hpp"
 #include "nexforge/scene/animation.hpp"
 #include "nexforge/scene/entity_id.hpp"
 #include "nexforge/scene/transform.hpp"
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,16 +23,47 @@ struct EntityTag;
 /// in a file or in another scene; use EntityId for that.
 using Entity = Handle<EntityTag>;
 
-/// Built-in shapes, all about one metre in size.
-enum class Shape { Cube, Sphere, Plane };
+/// Built-in shapes, all about one metre in size, and Custom for one that was modeled.
+enum class Shape { Cube, Sphere, Plane, Custom };
 
-/// Shows a built-in shape.
+/// A modeled mesh, which never changes: tools make new ones. So copies are cheap, also in the
+/// history for undo.
+class MeshRef {
+  public:
+    MeshRef() = default;
+    explicit MeshRef(geometry::PolyMesh mesh)
+        : mesh_(std::make_shared<const geometry::PolyMesh>(std::move(mesh))) {}
+
+    [[nodiscard]] explicit operator bool() const { return mesh_ != nullptr; }
+    [[nodiscard]] const geometry::PolyMesh& operator*() const { return *mesh_; }
+    [[nodiscard]] const geometry::PolyMesh* operator->() const { return mesh_.get(); }
+    [[nodiscard]] const geometry::PolyMesh* get() const { return mesh_.get(); }
+
+    /// Whether the contents are the same.
+    friend bool operator==(const MeshRef& a, const MeshRef& b) {
+        return a.mesh_ == b.mesh_ || (a.mesh_ && b.mesh_ && *a.mesh_ == *b.mesh_);
+    }
+
+  private:
+    std::shared_ptr<const geometry::PolyMesh> mesh_;
+};
+
+inline constexpr int max_rounding = 4;
+/// More faces than this are refused, since every computer would stall.
+inline constexpr std::size_t max_rounded_faces = 1'000'000;
+
+/// Shows a built-in or modeled shape.
 struct ShapeComponent {
     Shape shape = Shape::Cube;
     Vec3 colour{1.0F, 1.0F, 1.0F}; ///< Linear light.
     float metallic = 0.0F;         ///< From 0 to 1.
     float roughness = 0.6F;        ///< From 0 to 1.
     float glow = 0.0F;             ///< How much light of its own colour it gives off.
+    // --- Only for Shape::Custom.
+    MeshRef mesh = {};
+    bool smooth = false; ///< Edges look round, unless they are sharp.
+    /// How often the shape is made rounder and finer when it is drawn, from 0 to 4.
+    int rounding = 0;
 
     friend bool operator==(const ShapeComponent&, const ShapeComponent&) = default;
 };

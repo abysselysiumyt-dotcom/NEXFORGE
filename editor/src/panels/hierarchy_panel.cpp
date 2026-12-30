@@ -53,6 +53,8 @@ const char* icon_of(const scene::Components& components) {
             return icon::sphere;
         case scene::Shape::Plane:
             return icon::plane;
+        case scene::Shape::Custom:
+            return icon::shape;
         }
     }
     return icon::group;
@@ -118,6 +120,19 @@ std::optional<NewEntity> draw_create_items() {
     item({"Cube", shape(scene::Shape::Cube), {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}});
     item({"Sphere", shape(scene::Shape::Sphere), {{0.0F, 0.5F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}});
     item({"Plane", shape(scene::Shape::Plane), {}});
+    const auto modeled = [&](geometry::PolyMesh (*make)(), const char* symbol, const char* name,
+                             float height) {
+        const std::string label = std::string(symbol) + "   " + name;
+        if (ImGui::MenuItem(label.c_str())) {
+            scene::Components components = shape(scene::Shape::Custom);
+            components.shape->mesh = scene::MeshRef(make());
+            components.shape->smooth = true;
+            chosen = NewEntity{name, components, {{0.0F, height, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}};
+        }
+    };
+    modeled([] { return geometry::poly_cylinder(); }, icon::cylinder, "Cylinder", 0.5F);
+    modeled([] { return geometry::poly_cone(); }, icon::cone, "Cone", 0.5F);
+    modeled([] { return geometry::poly_ring(); }, icon::ring, "Ring", 0.14F);
     ImGui::Separator();
     const std::string whole_sky = std::string(icon::sky) + "   Sky";
     if (ImGui::MenuItem(whole_sky.c_str())) {

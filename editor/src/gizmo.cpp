@@ -72,16 +72,25 @@ float ViewportMapping::metres_per_pixel(Vec3 point) const {
 }
 
 void Gizmo::update(const Document& document, const ViewportMapping& mapping) {
+    const Entity entity = document.scene().find(document.selection());
+    if (entity == Entity{}) {
+        mapping_ = mapping;
+        parts_.clear();
+        visible_ = false;
+        return;
+    }
+    const Mat4 world = document.scene().world_matrix(entity);
+    update(world, column(world, 3), mapping);
+}
+
+void Gizmo::update(const Mat4& world, Vec3 middle, const ViewportMapping& mapping) {
     mapping_ = mapping;
     parts_.clear();
-    const Entity entity = document.scene().find(document.selection());
-    visible_ = entity != Entity{} && tool != Tool::Select;
+    visible_ = tool != Tool::Select;
     if (!visible_) {
         return;
     }
-
-    const Mat4 world = document.scene().world_matrix(entity);
-    centre_ = column(world, 3);
+    centre_ = middle;
     // During a drag the handles keep their directions, since these define the drag.
     if (!dragging()) {
         frame_ = {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
@@ -214,7 +223,11 @@ bool Gizmo::begin(const Document& document, Handle handle, const Pointer& pointe
             starts_.push_back({id, scene.local(entity), parent_world, *inverse});
         }
     }
-    if (starts_.empty()) {
+    return !starts_.empty() && begin(handle, pointer);
+}
+
+bool Gizmo::begin(Handle handle, const Pointer& pointer) {
+    if (handle == Handle::None || !visible_) {
         return false;
     }
     start_pointer_ = pointer;
@@ -318,6 +331,32 @@ std::optional<Vec3> Gizmo::scaled_by(const Pointer& pointer, bool snap) const {
     default:
         return Vec3{factor, factor, factor};
     }
+}
+
+std::optional<Mat4> Gizmo::drag_matrix(const Pointer& pointer, bool snap) const {
+    const auto about_centre = [this](const Mat4& change) {
+        return translation(start_centre_) * change * translation(-start_centre_);
+    };
+    if (tool == Tool::Move) {
+        const auto offset = moved_by(pointer, snap);
+        return offset ? std::optional(translation(*offset)) : std::nullopt;
+    }
+    if (tool == Tool::Rotate) {
+        const auto angle = turned_by(pointer, snap);
+        return angle ? std::optional(about_centre(rotation(axis(handle_), *angle))) : std::nullopt;
+    }
+    const auto factors = tool == Tool::Scale ? scaled_by(pointer, snap) : std::nullopt;
+    if (!factors) {
+        return std::nullopt;
+    }
+    Mat4 frame;
+    for (std::size_t i = 0; i < 3; ++i) {
+        frame.at(0, i) = frame_.at(i).x;
+        frame.at(1, i) = frame_.at(i).y;
+        frame.at(2, i) = frame_.at(i).z;
+    }
+    const auto back = affine_inverse(frame);
+    return back ? std::optional(about_centre(frame * scaling(*factors) * *back)) : std::nullopt;
 }
 
 std::vector<std::pair<EntityId, Transform>> Gizmo::drag(const Pointer& pointer, bool snap) const {

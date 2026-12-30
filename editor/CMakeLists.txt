@@ -2,7 +2,7 @@
 
 # The scene being edited, with undo, and the tools to change it. No interface, so it can be tested on its own.
 add_library(nexforge_editor_document STATIC
-  src/commands.cpp src/document.cpp src/gizmo.cpp src/keyframes.cpp src/recovery.cpp src/settings.cpp)
+  src/commands.cpp src/document.cpp src/gizmo.cpp src/keyframes.cpp src/mesh_editor.cpp src/recovery.cpp src/settings.cpp)
 add_library(nexforge::editor_document ALIAS nexforge_editor_document)
 target_include_directories(nexforge_editor_document PUBLIC include)
 target_link_libraries(nexforge_editor_document
@@ -19,6 +19,7 @@ add_library(nexforge_studio_ui STATIC
   src/panels/files_panel.cpp
   src/panels/hierarchy_panel.cpp
   src/panels/inspector_panel.cpp
+  src/panels/viewport_modeling.cpp
   src/panels/viewport_panel.cpp
   src/panels/timeline_panel.cpp
   src/start_screen.cpp

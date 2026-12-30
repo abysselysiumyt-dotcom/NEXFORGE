@@ -117,10 +117,20 @@ Status ViewportPanel::draw(Document& document, bool playing) {
                                                 ui::packed(ui::colour::play), 0.0F,
                                                 ImGui::GetFontSize() / 5.0F);
         } else {
-            accept_drop(document.scene());
-            use_mouse(document);
-            draw_overlay(document);
-            draw_toolbar();
+            mesh_editor_.sync(document);
+            if (modeling() && document.selection() != mesh_editor_.entity()) {
+                mesh_editor_.leave(document); // Something else was selected or created.
+            }
+            if (modeling()) {
+                model_with_mouse(document);
+                draw_mesh();
+            } else {
+                accept_drop(document.scene());
+                use_mouse(document);
+                draw_overlay(document);
+            }
+            draw_toolbar(document);
+            draw_message();
         }
     }
     ImGui::End();
@@ -129,7 +139,8 @@ Status ViewportPanel::draw(Document& document, bool playing) {
 
 void ViewportPanel::move_camera(float height) {
     const ImGuiIO& io = ImGui::GetIO();
-    if (ImGui::IsItemHovered() && io.MouseWheel != 0.0F) {
+    const bool cutting = mesh_editor_.running() == MeshEditor::Tool::LoopCut;
+    if (ImGui::IsItemHovered() && io.MouseWheel != 0.0F && !cutting) {
         camera_.zoom(io.MouseWheel);
     }
     if (!ImGui::IsItemActive()) {
@@ -144,7 +155,7 @@ void ViewportPanel::move_camera(float height) {
     if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
         (ImGui::IsMouseDown(ImGuiMouseButton_Right) && io.KeyShift && !flying_)) {
         camera_.pan(right, down);
-    } else if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
+    } else if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && !tool_running()) {
         // The full height of the panel turns by half a circle.
         const float yaw = -right * radians(180.0F);
         const float pitch = down * radians(180.0F);
@@ -164,6 +175,10 @@ void ViewportPanel::fly(bool allowed) {
     const ImGuiIO& io = ImGui::GetIO();
     // With Ctrl these keys are shortcuts, such as Ctrl+S for saving.
     allowed = allowed && shown_ && !io.KeyCtrl && !io.KeyAlt && !gizmo_.dragging();
+    // While modeling, these keys are tools, except while looking around.
+    if (modeling()) {
+        allowed = allowed && !tool_running() && ImGui::IsMouseDown(ImGuiMouseButton_Right);
+    }
     const Vec3 direction = allowed
                                ? Vec3{axis(ImGuiKey_D, ImGuiKey_A), axis(ImGuiKey_E, ImGuiKey_Q),
                                       axis(ImGuiKey_W, ImGuiKey_S)}
@@ -196,7 +211,11 @@ ViewportMapping ViewportPanel::mapping() const {
 
 Pointer ViewportPanel::pointer() const {
     const ViewportMapping map = mapping();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    // Before the mouse was ever in the window, it has no place. The middle is as good as any.
+    const ImVec2 mouse = ImGui::IsMousePosValid()
+                             ? ImGui::GetIO().MousePos
+                             : ImVec2{corner_.x + static_cast<float>(extent_.width) * 0.5F,
+                                      corner_.y + static_cast<float>(extent_.height) * 0.5F};
     const float x = (mouse.x - map.corner.x) / map.size.x * 2.0F - 1.0F;
     const float y = (mouse.y - map.corner.y) / map.size.y * 2.0F - 1.0F;
     return {{mouse.x, mouse.y}, {map.eye, camera_.ray_direction(x, y, map.size.x / map.size.y)}};
@@ -341,6 +360,16 @@ void ViewportPanel::draw_overlay(const Document& document) const {
 
     draw_lights(document);
 
+    draw_gizmo();
+    draw_hint(gizmo_.dragging() ? "Ctrl: even steps    Esc: cancel"
+                                : "WASD, Q, E: move (Shift: faster)    Right drag: look around    "
+                                  "Wheel: zoom    F: focus    Click: select    Tab: model");
+}
+
+void ViewportPanel::draw_gizmo() const {
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    const auto to_imgui = [](Vec2 v) { return ImVec2{v.x, v.y}; };
+    const float unit = ImGui::GetFontSize() / 16.0F; // Follows the interface scale.
     const Gizmo::Handle active =
         gizmo_.dragging() ? gizmo_.dragged_handle()
         : ImGui::IsItemHovered()
@@ -395,12 +424,12 @@ void ViewportPanel::draw_overlay(const Document& document) const {
             }
         }
     }
+}
 
+void ViewportPanel::draw_hint(const char* hint) const {
+    const ViewportMapping map = mapping();
+    ImDrawList& list = *ImGui::GetWindowDrawList();
     const float margin = ImGui::GetStyle().WindowPadding.x;
-    const char* hint = gizmo_.dragging()
-                           ? "Ctrl: even steps    Esc: cancel"
-                           : "WASD, Q, E: move (Shift: faster)    Right drag: look around    "
-                             "Wheel: zoom    F: focus    Click: select";
     const ImVec2 text = ImGui::CalcTextSize(hint);
     const ImVec2 at{map.corner.x + margin + ui::px(8.0F),
                     map.corner.y + map.size.y - text.y - margin - ui::px(4.0F)};
@@ -412,7 +441,7 @@ void ViewportPanel::draw_overlay(const Document& document) const {
     }
 }
 
-void ViewportPanel::draw_toolbar() {
+void ViewportPanel::draw_toolbar(Document& document) {
     const float margin = ui::px(12.0F);
     const float size = ui::px(28.0F);
     const float gap = ui::px(2.0F);
@@ -444,6 +473,10 @@ void ViewportPanel::draw_toolbar() {
                     .key = "4"}}};
     for (ToolButton button : tools) {
         button.look.active = gizmo_.tool == button.tool;
+        if (modeling()) {
+            button.look.key = nullptr; // There, the numbers are for points, edges and faces.
+            button.look.help = button.look.id;
+        }
         if (ui::icon_button(button.look)) {
             set_tool(button.tool);
         }
@@ -490,6 +523,7 @@ void ViewportPanel::draw_toolbar() {
         draw_quality_items();
         ImGui::EndPopup();
     }
+    draw_modeling_tools(document);
 }
 
 void ViewportPanel::focus_on(const Document& document, scene::EntityId id) {

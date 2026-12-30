@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Physics, compared with formulas, and playing scenes.
+#include "nexforge/geometry/mesh_tools.hpp"
 #include "nexforge/geometry/primitives.hpp"
 #include "nexforge/physics/world.hpp"
 #include "nexforge/scene/scene_file.hpp"
@@ -413,4 +414,53 @@ TEST_CASE("Strange scenes can be played") {
     CHECK_FALSE(player.value()->warnings().empty());
     player.value()->scene().visit(
         [&](Entity entity, const Mat4&) { CHECK(player.value()->scene().local(entity).valid()); });
+}
+
+TEST_CASE("Modeled shapes are solid in their own form") {
+    // A bowl that stands still, which is a cube with a pit in its top, and a ball above it.
+    geometry::PolyMesh cube = geometry::poly_cube();
+    auto pit = geometry::inset_faces(cube, {4}, 0.1F);
+    REQUIRE(pit.ok());
+    pit = geometry::extrude_faces(pit.value().mesh, pit.value().faces);
+    REQUIRE(pit.ok());
+    for (const auto p : pit.value().points) {
+        pit.value().mesh.points[p].y -= 0.8F;
+    }
+    scene::Scene scene;
+    const auto bowl = scene.create("Bowl");
+    scene::Components parts;
+    parts.shape.emplace().shape = scene::Shape::Custom;
+    parts.shape->mesh = scene::MeshRef(pit.value().mesh);
+    parts.body = scene::BodyComponent{};
+    REQUIRE(scene.set_components(bowl, parts).ok());
+    const auto ball = scene.create("Ball");
+    scene::Components round;
+    round.shape = scene::ShapeComponent{scene::Shape::Sphere};
+    round.body = scene::BodyComponent{scene::BodyComponent::Type::Moving};
+    REQUIRE(scene.set_components(ball, round).ok());
+    REQUIRE(scene.set_local(ball, {{0.05F, 1.0F, 0}, {}, {0.4F, 0.4F, 0.4F}}).ok());
+    // And a modeled one that falls beside it onto a floor.
+    const auto floor = scene.create("Floor");
+    scene::Components flat;
+    flat.shape = scene::ShapeComponent{scene::Shape::Plane};
+    flat.body = scene::BodyComponent{};
+    REQUIRE(scene.set_components(floor, flat).ok());
+    REQUIRE(scene.set_local(floor, {{0, -0.5F, 0}, {}, {20, 1, 20}}).ok());
+    const auto cone = scene.create("Cone");
+    parts.shape->mesh = scene::MeshRef(geometry::poly_cone());
+    parts.body->type = scene::BodyComponent::Type::Moving;
+    REQUIRE(scene.set_components(cone, parts).ok());
+    REQUIRE(scene.set_local(cone, {{3, 0.5F, 0}, {}, {1, 1, 1}}).ok());
+
+    const auto player = ScenePlayer::create(scene, {});
+    REQUIRE(player.ok());
+    CHECK(player.value()->warnings().empty());
+    for (int i = 0; i < 240; ++i) {
+        player.value()->step();
+    }
+    const scene::Scene& after = player.value()->scene();
+    // The ball lies on the ground of the pit, not on a lid.
+    CHECK(after.local(ball).position.y == doctest::Approx(-0.1F).epsilon(0.3));
+    CHECK(after.local(ball).position.y < 0.0F);
+    CHECK(after.local(cone).position.y == doctest::Approx(0.0F).epsilon(0.05));
 }

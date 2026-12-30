@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 
+#include "nexforge/core/log.hpp"
+#include "nexforge/scene/shape_mesh.hpp"
 #include "nexforge/scene_renderer/scene_picker.hpp"
 
 #include <cmath>
@@ -25,11 +27,27 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(ray::Renderer& rend
 }
 
 SceneRenderer::~SceneRenderer() {
+    modeled_.sweep(); // Marks all as unused, and the second one removes them.
+    modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     for (const ray::MeshHandle mesh : meshes_) {
         if (mesh != ray::MeshHandle{}) {
             (void)renderer_.destroy_mesh(mesh);
         }
     }
+}
+
+std::optional<ray::MeshHandle> SceneRenderer::mesh_for(const scene::ShapeComponent& shape) {
+    if (shape.shape != scene::Shape::Custom) {
+        return meshes_[index_of(shape.shape)];
+    }
+    const ray::MeshHandle* mesh = modeled_.get(shape, [this](const scene::ShapeComponent& wanted) {
+        const auto created = renderer_.create_mesh(scene::mesh_of(wanted));
+        if (!created) {
+            log::error("scene", created.error());
+        }
+        return created ? std::optional(created.value()) : std::nullopt;
+    });
+    return mesh != nullptr ? std::optional(*mesh) : std::nullopt;
 }
 
 SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds) {
@@ -45,8 +63,9 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             surface.metallic = shape->metallic;
             surface.roughness = shape->roughness;
             surface.emission = shape->colour * shape->glow;
-            draws_.push_back(
-                {meshes_[index_of(shape->shape)], world, shape->colour, true, surface});
+            if (const auto mesh = mesh_for(*shape)) {
+                draws_.push_back({*mesh, world, shape->colour, true, surface});
+            }
         }
         if (components.model) {
             if (const ModelCache::Model* model = models_.get(components.model->model)) {
@@ -87,6 +106,7 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
         }
     });
     Picture picture{draws_, std::nullopt};
+    modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     if (has_sky) {
         lighting.sky = sky;
     }

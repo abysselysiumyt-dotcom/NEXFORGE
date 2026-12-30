@@ -77,4 +77,22 @@ inline constexpr const char* viewport = "\xEE\x81\xA4";    // camera
 inline constexpr const char* warning = "\xEE\x86\x93";     // triangle-alert
 inline constexpr const char* world = "\xEE\x83\xA8";       // globe
 
+// Modeling.
+inline constexpr const char* bevel = "\xEE\x84\xA6";       // octagon
+inline constexpr const char* check = "\xEE\x81\xAC";       // check
+inline constexpr const char* cone = "\xEE\x94\xA3";        // cone
+inline constexpr const char* cylinder = "\xEE\x94\xA5";    // cylinder
+inline constexpr const char* edge = "\xEE\x94\x9D";        // slash
+inline constexpr const char* extrude = "\xEE\x91\x9A";     // arrow-up-from-line
+inline constexpr const char* face = "\xEE\x85\xA7";        // square
+inline constexpr const char* fill = "\xEE\x8B\xA6";        // paint-bucket
+inline constexpr const char* inset = "\xEE\x98\x8E";       // square-square
+inline constexpr const char* loop_cut = "\xEE\x87\x88";    // separator-horizontal
+inline constexpr const char* merge = "\xEE\x90\xBF";       // merge
+inline constexpr const char* modeling = "\xEE\x99\xBC";    // vector-square
+inline constexpr const char* point = "\xEE\x8D\x85";       // circle-dot
+inline constexpr const char* ring = "\xEE\x94\xAF";        // torus
+inline constexpr const char* see_through = "\xEE\x82\xBA"; // eye
+inline constexpr const char* subdivide = "\xEE\x93\xBF";   // grid-2x2
+
 } // namespace nf::editor::icon

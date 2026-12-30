@@ -122,6 +122,7 @@ class Studio::Impl {
     void new_scene() { replace_document(Document()); }
     void replace_document(Document document) {
         stop();
+        viewport_.stop_modeling(document_);
         document_ = std::move(document);
     }
     /// Starts playing, or stops.
@@ -232,7 +233,8 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         ImGui::BeginDisabled(playing());
         hierarchy_.draw(document_);
         update_assets(seconds);
-        inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr});
+        inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr},
+                        viewport_);
         ImGui::EndDisabled();
         // In the order of their tabs.
         timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
@@ -256,7 +258,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     }
     draw_unsaved_dialog();
     draw_recovery_dialog();
-    if (!ImGui::IsAnyItemActive()) {
+    if (!ImGui::IsAnyItemActive() && !viewport_.tool_running()) {
         document_.end_gesture();
     }
     update_recovery(seconds);
@@ -379,6 +381,7 @@ void Studio::Impl::toggle_play() {
         stop();
         return;
     }
+    viewport_.stop_modeling(document_);
     auto player = ScenePlayer::create(document_.scene(), [this](AssetId id) {
         const ModelCache::Model* model = scene_renderer_->models().get(id);
         return model != nullptr ? &model->data : nullptr;
@@ -837,6 +840,10 @@ bool Studio::Impl::handle_shortcuts() {
         ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
         return false;
     }
+    if (viewport_.modeling() && !player_ && viewport_.tool_running()) {
+        viewport_.modeling_keys(document_); // Everything belongs to the tool.
+        return false;
+    }
     // Text fields handle Ctrl+Z and the like themselves while they are being edited.
     const auto pressed = [](ImGuiKeyChord chord, ImGuiInputFlags flags = 0) {
         return ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal | flags);
@@ -872,11 +879,23 @@ bool Studio::Impl::handle_shortcuts() {
         pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_Repeat)) {
         document_.redo();
     }
-    if (pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
+    const bool modeling = viewport_.modeling();
+    if (!modeling && pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
         duplicate_selected();
     }
     // Keys without Ctrl must not act while the user types text or numbers.
     const bool typing = ImGui::GetIO().WantTextInput;
+    // Claimed, or else it would also jump from button to button.
+    if (!typing && pressed(ImGuiKey_Tab, ImGuiInputFlags_RouteOverFocused)) {
+        viewport_.toggle_modeling(document_);
+        return true;
+    }
+    if (modeling) {
+        if (!typing) {
+            viewport_.modeling_keys(document_);
+        }
+        return !typing;
+    }
     if (!typing && !ImGui::IsAnyItemActive()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
             if (timeline_.focused()) {
@@ -975,8 +994,12 @@ void Studio::Impl::draw_menu() {
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, selected)) {
             duplicate_selected();
         }
-        if (ImGui::MenuItem("Delete", "Del", false, selected)) {
+        if (ImGui::MenuItem("Delete", "Del", false, selected && !viewport_.modeling())) {
             delete_selected();
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Model the shape", "Tab", viewport_.modeling(), selected)) {
+            viewport_.toggle_modeling(document_);
         }
         ImGui::EndMenu();
     }

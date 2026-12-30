@@ -90,6 +90,20 @@ Status Components::check() const {
     if (shape && !(std::isfinite(shape->glow) && shape->glow >= 0.0F)) {
         return make_error(ErrorCode::InvalidArgument, "The glow cannot be negative");
     }
+    if (shape && shape->shape == Shape::Custom) {
+        if (!shape->mesh) {
+            return make_error(ErrorCode::InvalidArgument, "The modeled shape has no mesh");
+        }
+        NF_RETURN_IF_ERROR(geometry::validate(*shape->mesh));
+        if (shape->rounding < 0 || shape->rounding > max_rounding) {
+            return make_error(ErrorCode::InvalidArgument, "The rounding has to be from 0 to {}",
+                              max_rounding);
+        }
+        if (geometry::rounded_face_count(*shape->mesh, shape->rounding) > max_rounded_faces) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "This shape has too many faces for so much rounding");
+        }
+    }
     if (light &&
         !(positive(light->colour) && std::isfinite(light->strength) && light->strength >= 0.0F)) {
         return make_error(ErrorCode::InvalidArgument,

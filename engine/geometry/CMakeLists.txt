@@ -2,6 +2,8 @@
 
 add_library(nexforge_geometry STATIC
   src/mesh_data.cpp
+  src/mesh_tools.cpp
+  src/poly_mesh.cpp
   src/primitives.cpp
   src/ray.cpp)
 add_library(nexforge::geometry ALIAS nexforge_geometry)

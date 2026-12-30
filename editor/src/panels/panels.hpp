@@ -4,6 +4,7 @@
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
+#include "nexforge/editor/mesh_editor.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/project/asset_library.hpp"
 #include "nexforge/project/project.hpp"
@@ -37,6 +38,8 @@ struct NewEntity {
 /// Adds one below `parent`, or at a free place at the top level if that is not valid.
 void create(Document& document, NewEntity what, scene::EntityId parent);
 
+class ViewportPanel;
+
 class HierarchyPanel {
   public:
     void draw(Document& document);
@@ -69,11 +72,11 @@ struct ModelFiles {
 
 class InspectorPanel {
   public:
-    void draw(Document& document, const ModelFiles& files);
+    void draw(Document& document, const ModelFiles& files, ViewportPanel& viewport);
 
   private:
     void draw_transform(Document& document, scene::Entity entity);
-    void draw_shape(Document& document, scene::Entity entity);
+    void draw_shape(Document& document, scene::Entity entity, ViewportPanel& viewport);
     void draw_light(Document& document, scene::Entity entity);
     /// Sky, clouds and fog.
     void draw_sky(Document& document, scene::Entity entity);
@@ -184,6 +187,19 @@ class ViewportPanel {
             gizmo_.tool = tool;
         }
     }
+    // --- Modeling the shape of the selected entity.
+
+    [[nodiscard]] bool modeling() const { return mesh_editor_.active(); }
+    /// A tool follows the mouse until a click.
+    [[nodiscard]] bool tool_running() const {
+        return mesh_editor_.running() != MeshEditor::Tool::None || box_from_.has_value();
+    }
+    /// Starts with the selected entity, or stops.
+    void toggle_modeling(Document& document);
+    void stop_modeling(Document& document) { mesh_editor_.leave(document); }
+    /// Handles the keys for modeling. Call only while modeling, and not while the user types.
+    void modeling_keys(Document& document);
+
     bool show_grid = true;
     /// Sky and fog. Without them, slow computers are faster.
     bool show_sky = true;
@@ -217,7 +233,20 @@ class ViewportPanel {
     [[nodiscard]] scene::EntityId light_at(const scene::Scene& scene, Vec2 point) const;
     void draw_lights(const Document& document) const;
     void draw_overlay(const Document& document) const;
-    void draw_toolbar();
+    void draw_gizmo() const;
+    /// A line of help at the bottom left.
+    void draw_hint(const char* hint) const;
+    void draw_toolbar(Document& document);
+
+    /// Shows why something did not work, for some seconds.
+    void tell(const Status& status);
+    void draw_message() const;
+    void model_with_mouse(Document& document);
+    void draw_mesh();
+    void draw_modeling_tools(Document& document);
+    void draw_modeling_menu(Document& document);
+    void begin_tool(Document& document, MeshEditor::Tool tool);
+    void act(Document& document, MeshEditor::Action action);
 
     ray::Renderer& renderer_;
     /// Makes the texture that the scene is drawn into.
@@ -235,6 +264,11 @@ class ViewportPanel {
     Vec2 corner_; ///< Top left of the picture on the screen.
     ScenePicker picker_;
     std::optional<Drop> drop_;
+    MeshEditor mesh_editor_;
+    std::optional<Vec2> box_from_;   ///< Where the user began to draw a box to select with.
+    std::optional<Vec2> right_from_; ///< Where the right button went down.
+    std::string message_;
+    double message_until_ = 0.0;
     Gizmo gizmo_;
     scene::OrbitCamera camera_{{0.0F, 0.9F, 0.0F}, 7.0F, radians(30.0F), radians(8.0F)};
 };

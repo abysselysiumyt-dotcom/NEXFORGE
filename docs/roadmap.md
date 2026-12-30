@@ -22,7 +22,8 @@ A reliable small prototype.
 | 8 | Jolt Physics through an adapter, isolated Play and Stop | Done |
 | 9 | Timeline for objects, new look of Studio | Done |
 | 10 | Sky with sun, moon, volumetric clouds and fog, shadows | Done |
-| 11 | Basic profiling view, stability, release | **Next** |
+| 11 | Modeling: points, edges and faces of shapes | Done |
+| 12 | Basic profiling view, stability, release | **Next** |
 
 Acceptance tests for 0.1:
 

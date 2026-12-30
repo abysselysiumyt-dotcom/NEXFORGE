@@ -469,6 +469,25 @@ Status Document::set_components(EntityId id, const scene::Components& components
     return {};
 }
 
+Status Document::set_mesh(EntityId id, scene::MeshRef mesh, const std::string& label) {
+    const auto entity = find(id);
+    if (!entity) {
+        return entity.error();
+    }
+    const scene::Components before = scene_.components(entity.value());
+    if (!before.shape) {
+        return make_error(ErrorCode::InvalidArgument, "'{}' has no shape to model",
+                          scene_.name(entity.value()));
+    }
+    scene::Components after = before;
+    after.shape->shape = scene::Shape::Custom;
+    after.shape->mesh = std::move(mesh);
+    NF_RETURN_IF_ERROR(after.check());
+    const scene::Transform& local = scene_.local(entity.value());
+    execute(make_state_command(label, id, {before, local}, {after, local}));
+    return {};
+}
+
 Status Document::reparent(EntityId id, EntityId parent) {
     const auto entity = find(id);
     if (!entity) {

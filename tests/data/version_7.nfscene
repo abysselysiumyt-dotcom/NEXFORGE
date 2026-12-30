@@ -1,0 +1,22 @@
+{
+  "format": "nexforge-scene",
+  "version": 7,
+  "timeline": { "length": 5, "loop": true },
+  "entities": [
+    {
+      "id": "7c2e90b4a1f8463d95e07ab16cd3f852",
+      "name": "Roof",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "shape": { "type": "mesh", "colour": [0.5, 0.2, 0.1], "metallic": 0, "roughness": 0.6, "glow": 0, "smooth": false, "rounding": 1, "mesh": {
+        "points": [
+          [-1, 0, 1], [1, 0, 1], [1, 0, -1], [-1, 0, -1], [0, 1, 0]
+        ],
+        "faces": [
+          [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [3, 2, 1, 0]
+        ]
+      } }
+    }
+  ]
+}
