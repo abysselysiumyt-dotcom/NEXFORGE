@@ -6,7 +6,7 @@ line, so that Git can show and merge changes.
 ```json
 {
   "format": "nexforge-scene",
-  "version": 7,
+  "version": 8,
   "timeline": { "length": 5, "loop": true },
   "entities": [
     {
@@ -42,6 +42,7 @@ line, so that Git can show and merge changes.
 | `sky` | Air around the world. `brightness` of the sky and `stars`, both usually 1. The first `directional` light is its sun, the first `moon` its moon | No sky |
 | `clouds` | `coverage` from 0 to 1; `density`, usually 1; `height` and `thickness` in metres; `wind` in metres per second; `wind_direction` in degrees, where 0 is -Z and 90 is +X; `shadows` on the ground from 0 to 1. Needs a `sky` in the scene | No clouds |
 | `fog` | `colour`; `density` per metre at a height of 0; `height` in metres at which about a third is left | No fog |
+| `particles` | A particle emitter, see below | No particles |
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
 | `animation` | Lists of keys for `position`, `rotation` and `scale`, in the order of their times. Until the next key, `easing` is `smooth`, `linear` or `hold`. | Not animated |
 | `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
@@ -62,6 +63,24 @@ each a list of three or more numbers of points, counted from 0 and counter-clock
 outside. `smooth` makes edges look round unless they are sharper than about 50 degrees. `rounding`
 from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) when it is drawn.
 
+## Particles
+
+`type` is `glow`, `smoke`, `flame`, `spark` or `drop`, and is the only field that is needed.
+
+| Field | Meaning | If left out |
+| --- | --- | --- |
+| `rate`, `burst` | New ones per second, and how many at once in the beginning | 40, 0 |
+| `duration`, `delay`, `repeat` | When it ends, or begins again if `repeat` is `true` | 2, 0, `true` |
+| `lifetime` | In seconds | 1.5 |
+| `area` | Size of the box in which they begin, in metres | `[0.2, 0.2, 0.2]` |
+| `speed`, `angle` | Along +Y, within a cone of so many degrees to each side | 1, 20 |
+| `gravity`, `drag`, `turbulence`, `orbit` | Metres per second squared, per second, metres per second, degrees per second | 0 |
+| `ground` | They land at a height of 0 | `false` |
+| `size_start`, `size_end`, `stretch` | In metres, and in seconds of their way | 0.15, 0.05, 0 |
+| `colour_start`, `colour_middle`, `colour_end` | Linear light | Orange |
+| `opacity`, `glow`, `additive` | `additive` is 0 for smoke, which covers, and 1 for light | 1 |
+| `lifetime_spread`, `speed_spread`, `size_spread` | How much they differ, from 0 to 1 | 0.3 |
+
 ## Versions
 
 | Version | Since | Change |
@@ -73,6 +92,7 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 | 5 | Foundation 0.1, step 10 | `sky`, `clouds`, `fog`, lights of type `moon`, `shadows` of lights. Lights in older files throw shadows |
 | 6 | Foundation 0.1, step 10 | `shadows` of `clouds` |
 | 7 | Foundation 0.1, step 11 | Shapes of type `mesh` with `mesh`, `smooth` and `rounding` |
+| 8 | Foundation 0.1, step 12 | `particles` |
 
 ## Changing the format
 

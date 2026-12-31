@@ -4,6 +4,9 @@
 
 These block a public launch, not development.
 
+- **Origin of the logo.** The anvil in `editor/src/ui/logo.cpp`, `editor/resources/nexforge.ico` and
+  `docs/images/logo.png` was traced from a picture that the founder sent. Confirm that he made it or
+  may use it in an open-source project and as a mark. If not, replace these files.
 - **Contact for the Code of Conduct.** Reports need an address. The file says that
   none exists yet. Add one before inviting contributors.
 - **Private vulnerability reporting** has to be switched on in the GitHub settings,
@@ -83,6 +86,9 @@ These block a public launch, not development.
 - On 2026-12-31, the Windows program in Wine was once still running five seconds after it was told
   to close, right after a speed test. In 15 more tries it closed within 2.5 seconds. The cause is not
   known, and it may have been the test script.
+- Particles pass through objects. They can only land at a height of 0. When their emitter moves,
+  they move along instead of leaving a trail. They throw no shadows.
+- Large particles show a hard line where they go into an object.
 - Objects hidden behind others are drawn as well. Different shapes and modeled ones each need
   their own draw call.
 - The Performance panel divides the time of a GPU that works in tiles, such as those of phones and

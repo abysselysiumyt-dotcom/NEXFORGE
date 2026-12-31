@@ -18,6 +18,8 @@ class PerformancePanel {
                                const ComputerFacts& facts, bool can_test);
     /// Somebody can see it, so it should get something to show.
     [[nodiscard]] bool visible() const { return visible_; }
+    /// Call instead of draw() while the panel is not there.
+    void hide() { visible_ = false; }
 
   private:
     [[nodiscard]] Request draw_overview(const FrameSummary& now, SpeedTest& test,

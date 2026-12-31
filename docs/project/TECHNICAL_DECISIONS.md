@@ -324,3 +324,21 @@ objects first appear, so a scene gives the same picture every time.
 
 Doing this on the GPU would allow far more objects, but is much more work and harder to look into.
 With 5,000 cubes, it takes 2 ms of the CPU. Look at this again for scenes with 50,000 objects.
+
+## ADR-0040: Nex particles follow from the time alone
+
+Most particle systems move each particle a little in every frame. Ours calculates its place from
+its age. So the timeline can be dragged to any time, a game runs the same at every speed, tests can
+compare pictures, and 160,000 particles cost the CPU as little as one. The price: a particle cannot
+remember anything. It cannot bounce off objects, and when an emitter moves, its particles move
+along instead of leaving a trail. When games need those, add a second kind that keeps state on the
+GPU, and leave this one as it is.
+
+Ready-made effects are groups of ordinary entities, as the sky is (ADR-0033).
+
+## ADR-0041: A tab for each kind of work
+
+The founder asked for tabs like those of Blender, a larger viewport, one column at the right for the
+hierarchy and the inspector, and colours after a picture of his. A tab only exists for what
+NEXFORGE can do. So there is none for painting weights or materials until that works. Each tab
+keeps its own arrangement of panels in its own file.

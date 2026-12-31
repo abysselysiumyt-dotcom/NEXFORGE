@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- The Nex Particle System, with nine ready-made effects: fire, explosion, smoke, sparks, fountain,
+  rain, snow, magic and fireflies. Scene format 8.
+- Studio: tabs for scene, modeling, animation, effects and game, each with its own panels; a larger
+  viewport, with the hierarchy above the inspector at the right; new colours; the frames per second
+  and other numbers in the corner of the viewport; an anvil as the logo. The panel layout starts
+  afresh. The Files panel is called Project now.
 - Studio: a Performance panel (F8) that shows where the time of each frame goes, and a speed test
   for all picture qualities. Its result can be copied as text.
 - Equal shapes are drawn together and unseen ones not at all, which makes large scenes much faster.

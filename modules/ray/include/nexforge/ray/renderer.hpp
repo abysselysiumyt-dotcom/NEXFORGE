@@ -172,6 +172,54 @@ struct DrawItem {
     MaterialHandle material = {}; ///< May be left out.
 };
 
+/// What single particles look like.
+enum class ParticleLook {
+    Glow,  ///< A soft light.
+    Smoke, ///< A cloud, in the light of the scene.
+    Flame, ///< Tongues of fire.
+    Spark, ///< Bright and small.
+    Drop,  ///< Water or snow, in the light of the scene.
+};
+
+/// Makes many small pictures that fly around. Everything follows from the time, so the same
+/// time always gives the same picture.
+struct ParticleEmitter {
+    Mat4 transform; ///< Its size changes everything in proportion.
+    ParticleLook look = ParticleLook::Glow;
+    double time = 0.0;      ///< In seconds, since it was switched on.
+    std::uint32_t seed = 0; ///< Another number gives other particles.
+
+    float rate = 0.0F;       ///< New ones per second.
+    std::uint32_t burst = 0; ///< So many at once in the beginning.
+    float duration = 1.0F;   ///< When it ends, or repeats. In seconds, like all times.
+    float delay = 0.0F;
+    bool repeat = true;
+    float lifetime = 1.0F;
+    /// The spreads say how much particles differ, from 0 to 1.
+    float lifetime_spread = 0.0F;
+
+    Vec3 area;          ///< The size of the box in which they begin.
+    float angle = 0.0F; ///< Half of the cone around +Y that they fly in, in radians.
+    float speed = 1.0F; ///< In metres per second.
+    float speed_spread = 0.0F;
+    float gravity = 0.0F;    ///< In metres per second squared. Below 0, they rise.
+    float drag = 0.0F;       ///< How strongly the air slows them down, per second.
+    float turbulence = 0.0F; ///< How fast they wobble, in metres per second.
+    float orbit = 0.0F;      ///< How fast they circle around +Y, in radians per second.
+    bool ground = false;     ///< They land at a height of 0.
+
+    float size_start = 0.1F;
+    float size_end = 0.1F;
+    float size_spread = 0.0F;
+    float stretch = 0.0F;                ///< Makes them as long as their way in so many seconds.
+    Vec3 colour_start{1.0F, 1.0F, 1.0F}; ///< Linear light.
+    Vec3 colour_middle{1.0F, 1.0F, 1.0F};
+    Vec3 colour_end{1.0F, 1.0F, 1.0F};
+    float opacity = 1.0F;
+    float glow = 0.0F;     ///< How much light of their colour they give off.
+    float additive = 0.0F; ///< 0 covers what is behind, 1 only adds light, like fire.
+};
+
 /// Draws a scene into a texture, which the interface can then show.
 struct OffscreenView {
     TextureHandle target; ///< From create_render_texture().
@@ -183,6 +231,7 @@ struct OffscreenView {
     std::optional<Vec3> grid_eye = {};
     std::optional<Lighting> lighting = {}; ///< See FrameInput.
     float grid_line_width = 1.0F;          ///< In pixels.
+    std::span<const ParticleEmitter> particles = {};
 };
 
 struct UiVertex {
@@ -225,6 +274,7 @@ struct FrameInput {
     UiDrawData ui = {};
     /// Without this, a fixed light makes shapes readable.
     std::optional<Lighting> lighting = {};
+    std::span<const ParticleEmitter> particles = {};
 };
 
 enum class FrameOutcome {
@@ -251,9 +301,10 @@ enum class GpuPart {
     Shadows,    ///< Drawing the scene as the sun sees it.
     Objects,    ///< Including the light on them.
     Background, ///< The sky behind them, the grid, and smoothing the edges.
+    Particles,
     Interface,
 };
-inline constexpr std::size_t gpu_part_count = 6;
+inline constexpr std::size_t gpu_part_count = 7;
 
 /// Where the time of one frame went. All times are in milliseconds.
 struct FrameReport {
@@ -263,7 +314,7 @@ struct FrameReport {
     float wait_time = 0.0F;
     /// Indexed by GpuPart. Nothing if this GPU cannot measure time.
     std::optional<std::array<float, gpu_part_count>> gpu_parts = {};
-    std::uint32_t draw_calls = 0; ///< For objects, their shadows and the interface.
+    std::uint32_t draw_calls = 0; ///< For objects, their shadows, particles and the interface.
     std::uint64_t triangles = 0;
 };
 

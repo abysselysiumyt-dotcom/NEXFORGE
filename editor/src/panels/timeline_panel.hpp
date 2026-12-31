@@ -27,6 +27,8 @@ class TimelinePanel {
 
     /// The Delete key then means keys, and never entities, even if no key is selected.
     [[nodiscard]] bool focused() const { return focused_; }
+    /// Call instead of draw() while the panel is not there.
+    void hide() { focused_ = false; }
     void delete_selected_keys(Document& document);
 
   private:

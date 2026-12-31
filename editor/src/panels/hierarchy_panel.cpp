@@ -45,6 +45,9 @@ const char* icon_of(const scene::Components& components) {
     if (components.fog) {
         return icon::fog;
     }
+    if (components.particles) {
+        return icon::fire;
+    }
     if (components.shape) {
         switch (components.shape->shape) {
         case scene::Shape::Cube:
@@ -86,6 +89,31 @@ void report(const Status& status) {
     if (!status) {
         log::error("studio", status.error());
     }
+}
+
+const char* icon_of(scene::Effect effect) {
+    using enum scene::Effect;
+    switch (effect) {
+    case Fire:
+        return icon::fire;
+    case Explosion:
+        return icon::bomb;
+    case Smoke:
+        return icon::smoke;
+    case Sparks:
+        return icon::spark;
+    case Fountain:
+        return icon::drops;
+    case Rain:
+        return icon::rain;
+    case Snow:
+        return icon::snow;
+    case Magic:
+        return icon::magic_dust;
+    case Fireflies:
+        return icon::flies;
+    }
+    return icon::fire;
 }
 
 std::optional<NewEntity> draw_create_items() {
@@ -145,6 +173,16 @@ std::optional<NewEntity> draw_create_items() {
     item({"Fog", fog, {}});
     item({"Lamp", lamp, {{1.0F, 2.0F, 1.5F}, {}, {1.0F, 1.0F, 1.0F}}});
     ImGui::Separator();
+    if (ImGui::BeginMenu((std::string(icon::fire) + "   Effect").c_str())) {
+        for (const scene::Effect effect : scene::all_effects) {
+            const std::string label = std::string(icon_of(effect)) + "   " + scene::name_of(effect);
+            if (ImGui::MenuItem(label.c_str())) {
+                chosen = NewEntity{};
+                chosen->effect = effect;
+            }
+        }
+        ImGui::EndMenu();
+    }
     item({"Empty", {}, {}});
     return chosen;
 }
@@ -152,6 +190,10 @@ std::optional<NewEntity> draw_create_items() {
 void create(Document& document, NewEntity what, EntityId parent) {
     if (what.whole_sky) {
         document.create_sky();
+        return;
+    }
+    if (what.effect) {
+        document.create_effect(*what.effect, {});
         return;
     }
     const auto& shape = what.components.shape;

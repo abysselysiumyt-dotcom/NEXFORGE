@@ -2,6 +2,21 @@
 
 The editor. [docs/architecture.md](../docs/architecture.md) describes how it is built.
 
+The tabs at the top are for different kinds of work. Each has its own panels, which stay where you
+put them.
+
+| Tab | For |
+| --- | --- |
+| Scene | Building the world. The files of the project are at the bottom |
+| Modeling | Changing a shape. Starts right away if one is selected |
+| Animation | The timeline, with more space |
+| Effects | Fire, explosions, rain and more with Nex particles |
+| Game | Seeing and playing it without the tools |
+
+The corner of the viewport shows the frames per second and what the processor and the graphics card
+need for one. "Resting" means that nothing moves, so that few pictures are drawn. View > Speed in
+the viewport hides it.
+
 | Action | How |
 | --- | --- |
 | Select | Click in the viewport or in the hierarchy |
@@ -28,8 +43,8 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Delete keys, change their easing | Del, or right-click them |
 | Add a key on the way | Double-click in a row |
 | Zoom the timeline | Wheel over the ruler, or Ctrl + wheel. Middle drag moves it |
-| Import a model | Create > Import model, or the button in the Files panel. GLB is best. |
-| Use a model of the project again | Drag it from the Files panel into the viewport, or double-click it |
+| Import a model | Create > Import model, or the button in the Project panel. GLB is best. |
+| Use a model of the project again | Drag it from the Project panel into the viewport, or double-click it |
 | Add a light | Create > Sun, Moon or Lamp. Turn a sun to change where it shines. |
 | Change the time of day | Select Sky and drag "Time of day". The moon and stars come out at night. |
 | Let a day pass | Select Sky, then Ready-made > Day and night in the timeline. Press F5 or Space. |
@@ -45,7 +60,7 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Rename, duplicate, delete | F2, Ctrl+D, Del |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | New, open and recent projects | File > Projects |
-| Open a scene of the project | Double-click it in the Files panel |
+| Open a scene of the project | Double-click it in the Project panel |
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Change a number | Drag it, or double-click it to type |
 
@@ -101,6 +116,19 @@ of a table.
 
 A scene without lights gets a neutral light, so that it is not dark. It goes away with the
 first light of your own. Materials of models come from their files and cannot be changed yet.
+
+## Effects
+
+The Nex Particle System makes everything out of many small pictures. In the tab "Effects", click a
+ready-made one: Fire, Explosion, Smoke, Sparks, Fountain, Rain, Snow, Magic or Fireflies. It appears
+in the middle of the viewport as a group whose parts can be selected, moved and changed. To make it
+larger, scale the group.
+
+For an effect of your own, choose Create > Empty, then Add > Particles. The inspector has how many
+appear, how they move and what they look like. Hold the mouse over a name to see what it does.
+
+The button with the flame above the viewport stops effects while you work. "Restart" in the panel
+lets them begin again. In a game, they begin when it starts.
 
 ## When it is slow
 

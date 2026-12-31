@@ -12,6 +12,38 @@ namespace {
 
 std::size_t index_of(scene::Shape shape) { return static_cast<std::size_t>(shape); }
 
+ray::ParticleEmitter emitter_of(const scene::ParticlesComponent& from) {
+    ray::ParticleEmitter to;
+    to.look = static_cast<ray::ParticleLook>(from.look); // In the same order.
+    to.rate = from.rate;
+    to.burst = static_cast<std::uint32_t>(from.burst);
+    to.duration = from.duration;
+    to.delay = from.delay;
+    to.repeat = from.repeat;
+    to.lifetime = from.lifetime;
+    to.lifetime_spread = from.lifetime_spread;
+    to.area = from.area;
+    to.angle = radians(from.angle);
+    to.speed = from.speed;
+    to.speed_spread = from.speed_spread;
+    to.gravity = from.gravity;
+    to.drag = from.drag;
+    to.turbulence = from.turbulence;
+    to.orbit = radians(from.orbit);
+    to.ground = from.ground;
+    to.size_start = from.size_start;
+    to.size_end = from.size_end;
+    to.size_spread = from.size_spread;
+    to.stretch = from.stretch;
+    to.colour_start = from.colour_start;
+    to.colour_middle = from.colour_middle;
+    to.colour_end = from.colour_end;
+    to.opacity = from.opacity;
+    to.glow = from.glow;
+    to.additive = from.additive;
+    return to;
+}
+
 } // namespace
 
 Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(ray::Renderer& renderer) {
@@ -50,8 +82,10 @@ std::optional<ray::MeshHandle> SceneRenderer::mesh_for(const scene::ShapeCompone
     return mesh != nullptr ? std::optional(*mesh) : std::nullopt;
 }
 
-SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds) {
+SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds,
+                                              double effect_seconds) {
     draws_.clear();
+    particles_.clear();
     lights_.clear();
     ray::Lighting lighting;
     ray::Sky sky;
@@ -71,6 +105,13 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             if (const ModelCache::Model* model = models_.get(components.model->model)) {
                 add_model(*model, world);
             }
+        }
+        if (components.particles) {
+            ray::ParticleEmitter& emitter =
+                particles_.emplace_back(emitter_of(*components.particles));
+            emitter.transform = world;
+            emitter.time = effect_seconds;
+            emitter.seed = static_cast<std::uint32_t>(scene.id(entity).low);
         }
         if (const auto& light = components.light) {
             using Type = scene::LightComponent::Type;
@@ -105,7 +146,7 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
         }
     });
-    Picture picture{draws_, std::nullopt};
+    Picture picture{draws_, std::nullopt, particles_};
     modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     if (has_sky) {
         lighting.sky = sky;

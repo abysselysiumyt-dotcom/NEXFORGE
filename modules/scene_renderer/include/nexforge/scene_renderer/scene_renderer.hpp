@@ -30,10 +30,12 @@ class SceneRenderer {
         /// Nothing if the scene has no lights, sky or fog. Then Ray uses a light of its own, so
         /// that a scene without lights is not dark.
         std::optional<ray::Lighting> lighting;
+        std::span<const ray::ParticleEmitter> particles;
     };
-    /// Everything that a scene shows. The wind has moved the clouds for so many seconds. Valid
-    /// until the next call.
-    [[nodiscard]] Picture collect(const scene::Scene& scene, float seconds = 0.0F);
+    /// Everything that a scene shows. The wind has moved the clouds for so many seconds, and
+    /// particles have flown for `effect_seconds`. Valid until the next call.
+    [[nodiscard]] Picture collect(const scene::Scene& scene, float seconds = 0.0F,
+                                  double effect_seconds = 0.0);
 
     /// Where the models come from. Without a finder, none are shown.
     [[nodiscard]] ModelCache& models() { return models_; }
@@ -50,6 +52,7 @@ class SceneRenderer {
     ShapeCache<ray::MeshHandle> modeled_;
     std::vector<ray::DrawItem> draws_;
     std::vector<ray::Light> lights_;
+    std::vector<ray::ParticleEmitter> particles_;
 };
 
 /// Where a directional light with this world matrix shines to.

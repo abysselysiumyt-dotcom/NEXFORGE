@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene.hpp"
 
 #include <cstdint>
@@ -91,6 +92,8 @@ class Document {
                                                  const scene::Transform& local = {});
     /// Adds a sky with a sun, a moon, clouds and fog, and selects it.
     scene::EntityId create_sky();
+    /// Adds a ready-made effect at this place, and selects it.
+    scene::EntityId create_effect(scene::Effect effect, Vec3 place);
     /// Copies an entity with everything below it, next to the original, and selects it.
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);

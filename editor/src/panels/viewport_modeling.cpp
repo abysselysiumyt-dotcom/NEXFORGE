@@ -296,7 +296,8 @@ void ViewportPanel::draw_modeling_tools(Document& document) {
     const float margin = ui::px(12.0F);
     // Behind the other buttons, at the right.
     const float wide = modeling() ? ui::group_width(5) : ui::group_width(1);
-    const float right = corner_.x + static_cast<float>(extent_.width) - margin - wide;
+    const float right =
+        corner_.x + static_cast<float>(extent_.width) - margin - wide - statistics_width_;
     ImGui::SetCursorScreenPos({right, corner_.y + margin});
     ui::begin_group({wide, size});
     if (modeling()) {

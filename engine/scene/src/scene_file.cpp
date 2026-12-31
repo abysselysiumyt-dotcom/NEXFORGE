@@ -3,6 +3,7 @@
 
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
+#include "nexforge/scene/effects.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -39,6 +40,15 @@ struct BodyName {
 };
 constexpr std::array body_names{BodyName{BodyComponent::Type::Fixed, "fixed"},
                                 BodyName{BodyComponent::Type::Moving, "moving"}};
+struct LookName {
+    ParticlesComponent::Look look;
+    std::string_view name;
+};
+constexpr std::array look_names{LookName{ParticlesComponent::Look::Glow, "glow"},
+                                LookName{ParticlesComponent::Look::Smoke, "smoke"},
+                                LookName{ParticlesComponent::Look::Flame, "flame"},
+                                LookName{ParticlesComponent::Look::Spark, "spark"},
+                                LookName{ParticlesComponent::Look::Drop, "drop"}};
 struct EasingName {
     Easing easing;
     std::string_view name;
@@ -112,6 +122,21 @@ std::string text_of(const geometry::PolyMesh& mesh) {
         text += "]";
     }
     return text + "\n        ]\n      }";
+}
+
+std::string text_of(const ParticlesComponent& particles) {
+    const auto look = std::ranges::find(look_names, particles.look, &LookName::look);
+    std::string text = std::format("{{\n        \"type\": \"{}\"", look->name);
+    text += std::format(",\n        \"repeat\": {},\n        \"ground\": {}", particles.repeat,
+                        particles.ground);
+    text += std::format(",\n        \"area\": {}", text_of(particles.area));
+    for (const ParticleColour& colour : particle_colours()) {
+        text += std::format(",\n        \"{}\": {}", colour.name, text_of(particles.*colour.value));
+    }
+    for (const ParticleNumber& number : particle_numbers()) {
+        text += std::format(",\n        \"{}\": {}", number.name, text_of(particles.*number.value));
+    }
+    return text + "\n      }";
 }
 
 std::string_view name_of(Shape shape) {
@@ -288,6 +313,46 @@ Status read_environment(const Json& object, const std::string& where, Components
     return {};
 }
 
+Status read_particles(const Json& object, const std::string& where, Components& out) {
+    const auto found = object.find("particles");
+    if (found == object.end()) {
+        return {};
+    }
+    const std::string place = where + ".particles";
+    if (!found->is_object()) {
+        return problem(place, "should be an object");
+    }
+    for (const auto& [key, value] : found->items()) {
+        const std::string_view name = key;
+        if (name != "type" && name != "repeat" && name != "ground" && name != "area" &&
+            std::ranges::find(particle_numbers(), name, &ParticleNumber::name) ==
+                particle_numbers().end() &&
+            std::ranges::find(particle_colours(), name, &ParticleColour::name) ==
+                particle_colours().end()) {
+            return problem(place, std::format("has an unknown field \"{}\"", key));
+        }
+    }
+    const LookName* look = find_type(*found, look_names);
+    if (look == nullptr) {
+        return problem(place + ".type", R"(should be "glow", "smoke", "flame", "spark" or "drop")");
+    }
+    ParticlesComponent& particles = out.particles.emplace();
+    particles.look = look->look;
+    NF_RETURN_IF_ERROR(read_flag(*found, "repeat", place, particles.repeat));
+    NF_RETURN_IF_ERROR(read_flag(*found, "ground", place, particles.ground));
+    NF_RETURN_IF_ERROR(read_numbers(*found, "area", place,
+                                    {&particles.area.x, &particles.area.y, &particles.area.z}));
+    for (const ParticleColour& colour : particle_colours()) {
+        Vec3& value = particles.*colour.value;
+        NF_RETURN_IF_ERROR(
+            read_numbers(*found, colour.name, place, {&value.x, &value.y, &value.z}));
+    }
+    for (const ParticleNumber& number : particle_numbers()) {
+        NF_RETURN_IF_ERROR(read_number(*found, number.name, place, particles.*number.value));
+    }
+    return {};
+}
+
 Result<geometry::PolyMesh> read_mesh(const Json& object, const std::string& where) {
     NF_RETURN_IF_ERROR(check_fields(object, where, {"points", "faces"}));
     geometry::PolyMesh mesh;
@@ -411,6 +476,7 @@ Status read_components(const Json& object, const std::string& where, Components&
         }
     }
     NF_RETURN_IF_ERROR(read_environment(object, where, out));
+    NF_RETURN_IF_ERROR(read_particles(object, where, out));
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
 }
@@ -429,7 +495,7 @@ Result<EntityRecord> read_entity(const Json& object, std::string where) {
     NF_RETURN_IF_ERROR(
         check_fields(object, where,
                      {"id", "name", "parent", "position", "rotation", "scale", "shape", "light",
-                      "model", "body", "animation", "sky", "clouds", "fog"}));
+                      "model", "body", "animation", "sky", "clouds", "fog", "particles"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -628,6 +694,9 @@ Result<std::string> scene_to_text(const Scene& scene) {
             text += std::format(",\n      \"fog\": {{ \"colour\": {}, \"density\": {}, "
                                 "\"height\": {} }}",
                                 text_of(fog->colour), text_of(fog->density), text_of(fog->height));
+        }
+        if (const auto& particles = components.particles) {
+            text += ",\n      \"particles\": " + text_of(*particles);
         }
         if (const auto& animation = components.animation; animation && !animation->empty()) {
             text += ",\n      \"animation\": " + text_of(*animation);

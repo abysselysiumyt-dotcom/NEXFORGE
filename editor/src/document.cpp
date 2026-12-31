@@ -2,6 +2,7 @@
 #include "nexforge/editor/document.hpp"
 
 #include "commands.hpp"
+#include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene_file.hpp"
 #include "nexforge/scene/sky.hpp"
 
@@ -242,6 +243,16 @@ EntityId Document::create_sky() {
     return id;
 }
 
+EntityId Document::create_effect(scene::Effect effect, Vec3 place) {
+    scene::Scene made;
+    Subtree subtree = Subtree::copy_from(made, scene::add_effect(made, effect, place));
+    subtree.set_index(scene_.children({}).size());
+    const EntityId id = subtree.root();
+    execute(
+        make_create_command(std::string("Create ") + scene::name_of(effect), std::move(subtree)));
+    return id;
+}
+
 Result<EntityId> Document::duplicate(EntityId id) {
     const auto entity = find(id);
     if (!entity) {
@@ -454,13 +465,14 @@ Status Document::set_components(EntityId id, const scene::Components& components
     NF_RETURN_IF_ERROR(components.check());
     const scene::Components before = scene_.components(entity.value());
     if (components != before) {
-        const char* what = components.shape != before.shape     ? "shape"
-                           : components.light != before.light   ? "light"
-                           : components.body != before.body     ? "physics"
-                           : components.sky != before.sky       ? "sky"
-                           : components.clouds != before.clouds ? "clouds"
-                           : components.fog != before.fog       ? "fog"
-                                                                : "model";
+        const char* what = components.shape != before.shape           ? "shape"
+                           : components.light != before.light         ? "light"
+                           : components.body != before.body           ? "physics"
+                           : components.sky != before.sky             ? "sky"
+                           : components.clouds != before.clouds       ? "clouds"
+                           : components.fog != before.fog             ? "fog"
+                           : components.particles != before.particles ? "particles"
+                                                                      : "model";
         const scene::Transform& local = scene_.local(entity.value());
         execute(
             make_state_command(std::format("Change {} of {}", what, scene_.name(entity.value())),

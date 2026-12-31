@@ -12,6 +12,8 @@
 #include "vulkan/material_store.hpp"
 #include "vulkan/mesh_pass.hpp"
 #include "vulkan/mesh_store.hpp"
+#include "vulkan/particle_pass.hpp"
+#include "vulkan/particle_schedule.hpp"
 #include "vulkan/profiler.hpp"
 #include "vulkan/readback.hpp"
 #include "vulkan/scene_buffers.hpp"
@@ -23,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <limits>
 
 namespace nf::ray {
@@ -76,6 +79,8 @@ struct Picture {
     std::optional<std::array<Cascade, cascade_count>> cascades;
     std::uint32_t view_index = 0; ///< Of its data in the SceneBuffers.
     DrawLists lists;
+    std::span<const ParticleEmitter> particles;
+    std::vector<ParticleDraw> particle_draws;
     std::optional<Vec3> grid_eye;
     float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
@@ -98,6 +103,55 @@ ObjectData object_data(const ResolvedDraw& draw) {
                       draw.material->has_normal_map ? surface.normal_strength : 0.0F,
                       surface.occlusion_strength};
     return object;
+}
+
+EmitterData emitter_data(const ParticleEmitter& emitter, const ParticleSchedule& now) {
+    const auto with = [](Vec3 v, float w) { return Vec4{v.x, v.y, v.z, w}; };
+    EmitterData data;
+    data.world = emitter.transform;
+    data.area = with(emitter.area, emitter.angle);
+    data.motion = {emitter.speed, emitter.speed_spread, emitter.gravity, emitter.drag};
+    data.swirl = {emitter.turbulence, emitter.orbit, emitter.stretch, emitter.ground ? 1.0F : 0.0F};
+    data.size = {emitter.size_start, emitter.size_end, emitter.size_spread, emitter.opacity};
+    data.colour_start = with(emitter.colour_start, emitter.glow);
+    data.colour_middle = with(emitter.colour_middle, emitter.additive);
+    data.colour_end = with(emitter.colour_end, emitter.lifetime_spread);
+    data.time = {emitter.lifetime, now.stream_age, now.stream_step, now.burst_age};
+    data.burst = {now.burst_step, 0.0F, 0.0F, 0.0F};
+    data.counts = {now.stream_count, now.stream_newest, emitter.burst, now.burst_newest};
+    data.look = {static_cast<std::uint32_t>(emitter.look), emitter.seed, 0, 0};
+    return data;
+}
+
+/// Adds what this picture shows of the emitters, the farthest first.
+void add_particles(Picture& picture, std::vector<EmitterData>& all) {
+    struct Shown {
+        const ParticleEmitter* emitter;
+        ParticleSchedule now;
+        float distance;
+    };
+    std::vector<Shown> shown;
+    const Vec4 eye = picture.view.eye;
+    for (const ParticleEmitter& emitter : picture.particles) {
+        const ParticleSchedule now = schedule(emitter);
+        if (now.instances(emitter.burst) == 0 ||
+            !in_view(*picture.view_projection, reach_of(emitter))) {
+            continue;
+        }
+        const Vec3 way = transform_point(emitter.transform, {}) - Vec3{eye.x, eye.y, eye.z};
+        shown.push_back({&emitter, now, length(way)});
+    }
+    std::ranges::stable_sort(shown, [](const Shown& a, const Shown& b) {
+        // At about the same place, what covers goes behind what glows.
+        const float first = std::round(a.distance);
+        const float second = std::round(b.distance);
+        return first != second ? first > second : a.emitter->additive < b.emitter->additive;
+    });
+    for (const Shown& one : shown) {
+        picture.particle_draws.push_back(
+            {static_cast<std::uint32_t>(all.size()), one.now.instances(one.emitter->burst)});
+        all.push_back(emitter_data(*one.emitter, one.now));
+    }
 }
 
 } // namespace
@@ -189,6 +243,7 @@ class Renderer::Impl {
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
         std::unique_ptr<MeshPass> meshes;
         std::unique_ptr<GridPass> grid;
+        std::unique_ptr<ParticlePass> particles;
     };
     std::vector<Passes> passes_;
     std::unique_ptr<UiPass> ui_pass_;
@@ -472,6 +527,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.view_projection = &view.view_projection;
         picture.draws = std::move(draws).value();
         picture.lighting = &view.lighting;
+        picture.particles = view.particles;
         picture.grid_eye = view.grid_eye;
         picture.grid_line_width = view.grid_line_width;
     }
@@ -600,6 +656,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
 
     std::vector<ViewData> views;
     DrawListBuilder builder;
+    std::vector<EmitterData> emitters;
     std::vector<LightData> lights;
     for (Picture* picture : pictures) {
         picture->view_index = static_cast<std::uint32_t>(views.size());
@@ -637,6 +694,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
                                   cascades[3].texel};
         }
         views.push_back(view);
+        add_particles(*picture, emitters);
         picture->lists = builder.add(picture->draws, *picture->view_projection,
                                      picture->cascades ? &*picture->cascades : nullptr);
     }
@@ -645,7 +703,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
     for (const ResolvedDraw* draw : builder.objects()) {
         objects.push_back(object_data(*draw));
     }
-    return scene_->upload(frame_index_, views, objects, lights, builder.numbers());
+    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters);
 }
 
 Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits samples) {
@@ -664,7 +722,13 @@ Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits sam
     if (!grid) {
         return grid.error();
     }
-    passes_.push_back({format, samples, std::move(meshes).value(), std::move(grid).value()});
+    auto particles =
+        ParticlePass::create(*device_, *scene_, environment_->descriptor_layout(), format, samples);
+    if (!particles) {
+        return particles.error();
+    }
+    passes_.push_back({format, samples, std::move(meshes).value(), std::move(grid).value(),
+                       std::move(particles).value()});
     return {};
 }
 
@@ -742,6 +806,13 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     if (picture.grid_eye) {
         passes->grid->record(commands, *picture.view_projection, *picture.grid_eye,
                              picture.grid_line_width);
+    }
+    if (!picture.particle_draws.empty()) {
+        profiler_->mark(commands, GpuPart::Background);
+        passes->particles->record(commands, scene_->descriptor(frame_index_),
+                                  environment_->descriptor(), picture.view_index,
+                                  picture.particle_draws, *profiler_);
+        profiler_->mark(commands, GpuPart::Particles);
     }
     if (picture.ui != nullptr) {
         ui_pass_->record(commands, picture.target.extent, *picture.ui, frame_index_, *profiler_);
@@ -874,6 +945,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     Picture main;
     main.view_projection = &input.view_projection;
     main.lighting = &input.lighting;
+    main.particles = input.particles;
     main.extent = {input.extent.width, input.extent.height};
     main.clear_colour = input.clear_colour;
     main.draws = std::move(draws).value();

@@ -23,7 +23,7 @@ A reliable small prototype.
 | 9 | Timeline for objects, new look of Studio | Done |
 | 10 | Sky with sun, moon, volumetric clouds and fog, shadows | Done |
 | 11 | Modeling: points, edges and faces of shapes | Done |
-| 12 | Basic profiling view, stability, release | **Next** |
+| 12 | Profiling, particles, new look, then stability and release | **Under way** |
 
 Acceptance tests for 0.1:
 

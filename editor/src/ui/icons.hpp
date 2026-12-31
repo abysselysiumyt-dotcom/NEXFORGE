@@ -96,4 +96,16 @@ inline constexpr const char* ring = "\xEE\x94\xAF";        // torus
 inline constexpr const char* see_through = "\xEE\x82\xBA"; // eye
 inline constexpr const char* subdivide = "\xEE\x93\xBF";   // grid-2x2
 
+// Effects.
+inline constexpr const char* bomb = "\xEE\x8B\xBF";       // bomb
+inline constexpr const char* drops = "\xEE\x82\xB5";      // droplets
+inline constexpr const char* fire = "\xEE\x83\x92";       // flame
+inline constexpr const char* flies = "\xEE\x87\x82";      // lightbulb
+inline constexpr const char* magic_dust = "\xEE\x90\x92"; // sparkles
+inline constexpr const char* rain = "\xEE\x82\x8E";       // cloud-rain
+inline constexpr const char* restart = "\xEE\x85\x88";    // rotate-ccw
+inline constexpr const char* smoke = "\xEE\x88\x97";      // cloudy
+inline constexpr const char* snow = "\xEE\x85\xA5";       // snowflake
+inline constexpr const char* spark = "\xEE\x86\xB4";      // zap
+
 } // namespace nf::editor::icon

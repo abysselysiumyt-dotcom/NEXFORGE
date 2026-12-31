@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/core/file.hpp"
+#include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene_file.hpp"
 
 #include <doctest/doctest.h>
@@ -129,7 +130,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 8})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 9})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -229,6 +230,15 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     all.sky = SkyComponent{1.25F, 0.5F};
     all.clouds = CloudsComponent{0.3F, 1.5F, 800.0F, 900.0F, 7.0F, -30.0F, 0.25F};
     all.fog = FogComponent{{0.25F, 0.5F, 1.0F}, 0.02F, 12.0F};
+    all.particles.emplace().look = ParticlesComponent::Look::Spark;
+    all.particles->repeat = false;
+    all.particles->ground = true;
+    all.particles->area = {1, 2, 3};
+    for (const ParticleNumber& number : particle_numbers()) { // Each another value.
+        (*all.particles).*number.value =
+            number.high * static_cast<float>(&number - particle_numbers().data() + 1) / 64.0F;
+    }
+    all.particles->colour_middle = {0.125F, 0.25F, 0.5F};
     const Entity entity = scene.create("Everything");
     REQUIRE(scene.set_components(entity, all).ok());
     const auto again = scene_from_text(scene_to_text(scene).value());
@@ -254,6 +264,14 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "clouds": {"shadows": 2})", "entities[0]"},
           std::pair{R"(, "fog": {"height": 0})", "entities[0]"},
           std::pair{R"(, "fog": {"density": "much"})", "fog.density"},
+          std::pair{R"(, "particles": {"rate": 1})", "particles.type"},
+          std::pair{R"(, "particles": {"type": "glow", "rate": -1})", "entities[0]"},
+          std::pair{R"(, "particles": {"type": "glow", "size": 1})", "size"},
+          std::pair{R"(, "particles": {"type": "glow", "drag": []})", "particles.drag"},
+          std::pair{R"(, "particles": {"type": "glow", "colour_end": [1]})",
+                    "particles.colour_end"},
+          std::pair{R"(, "particles": {"type": "glow", "area": [1, -1, 1]})", "entities[0]"},
+          std::pair{R"(, "particles": 7)", "particles"},
           std::pair{R"(, "light": 4)", "light"},
           std::pair{R"(, "model": "rock.glb")", "model"}}) {
         CAPTURE(field);
@@ -371,4 +389,34 @@ TEST_CASE("Format version 3 stays readable") {
     REQUIRE(scene.value().size() == 2);
     const auto& body = scene.value().components(scene.value().children({})[1]).body;
     CHECK(body == BodyComponent{BodyComponent::Type::Moving, 5.0F, 0.25F, 0.5F});
+}
+
+TEST_CASE("Every effect survives saving and loading, and files of version 8 stay readable") {
+    for (const Effect effect : all_effects) {
+        CAPTURE(name_of(effect));
+        Scene scene;
+        const Entity group = add_effect(scene, effect, {1, 2, 3});
+        CHECK(scene.name(group) == name_of(effect));
+        CHECK(!scene.children(group).empty());
+        const std::string text = scene_to_text(scene).value();
+        const auto again = scene_from_text(text);
+        REQUIRE(again.ok());
+        CHECK(scene_to_text(again.value()).value() == text);
+    }
+    const auto old =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_8.nfscene");
+    REQUIRE(old.ok());
+    std::size_t smoke = 0;
+    old.value().visit([&](Entity entity, const Mat4&) {
+        if (const auto& particles = old.value().components(entity).particles) {
+            ++smoke;
+            CHECK(particles->look == ParticlesComponent::Look::Smoke);
+            CHECK(particles->rate == 25.0F);
+            CHECK(particles->gravity == -0.5F);
+            CHECK(particles->colour_end == Vec3{0.25F, 0.5F, 0.75F});
+            CHECK_FALSE(particles->repeat);
+            CHECK(particles->drag == ParticlesComponent{}.drag); // Left out.
+        }
+    });
+    CHECK(smoke == 1);
 }

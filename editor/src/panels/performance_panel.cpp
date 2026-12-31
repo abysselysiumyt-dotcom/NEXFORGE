@@ -11,7 +11,7 @@ namespace nf::editor {
 namespace {
 
 constexpr ImVec4 cpu_colour = ui::colour::axis_z;
-constexpr ImVec4 gpu_colour = ui::colour::accent;
+constexpr ImVec4 gpu_colour = ui::colour::symbol;
 
 /// Large numbers with spaces between the thousands.
 std::string grouped(std::uint64_t number) {

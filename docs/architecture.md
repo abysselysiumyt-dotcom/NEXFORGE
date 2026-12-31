@@ -139,6 +139,15 @@ screen with the Khronos PBR Neutral tone mapper. Every object is lit by every li
 The tests compare this with physics. The most useful one is the "white furnace": a white
 object in even light must be invisible, whatever its roughness.
 
+### Nex particles
+
+`particle.vert` calculates where a particle is from nothing but its number and its age. There is
+no state from frame to frame: the CPU only says how many could be alive (`schedule()`), and which
+one is the newest. The movement under gravity and drag has an exact solution, and wobbling is a sum
+of sines. The colour is multiplied with the opacity before blending, so one emitter can do
+anything between covering (smoke) and adding light (fire). Emitters are sorted by distance, the
+particles within one are not.
+
 ### Sky, clouds, fog and shadows
 
 Before a picture is drawn, `Environment` prepares up to three images for it:

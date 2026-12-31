@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/scene/scene.hpp"
 
+#include "nexforge/scene/effects.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <ranges>
@@ -146,6 +148,23 @@ Status Components::check() const {
                  within(fog->height, 0.1F, 100000.0F))) {
         return make_error(ErrorCode::InvalidArgument,
                           "Fog needs a density from 0 to 10 and a height from 0.1 to 100000 m");
+    }
+    if (particles) {
+        for (const ParticleNumber& number : particle_numbers()) {
+            if (!within((*particles).*number.value, number.low, number.high)) {
+                return make_error(ErrorCode::InvalidArgument,
+                                  "The {} of particles has to be from {} to {}", number.name,
+                                  number.low, number.high);
+            }
+        }
+        const Vec3 area = particles->area;
+        if (!positive(particles->colour_start) || !positive(particles->colour_middle) ||
+            !positive(particles->colour_end) || !within(area.x, 0.0F, 10000.0F) ||
+            !within(area.y, 0.0F, 10000.0F) || !within(area.z, 0.0F, 10000.0F)) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "The colours of particles cannot be negative, and their area has to "
+                              "be from 0 to 10000 m");
+        }
     }
     return animation ? animation->check() : Status();
 }

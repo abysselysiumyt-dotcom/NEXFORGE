@@ -9,6 +9,7 @@
 #include <deque>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,11 @@ class ImGuiLayer {
     /// Input takes effect in the next frame.
     void on_event(const platform::Event& event) { waiting_.push_back(event); }
     void begin_frame(ray::Extent extent, float seconds);
+    /// Where the panels are now, as text.
+    [[nodiscard]] std::string layout() const;
+    /// Places the panels as in this file from the next frame on, or as in `text` if there is no
+    /// such file. Later changes are saved in the file. Returns false if neither says anything.
+    [[nodiscard]] bool use_layout(std::filesystem::path file, std::string text);
     /// The result is valid until the next frame begins.
     [[nodiscard]] Result<ray::UiDrawData> end_frame();
 
@@ -42,6 +48,7 @@ class ImGuiLayer {
     ray::Renderer& renderer_;
     platform::Window* window_;
     std::filesystem::path layout_file_;
+    std::optional<std::string> next_layout_;
     std::string clipboard_; ///< Keeps the text alive that ImGui reads.
     ImGuiContext* context_;
     std::deque<platform::Event> waiting_;

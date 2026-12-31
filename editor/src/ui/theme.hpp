@@ -8,18 +8,19 @@ namespace nf::editor::ui {
 
 /// The colours, from back to front.
 namespace colour {
-inline constexpr ImVec4 gap{0.055F, 0.058F, 0.067F, 1.0F}; ///< Between the panels.
-inline constexpr ImVec4 bar{0.082F, 0.086F, 0.098F, 1.0F}; ///< Menu, tabs and status.
-inline constexpr ImVec4 panel{0.114F, 0.120F, 0.136F, 1.0F};
-inline constexpr ImVec4 card{0.145F, 0.152F, 0.172F, 1.0F};  ///< Groups inside a panel.
-inline constexpr ImVec4 field{0.075F, 0.079F, 0.091F, 1.0F}; ///< Where people type.
-inline constexpr ImVec4 button{0.196F, 0.206F, 0.232F, 1.0F};
-inline constexpr ImVec4 hover{0.258F, 0.271F, 0.304F, 1.0F};
-inline constexpr ImVec4 text{0.910F, 0.918F, 0.937F, 1.0F};
-inline constexpr ImVec4 quiet{0.565F, 0.588F, 0.640F, 1.0F};  ///< Labels and hints.
-inline constexpr ImVec4 accent{1.000F, 0.498F, 0.200F, 1.0F}; ///< Hot iron: what is active.
+inline constexpr ImVec4 gap{0.031F, 0.035F, 0.047F, 1.0F}; ///< Between the panels.
+inline constexpr ImVec4 bar{0.067F, 0.075F, 0.094F, 1.0F}; ///< Menu, tabs and status.
+inline constexpr ImVec4 panel{0.078F, 0.086F, 0.114F, 1.0F};
+inline constexpr ImVec4 card{0.106F, 0.118F, 0.149F, 1.0F};  ///< Groups inside a panel.
+inline constexpr ImVec4 field{0.055F, 0.063F, 0.082F, 1.0F}; ///< Where people type.
+inline constexpr ImVec4 button{0.145F, 0.157F, 0.196F, 1.0F};
+inline constexpr ImVec4 hover{0.192F, 0.208F, 0.259F, 1.0F};
+inline constexpr ImVec4 text{0.914F, 0.922F, 0.941F, 1.0F};
+inline constexpr ImVec4 quiet{0.596F, 0.620F, 0.675F, 1.0F};  ///< Labels and hints.
+inline constexpr ImVec4 accent{0.141F, 0.412F, 0.941F, 1.0F}; ///< What is active.
+inline constexpr ImVec4 symbol{0.941F, 0.522F, 0.173F, 1.0F}; ///< In titles, and what is selected.
 inline constexpr ImVec4 key{1.000F, 0.780F, 0.300F, 1.0F};    ///< Keys of animations.
-inline constexpr ImVec4 play{0.365F, 0.780F, 0.420F, 1.0F};
+inline constexpr ImVec4 play{0.294F, 0.722F, 0.376F, 1.0F};
 inline constexpr ImVec4 warning{1.000F, 0.780F, 0.340F, 1.0F};
 inline constexpr ImVec4 error{1.000F, 0.440F, 0.400F, 1.0F};
 inline constexpr ImVec4 axis_x{0.940F, 0.340F, 0.330F, 1.0F};

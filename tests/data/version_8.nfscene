@@ -1,0 +1,22 @@
+{
+  "format": "nexforge-scene",
+  "version": 8,
+  "timeline": { "length": 5, "loop": true },
+  "entities": [
+    {
+      "id": "5d0c3f7a91b24e68a7c1d9e2f3b40516",
+      "name": "Chimney",
+      "position": [0, 2, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "particles": {
+        "type": "smoke",
+        "repeat": false,
+        "area": [0.5, 0, 0.5],
+        "colour_end": [0.25, 0.5, 0.75],
+        "rate": 25,
+        "gravity": -0.5
+      }
+    }
+  ]
+}

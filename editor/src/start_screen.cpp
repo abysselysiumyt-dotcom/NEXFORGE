@@ -6,6 +6,7 @@
 #include "nexforge/platform/system.hpp"
 #include "nexforge/project/project.hpp"
 
+#include "ui/logo.hpp"
 #include "ui/widgets.hpp"
 
 #include <imgui.h>
@@ -48,9 +49,9 @@ void draw_landscape(ImDrawList& list, ImVec2 low, ImVec2 high) {
     const float width = high.x - low.x;
     const float height = high.y - low.y;
     const float horizon = low.y + height * 0.46F;
-    const ImU32 night = ui::packed({0.045F, 0.048F, 0.062F, 1.0F});
-    const ImU32 dusk = ui::packed({0.170F, 0.085F, 0.070F, 1.0F});
-    const ImU32 ground = ui::packed({0.062F, 0.060F, 0.068F, 1.0F});
+    const ImU32 night = ui::packed({0.032F, 0.036F, 0.050F, 1.0F});
+    const ImU32 dusk = ui::packed({0.050F, 0.110F, 0.260F, 1.0F});
+    const ImU32 ground = ui::packed({0.040F, 0.045F, 0.062F, 1.0F});
     list.AddRectFilledMultiColor(low, {high.x, horizon}, night, night, dusk, dusk);
     list.AddRectFilledMultiColor({low.x, horizon}, high, dusk, dusk, ground, ground);
     list.PushClipRect(low, high, true);
@@ -109,6 +110,9 @@ std::optional<StartScreen::Choice> StartScreen::draw(Settings& settings, bool& s
         const float big = ImGui::GetFontSize() * 2.9F;
         const float x = corner.x + 48.0F * unit;
         float y = corner.y + size.y * 0.13F;
+        const float anvil = 150.0F * unit;
+        ui::draw_logo(list, {x, y}, anvil, ui::packed(ui::colour::text));
+        y += anvil * ui::logo_height + 26.0F * unit;
         list.AddText(ui::bold(), big, {x, y}, ui::packed(ui::colour::text), "NEXFORGE");
         y += big * 1.25F;
         list.AddText(ImGui::GetFont(), ImGui::GetFontSize() * 1.2F, {x, y},

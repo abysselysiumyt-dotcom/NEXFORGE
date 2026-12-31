@@ -1,7 +1,7 @@
 # Project status
 
 Last updated: 2026-12-31. Foundation 0.1, steps 1 to 11 of 12 are done, and the measuring part
-of step 12.
+of step 12. The founder then put a new look and effects first.
 
 ## What works
 
@@ -30,6 +30,8 @@ of step 12.
 - Physics: fixed and moving objects, with Play, Pause, Step and Stop.
 - A Performance panel: where the time of a frame goes on the CPU and the GPU, and a speed test
   whose result can be copied.
+- The Nex Particle System, with nine ready-made effects such as fire, explosion and rain.
+- Tabs for scene, modeling, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
@@ -42,6 +44,11 @@ Everything else. In particular: reflections of
 other objects, transparency, skeletons, scripting and plugins.
 
 ## Sessions
+
+**2026-12-31, fourteenth.** The founder sent an anvil as the logo and a picture with new colours, and
+asked for tabs, a larger viewport, hierarchy and inspector at the right, the speed in the viewport,
+particles, materials made of nodes, rigging, weight painting and water. The first half is done.
+NEXT_TASKS.md has the plan for the rest.
 
 **2026-12-31, thirteenth.** Measuring came first in step 12, and paid off the same day. The sky was
 painted again for every frame in which the camera turned, because of rounding errors in its height.

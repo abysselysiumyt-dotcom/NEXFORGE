@@ -27,12 +27,14 @@ void report(const Status& status);
 
 /// Something that the user can create from a menu.
 struct NewEntity {
-    const char* name;
+    const char* name = "";
     scene::Components components;
     /// Seen from the parent, or in the world. Shapes look for a free place there.
     scene::Transform place;
-    bool whole_sky = false; ///< Several entities instead. Ignores the rest.
+    bool whole_sky = false;                   ///< Several entities instead. Ignores the rest.
+    std::optional<scene::Effect> effect = {}; ///< The same.
 };
+[[nodiscard]] const char* icon_of(scene::Effect effect);
 /// Draws the menu items for all of them. Returns the one that was chosen.
 [[nodiscard]] std::optional<NewEntity> draw_create_items();
 /// Adds one below `parent`, or at a free place at the top level if that is not valid.
@@ -80,6 +82,7 @@ class InspectorPanel {
     void draw_light(Document& document, scene::Entity entity);
     /// Sky, clouds and fog.
     void draw_sky(Document& document, scene::Entity entity);
+    void draw_particles(Document& document, scene::Entity entity);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
     void draw_add_button(Document& document, scene::Entity entity);
@@ -157,6 +160,15 @@ class FilesPanel {
     std::string problem_;
 };
 
+/// The ready-made effects of the Nex Particle System.
+class EffectsPanel {
+  public:
+    struct Request {
+        std::optional<scene::Effect> effect = {}; ///< To add. Nothing means: begin again.
+    };
+    [[nodiscard]] std::optional<Request> draw();
+};
+
 /// Drags a model file, given as UTF-8 text.
 inline constexpr const char* model_payload = "NEXFORGE_MODEL";
 
@@ -200,6 +212,12 @@ class ViewportPanel {
     /// Handles the keys for modeling. Call only while modeling, and not while the user types.
     void modeling_keys(Document& document);
 
+    /// Shows only what players would see.
+    bool clean = false;
+    /// For the corner at the top right. The first line is the largest. Empty hides it.
+    std::vector<std::string> statistics;
+    /// Effects run all the time, and not only while playing.
+    bool live_effects = true;
     bool show_grid = true;
     /// Sky and fog. Without them, slow computers are faster.
     bool show_sky = true;
@@ -243,6 +261,7 @@ class ViewportPanel {
     /// A line of help at the bottom left.
     void draw_hint(const char* hint) const;
     void draw_toolbar(Document& document);
+    void draw_statistics();
 
     /// Shows why something did not work, for some seconds.
     void tell(const Status& status);
@@ -273,6 +292,7 @@ class ViewportPanel {
     MeshEditor mesh_editor_;
     std::optional<Vec2> box_from_;   ///< Where the user began to draw a box to select with.
     std::optional<Vec2> right_from_; ///< Where the right button went down.
+    float statistics_width_ = 0.0F;  ///< With the space beside it.
     std::string message_;
     double message_until_ = 0.0;
     Gizmo gizmo_;

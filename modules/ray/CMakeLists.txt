@@ -17,6 +17,8 @@ add_library(nexforge_ray STATIC
   src/vulkan/material_store.cpp
   src/vulkan/mesh_pass.cpp
   src/vulkan/mesh_store.cpp
+  src/vulkan/particle_pass.cpp
+  src/vulkan/particle_schedule.cpp
   src/vulkan/profiler.cpp
   src/vulkan/renderer.cpp
   src/vulkan/scene_buffers.cpp
@@ -36,4 +38,4 @@ nexforge_configure_target(nexforge_ray)
 nexforge_embed_shaders(nexforge_ray
   shaders/atmosphere.frag shaders/cloud_noise.comp shaders/clouds.frag shaders/fullscreen.vert
   shaders/shadow.vert shaders/shadow.frag shaders/sky.frag
-  shaders/grid.vert shaders/grid.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)
+  shaders/grid.vert shaders/grid.frag shaders/particle.vert shaders/particle.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)

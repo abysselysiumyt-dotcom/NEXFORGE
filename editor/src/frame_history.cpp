@@ -45,6 +45,8 @@ const char* name_of(Stage stage) {
         return "Objects";
     case Stage::GpuBackground:
         return "Background";
+    case Stage::GpuParticles:
+        return "Particles";
     case Stage::GpuInterface:
         return "Interface";
     }

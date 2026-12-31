@@ -546,15 +546,11 @@ TEST_CASE("A model is dragged from the Files panel into the scene") {
         session.frames(1);
     };
     // The panels are where the default layout puts them.
-    move({326.0F, 542.0F});
-    button(true);
-    button(false);
-    session.frames(2);
     bool dropped = false;
-    for (float x = 280.0F; x < 880.0F && !dropped; x += 60.0F) {
-        move({x, 635.0F});
+    for (float x = 60.0F; x < 900.0F && !dropped; x += 60.0F) {
+        move({x, 650.0F});
         button(true);
-        move({x + 10.0F, 600.0F});
+        move({x + 10.0F, 615.0F});
         move({560.0F, 420.0F});
         move({561.0F, 421.0F});
         button(false);
@@ -643,7 +639,7 @@ TEST_CASE("Play drops things, and Stop gives back exactly the scene from before"
     CHECK(unchanged());
     session.press({Key::LeftControl, Key::Z});
     CHECK(unchanged());
-    session.studio->on_event(platform::MouseMoved{60.0F, 125.0F}); // The hierarchy.
+    session.studio->on_event(platform::MouseMoved{1050.0F, 142.0F}); // The hierarchy.
     session.frames(1);
     session.studio->on_event(platform::MouseButtonChanged{platform::MouseButton::Right, true});
     session.frames(1);
@@ -698,6 +694,10 @@ TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
             platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
         session.frames(1);
     };
+    move(480.0F, 18.0F); // The tab for animation, with its larger timeline.
+    button(true);
+    button(false);
+    session.frames(3);
     session.press({Key::K}); // Nothing is selected, so nothing happens.
     CHECK_FALSE(document.can_undo());
     document.select(cube);
@@ -937,7 +937,7 @@ TEST_CASE("The speed test tries all qualities, and leaves everything as it was")
     CHECK(session.studio->animating()); // The panel shows what is measured now.
 
     const auto click = [&] {
-        session.studio->on_event(platform::MouseMoved{300.0F, 609.0F}); // The button.
+        session.studio->on_event(platform::MouseMoved{60.0F, 657.0F}); // The button.
         session.frames(2);
         for (const bool pressed : {true, false}) {
             session.studio->on_event(
@@ -969,5 +969,82 @@ TEST_CASE("The speed test tries all qualities, and leaves everything as it was")
     const auto settings = editor::Settings::load(folder.path / "settings.json");
     REQUIRE(settings.ok());
     CHECK_FALSE(settings.value().quality.has_value());
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") {
+    const TemporaryFolder folder("nexforge_tabs");
+    Session session(with_layout(folder.path / "layout.ini"));
+    const auto click = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(2);
+        for (const bool pressed : {true, false}) {
+            session.studio->on_event(
+                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+            session.frames(1);
+        }
+        session.frames(3);
+    };
+    const auto view = [&] {
+        const auto input = session.studio->frame(session.extent, 0.1F);
+        REQUIRE(input.ok());
+        REQUIRE(input.value().offscreen_views.size() == 1);
+        return input.value().offscreen_views[0];
+    };
+    const Mat4 before = view().view_projection;
+    CHECK(view().grid_eye.has_value());
+    click(645.0F, 18.0F); // Game: a wider picture without the grid.
+    CHECK_FALSE(view().grid_eye.has_value());
+    CHECK(view().view_projection != before);
+    click(290.0F, 18.0F); // Scene.
+    CHECK(view().grid_eye.has_value());
+    CHECK(view().view_projection == before);
+
+    // The panel that was in front is there again. The one for speed keeps pictures coming.
+    session.press({Key::F8});
+    CHECK(session.studio->animating());
+    click(565.0F, 18.0F);
+    CHECK_FALSE(session.studio->animating());
+    click(290.0F, 18.0F);
+    CHECK(session.studio->animating());
+    click(40.0F, 597.0F); // The tab of the project.
+    CHECK_FALSE(session.studio->animating());
+    click(565.0F, 18.0F);
+    click(290.0F, 18.0F);
+    CHECK_FALSE(session.studio->animating());
+
+    const std::size_t entities = session.entity_count();
+    click(565.0F, 18.0F);     // Effects.
+    session.press({Key::F8}); // Goes to where that panel is.
+    CHECK(session.studio->animating());
+    click(565.0F, 18.0F);
+    CHECK_FALSE(session.studio->animating());
+    click(56.0F, 690.0F); // Fire.
+    CHECK(session.entity_count() == entities + 5);
+    CHECK(session.document().undo_label() == "Create Fire");
+    CHECK(session.studio->animating());
+    REQUIRE(view().particles.size() == 3);
+    const double time = view().particles[0].time;
+    session.frames(6);
+    CHECK(view().particles[0].time > time + 0.09);
+    session.press({Key::LeftControl, Key::Z});
+    CHECK(session.entity_count() == entities);
+    CHECK(view().particles.empty());
+    CHECK_FALSE(session.studio->animating());
+
+    // With a shape selected, the tab for modeling starts right away.
+    session.document().scene().visit([&](scene::Entity e, const Mat4&) {
+        if (session.document().scene().name(e) == "Cube") {
+            session.document().select(session.document().scene().id(e));
+        }
+    });
+    click(372.0F, 18.0F);
+    session.press({Key::A});
+    session.press({Key::G}); // Moves the points of the shape.
+    session.type("1");
+    session.press({Key::Enter});
+    CHECK(session.document().can_undo());
+    CHECK(session.entity_count() == entities);
+    CHECK(std::filesystem::exists(folder.path / "layout-effects.ini"));
     check_no_validation_messages(*session.renderer);
 }

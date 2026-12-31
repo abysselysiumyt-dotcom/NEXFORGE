@@ -29,14 +29,12 @@ bool icon_button(const IconButton& button) {
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList& list = *ImGui::GetWindowDrawList();
     if (button.active) {
-        list.AddRectFilled(low, high, packed(faded(button.active_colour, hovered ? 0.34F : 0.24F)),
+        list.AddRectFilled(low, high, packed(faded(button.active_colour, hovered ? 1.0F : 0.88F)),
                            px(6.0F));
     } else if (hovered) {
         list.AddRectFilled(low, high, packed({1.0F, 1.0F, 1.0F, 0.035F}), px(6.0F));
     }
-    const ImVec4 tint = button.active ? button.active_colour
-                        : hovered     ? colour::text
-                                      : ImVec4{0.76F, 0.78F, 0.82F, 1.0F};
+    const ImVec4 tint = button.active || hovered ? colour::text : ImVec4{0.76F, 0.78F, 0.82F, 1.0F};
     centred(list, low, high, packed(tint), button.icon);
     if (button.key != nullptr) {
         const float small = ImGui::GetFontSize() * 0.68F;
@@ -55,7 +53,7 @@ bool text_button(const char* icon, const char* label, const char* help, bool acc
     if (accent) {
         ImGui::PushStyleColor(ImGuiCol_Button, faded(colour::accent, 0.90F));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colour::accent);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.10F, 0.05F, 0.02F, 1.0F});
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0F, 1.0F, 1.0F, 1.0F});
         ImGui::PushFont(bold(), 0.0F);
     }
     // What follows ### keeps the identity when the symbol changes.
@@ -108,7 +106,7 @@ bool begin_card(const char* icon, const char* title, bool* removed) {
     const float y = low.y + px(3.0F);
     list.AddText({low.x, y}, packed(hovered ? colour::text : colour::quiet),
                  open ? icon::down : icon::right);
-    list.AddText({low.x + px(20.0F), y}, packed(colour::accent), icon);
+    list.AddText({low.x + px(20.0F), y}, packed(colour::symbol), icon);
     list.AddText(bold(), ImGui::GetFontSize(), {low.x + px(44.0F), y}, packed(colour::text), title);
     if (removed != nullptr) {
         ImGui::SameLine(0.0F, 0.0F);

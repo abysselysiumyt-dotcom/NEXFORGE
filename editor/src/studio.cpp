@@ -13,7 +13,9 @@
 #include "panels/performance_panel.hpp"
 #include "panels/timeline_panel.hpp"
 #include "start_screen.hpp"
+#include "ui/logo.hpp"
 #include "ui/widgets.hpp"
+#include "workspace.hpp"
 
 #include <imgui.h>
 // For arranging the panels the first time. ImGui has no public way to do that.
@@ -23,6 +25,7 @@
 #include <array>
 #include <chrono>
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -55,8 +58,8 @@ class Studio::Impl {
         : imgui_(*desc.renderer, desc.window, desc.layout_file, desc.scale),
           scene_renderer_(std::move(scene_renderer)), console_(desc.log),
           viewport_(*desc.renderer, scene_renderer_->models()), renderer_(*desc.renderer),
-          settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
-          showing_start_(desc.start_screen) {
+          layout_file_(desc.layout_file), settings_folder_(desc.settings_folder),
+          recovery_interval_(desc.recovery_interval), showing_start_(desc.start_screen) {
         switch (desc.renderer->gpu().type) {
         case ray::GpuType::Discrete:
             viewport_.quality = PictureQuality::Best;
@@ -114,7 +117,8 @@ class Studio::Impl {
     [[nodiscard]] bool should_close() const { return should_close_; }
     [[nodiscard]] bool animating() const {
         return viewport_.flying() || (player_ && !paused_) || timeline_.previewing() ||
-               test_.running() || (performance_.visible() && !showing_start_);
+               test_.running() || (effects_running_ && !showing_start_) ||
+               (performance_.visible() && !showing_start_);
     }
     [[nodiscard]] bool playing() const { return player_ != nullptr; }
     [[nodiscard]] const scene::Scene& shown_scene() const {
@@ -163,6 +167,22 @@ class Studio::Impl {
     /// Notes how long the last frame took.
     void measure(float seconds);
     void draw_performance();
+    void bring_to_front(const char* panel) {
+        wanted_panel_ = panel;
+        wanted_frames_ = 3;
+    }
+    void show_performance() {
+        next_workspace_ = Workspace::Scene;
+        bring_to_front("Performance");
+    }
+    /// What the corner of the viewport says.
+    [[nodiscard]] std::vector<std::string> statistics() const;
+    /// Shows the panels for another kind of work.
+    void enter(Workspace workspace);
+    void draw_workspace_tabs();
+    [[nodiscard]] bool working_on(std::initializer_list<Workspace> any) const {
+        return std::ranges::find(any, workspace_) != any.end();
+    }
     void start_test();
     void end_test();
     /// Moves the camera for the speed test, and changes the quality when it is time to.
@@ -205,11 +225,14 @@ class Studio::Impl {
     TimelinePanel timeline_;
     PerformancePanel performance_;
     FilesPanel files_;
+    EffectsPanel effects_;
     FileBrowser file_browser_;
     StartScreen start_screen_;
 
     std::unique_ptr<ScenePlayer> player_; ///< Null when not playing.
     bool paused_ = false;
+    double effect_time_ = 0.0; ///< Of effects that run while nothing plays.
+    bool effects_running_ = false;
     float smooth_seconds_ = 1.0F / 60.0F; ///< For the frame rate.
     FrameHistory history_;
     FrameSample measured_;  ///< Of the last frame, for the processor.
@@ -218,6 +241,15 @@ class Studio::Impl {
     std::size_t tested_ = 0; ///< The number of the quality that is set for the test.
     /// To go back to after the test.
     std::optional<std::pair<scene::OrbitCamera, PictureQuality>> before_test_;
+
+    Workspace workspace_ = Workspace::Scene;
+    std::optional<Workspace> next_workspace_; ///< From the next frame on.
+    std::array<std::string, workspaces.size()> layouts_;
+    std::filesystem::path layout_file_;
+    const char* wanted_panel_ = nullptr; ///< To bring to the front once it is there.
+    int wanted_frames_ = 0;              ///< For how long. Panels that appear push to the front.
+    std::array<const char*, workspaces.size()> front_panels_{}; ///< When a workspace was left.
+    bool show_statistics_ = true;
 
     std::filesystem::path settings_folder_;
     Settings settings_;
@@ -316,10 +348,108 @@ void Studio::Impl::draw_performance() {
     }
 }
 
+std::vector<std::string> Studio::Impl::statistics() const {
+    const FrameSummary now = history_.recent(30);
+    if (now.frames == 0) {
+        return {"Resting"};
+    }
+    // At rest, few pictures are drawn. Their number would look like a problem.
+    std::vector<std::string> lines{animating() ? std::format("{:.0f} fps", now.per_second())
+                                               : "Resting"};
+    lines.push_back(std::format("CPU  {:.1f} ms", now.average.cpu()));
+    if (now.average.gpu_measured) {
+        lines.push_back(std::format("GPU  {:.1f} ms", now.average.gpu()));
+    }
+    if (const auto& report = renderer_.report()) {
+        lines.push_back(std::format("{} triangles", report->triangles));
+        lines.push_back(std::format("{} draw calls", report->draw_calls));
+    }
+    lines.push_back(std::format("{} MB used", renderer_.stats().memory_bytes / (1024 * 1024)));
+    return lines;
+}
+
+void Studio::Impl::enter(Workspace workspace) {
+    if (workspace == workspace_) {
+        return;
+    }
+    const auto number = [](Workspace of) { return static_cast<std::size_t>(of); };
+    layouts_.at(number(workspace_)) = imgui_.layout();
+    for (const char* panel : {"Project", "Timeline", "Console", "Performance", "Nex Particles"}) {
+        const ImGuiWindow* window = ImGui::FindWindowByName(panel);
+        if (window != nullptr && window->DockTabIsVisible && window->WasActive) {
+            front_panels_.at(number(workspace_)) = panel;
+        }
+    }
+    if (workspace_ == Workspace::Modeling) {
+        viewport_.stop_modeling(document_);
+    }
+    workspace_ = workspace;
+    std::filesystem::path file = layout_file_;
+    if (!file.empty()) {
+        file.replace_filename(layout_file_.stem().concat(workspaces.at(number(workspace)).file));
+        file += layout_file_.extension();
+    }
+    // Without a layout of its own yet, it begins with the usual one.
+    reset_layout_ = !imgui_.use_layout(file, layouts_.at(number(workspace)));
+    if (const char* front = front_panels_.at(number(workspace));
+        front != nullptr && wanted_frames_ == 0) {
+        bring_to_front(front);
+    }
+    if (workspace == Workspace::Modeling && !viewport_.modeling() && !player_) {
+        const scene::Entity entity = document_.scene().find(document_.selection());
+        if (entity != scene::Entity{} && document_.scene().shape(entity)) {
+            viewport_.toggle_modeling(document_);
+        }
+    }
+}
+
+void Studio::Impl::draw_workspace_tabs() {
+    float width = 0.0F;
+    const float gap = ui::px(18.0F);
+    for (const WorkspaceLook& look : workspaces) {
+        width += ImGui::CalcTextSize(look.name).x + ui::px(24.0F) + gap;
+    }
+    // The buttons at the right need their place, too.
+    const float space = ImGui::GetWindowWidth() - ImGui::GetCursorPosX() - ui::px(260.0F);
+    const bool words = width < space;
+    const float height = ImGui::GetWindowHeight();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ui::px(14.0F));
+    for (const WorkspaceLook& look : workspaces) {
+        const bool active = workspace_ == look.workspace;
+        const std::string text =
+            words ? std::format("{}  {}", look.icon, look.name) : std::string(look.icon);
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+        ImGui::SetCursorPosY(0.0F);
+        const ImVec2 low = ImGui::GetCursorScreenPos();
+        const float wide = size.x + gap;
+        if (ImGui::InvisibleButton(look.name, {wide, height})) {
+            next_workspace_ = look.workspace;
+        }
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::SetItemTooltip("%s", look.help);
+        ImDrawList& list = *ImGui::GetWindowDrawList();
+        if (active) {
+            list.AddRectFilled({low.x, low.y + height - ui::px(2.0F)},
+                               {low.x + wide, low.y + height}, ui::packed(ui::colour::accent));
+        }
+        if (active || hovered) {
+            list.AddRectFilled(low, {low.x + wide, low.y + height},
+                               ui::packed(ui::faded(ui::colour::accent, active ? 0.30F : 0.10F)));
+        }
+        list.AddText({low.x + gap * 0.5F, low.y + (height - size.y) * 0.5F},
+                     ui::packed(active || hovered ? ui::colour::text : ui::colour::quiet),
+                     text.c_str());
+        ImGui::SameLine(0.0F, 0.0F);
+    }
+}
+
 Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     measure(seconds);
     const auto start = Clock::now();
     measured_ = {};
+    if (const auto next = std::exchange(next_workspace_, std::nullopt)) {
+        enter(*next);
+    }
     imgui_.begin_frame(extent, seconds);
     Status viewport;
     if (showing_start_) {
@@ -338,17 +468,46 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         smooth_seconds_ += (seconds - smooth_seconds_) * 0.1F;
         const std::uint64_t revision = document_.revision();
         // While playing, changes would seem to be lost or would come at the wrong time.
-        ImGui::BeginDisabled(playing());
-        hierarchy_.draw(document_);
+        using enum Workspace;
         update_assets(seconds);
-        inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr},
-                        viewport_);
-        ImGui::EndDisabled();
+        if (workspace_ != Game) {
+            ImGui::BeginDisabled(playing());
+            hierarchy_.draw(document_);
+            inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr},
+                            viewport_);
+            ImGui::EndDisabled();
+        }
         // In the order of their tabs.
-        timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
-        draw_files();
-        console_.draw();
-        draw_performance();
+        if (working_on({Scene})) {
+            draw_files();
+        }
+        if (working_on({Effects})) {
+            if (const auto wanted = effects_.draw(); wanted && !player_) {
+                effect_time_ = 0.0; // So that one sees it from the beginning.
+                if (wanted->effect) {
+                    Vec3 place = viewport_.middle(document_.scene());
+                    place.y = std::max(place.y, 0.0F);
+                    document_.create_effect(*wanted->effect, place);
+                }
+            }
+        }
+        if (working_on({Scene, Animation, Effects})) {
+            timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
+        } else {
+            timeline_.hide();
+        }
+        if (working_on({Scene})) {
+            console_.draw();
+            draw_performance();
+        } else {
+            performance_.hide();
+        }
+        if (wanted_frames_ > 0) {
+            --wanted_frames_;
+            ImGui::SetWindowFocus(wanted_panel_);
+        }
+        viewport_.clean = workspace_ == Game;
+        viewport_.statistics = show_statistics_ ? statistics() : std::vector<std::string>{};
         viewport = viewport_.draw(document_, playing());
         watch_speed(seconds);
         if (viewport_.quality != known_quality_) { // Chosen here or in the menu.
@@ -393,7 +552,16 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     // The clouds only move along with everything else, so that nothing has to be drawn anew
     // while the scene rests.
     const float seconds_shown = player_ ? static_cast<float>(player_->time()) : document_.time();
-    if (const auto view = viewport_.view(scene_renderer_->collect(shown_scene(), seconds_shown))) {
+    // Effects have a clock of their own, since a fire that stands still says little.
+    const bool own_time = !player_ && !timeline_.previewing() && viewport_.live_effects;
+    const double effects_shown = own_time ? effect_time_ : static_cast<double>(seconds_shown);
+    const SceneRenderer::Picture picture =
+        scene_renderer_->collect(shown_scene(), seconds_shown, effects_shown);
+    effects_running_ = own_time && !picture.particles.empty();
+    if (effects_running_) {
+        effect_time_ += static_cast<double>(std::min(seconds, 0.25F));
+    }
+    if (const auto view = viewport_.view(picture)) {
         views_[0] = *view;
         input.offscreen_views = views_;
     }
@@ -518,9 +686,9 @@ void Studio::Impl::toggle_play() {
 
 void Studio::Impl::draw_play_buttons() {
     const float size = 26.0F;
-    const float width = ui::group_width(3, size);
-    ImGui::SetCursorPosX(
-        std::max(ImGui::GetCursorPosX() + ui::px(16.0F), (ImGui::GetWindowWidth() - width) * 0.5F));
+    // Beside the quick buttons, with space for the time.
+    const float right = ui::px(player_ ? 72.0F : 24.0F) + ui::group_width(3, size) * 2.0F;
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - right));
     const float y = (ImGui::GetWindowHeight() - ui::px(size)) * 0.5F;
     const auto next = [y] {
         ImGui::SameLine(0.0F, ui::px(2.0F));
@@ -976,7 +1144,7 @@ bool Studio::Impl::handle_shortcuts() {
         save_as();
     }
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) {
-        ImGui::SetWindowFocus("Performance");
+        show_performance();
     }
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
         toggle_play();
@@ -1055,17 +1223,12 @@ void Studio::Impl::draw_menu() {
         return;
     }
     {
-        // The mark: a glowing piece of iron on its edge.
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        const ImVec2 c{at.x + ui::px(14.0F), at.y + ImGui::GetWindowHeight() * 0.5F};
-        ImDrawList& list = *ImGui::GetWindowDrawList();
-        const float r = ui::px(9.0F);
-        list.AddQuadFilled({c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r}, {c.x - r, c.y},
-                           ui::packed(ui::colour::accent));
-        const float i = ui::px(3.6F);
-        list.AddQuadFilled({c.x, c.y - i}, {c.x + i, c.y}, {c.x, c.y + i}, {c.x - i, c.y},
-                           ui::packed(ui::colour::bar));
-        ImGui::Dummy({ui::px(28.0F), 1.0F});
+        const float width = ui::px(34.0F);
+        const float top = (ImGui::GetWindowHeight() - width * ui::logo_height) * 0.5F;
+        ui::draw_logo(*ImGui::GetWindowDrawList(), {at.x, ImGui::GetWindowPos().y + top}, width,
+                      ui::packed(ui::colour::text));
+        ImGui::Dummy({ui::px(38.0F), 1.0F});
     }
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("New", "Ctrl+N")) {
@@ -1146,14 +1309,16 @@ void Studio::Impl::draw_menu() {
         if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
             timeline_.toggle_preview(document_);
         }
+        ImGui::MenuItem("Speed in the viewport", nullptr, &show_statistics_);
         if (ImGui::MenuItem("Performance", "F8")) {
-            ImGui::SetWindowFocus("Performance");
+            show_performance();
         }
         if (ImGui::MenuItem("Reset panel layout")) {
             reset_layout_ = true;
         }
         ImGui::EndMenu();
     }
+    draw_workspace_tabs();
     draw_play_buttons();
     draw_quick_buttons();
     ImGui::EndMainMenuBar();
@@ -1172,23 +1337,40 @@ void Studio::Impl::draw_layout() {
             return std::clamp(wanted / std::max(space, 1.0F), 0.12F, 0.40F);
         };
         ImGuiID centre = root;
-        const ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, part(235.0F, total),
-                                                         nullptr, &centre);
-        const ImGuiID right = ImGui::DockBuilderSplitNode(
-            centre, ImGuiDir_Right, part(335.0F, total - 235.0F), nullptr, &centre);
-        const ImGuiID bottom =
-            ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.31F, nullptr, &centre);
-        ImGui::DockBuilderDockWindow("Hierarchy", left);
-        ImGui::DockBuilderDockWindow("Inspector", right);
-        ImGui::DockBuilderDockWindow("Timeline", bottom);
-        ImGui::DockBuilderDockWindow("Files", bottom);
-        ImGui::DockBuilderDockWindow("Console", bottom);
-        ImGui::DockBuilderDockWindow("Performance", bottom);
+        using enum Workspace;
+        if (workspace_ != Game) {
+            // One column for everything about objects, so that the picture gets the space.
+            const ImGuiID right = ImGui::DockBuilderSplitNode(
+                centre, ImGuiDir_Right, part(310.0F, total), nullptr, &centre);
+            ImGuiID lower = right;
+            const ImGuiID upper =
+                ImGui::DockBuilderSplitNode(lower, ImGuiDir_Up, 0.36F, nullptr, &lower);
+            ImGui::DockBuilderDockWindow("Hierarchy", upper);
+            ImGui::DockBuilderDockWindow("Inspector", lower);
+        }
+        if (working_on({Scene, Animation, Effects})) {
+            const float height = workspace_ == Animation ? 0.34F : 0.25F;
+            const ImGuiID bottom =
+                ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, height, nullptr, &centre);
+            if (workspace_ == Scene) {
+                for (const char* panel : {"Project", "Timeline", "Console", "Performance"}) {
+                    ImGui::DockBuilderDockWindow(panel, bottom);
+                }
+            } else {
+                if (workspace_ == Effects) {
+                    ImGui::DockBuilderDockWindow("Nex Particles", bottom);
+                }
+                ImGui::DockBuilderDockWindow("Timeline", bottom);
+            }
+            if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) {
+                const char* first = workspace_ == Scene     ? "Project"
+                                    : workspace_ == Effects ? "Nex Particles"
+                                                            : "Timeline";
+                node->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr(first));
+            }
+        }
         ImGui::DockBuilderDockWindow("Viewport", centre);
         ImGui::DockBuilderFinish(root);
-        if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) {
-            node->SelectedTabId = ImHashStr("#TAB", 0, ImHashStr("Timeline"));
-        }
     }
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ui::colour::gap);
     ImGui::DockSpaceOverViewport(root, ImGui::GetMainViewport());

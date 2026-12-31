@@ -12,7 +12,21 @@ Two acceptance tests need people. Somebody who has never seen NEXFORGE builds a 
 objects, saves it and opens it again, without help (step 4), and arranges it without typing a
 number (step 5). Note where they hesitate.
 
-## Next: Foundation 0.1, step 12 (profiling, stability, release)
+## Next: what the founder asked for on 2026-12-31
+
+One after the other, each finished and tested before the next. A tab appears in Studio when its
+work can really be done.
+
+1. **Materials from nodes.** Files of their own in the project, so that several objects share one.
+   Nodes for colour, pictures, numbers, noise, mixing and coordinates, connected in an editor and
+   turned into a shader. Done when a scene with several materials is saved, reopened and looks the
+   same, and an error in a graph is shown at its node.
+2. **Skeletons and rigging.** Bones as entities, skinning on the GPU, skeletons and animations from
+   glTF. Done when an animated Khronos sample model matches a reference.
+3. **Weight painting.** A brush on the model, weights as colours, automatic first weights, mirror.
+4. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
+
+## Afterwards: Foundation 0.1, step 12 (profiling, stability, release)
 
 1. ~~Profiling view~~, done: the Performance panel (F8) with its speed test.
 2. **Speed of the picture on real GPUs:** wait for the text of a speed test from the founder, and

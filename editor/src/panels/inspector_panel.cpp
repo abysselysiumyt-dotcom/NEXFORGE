@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/sky.hpp"
 #include "panels/panels.hpp"
 #include "ui/widgets.hpp"
@@ -6,6 +7,7 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -156,6 +158,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_shape(document, entity, viewport);
             draw_light(document, entity);
             draw_sky(document, entity);
+            draw_particles(document, entity);
             draw_body(document, entity);
             draw_add_button(document, entity);
             ImGui::PopID();
@@ -473,10 +476,108 @@ void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFi
     }
 }
 
+void InspectorPanel::draw_particles(Document& document, Entity entity) {
+    using P = scene::ParticlesComponent;
+    scene::Components components = document.scene().components(entity);
+    if (!components.particles) {
+        return;
+    }
+    P& particles = *components.particles;
+    bool removed = false;
+    bool changed = false;
+    const auto number = [&](const char* label, float P::*value, float speed, const char* format,
+                            const char* help) {
+        const auto known =
+            std::ranges::find(scene::particle_numbers(), value, &scene::ParticleNumber::value);
+        row(label);
+        ImGui::PushID(known->name);
+        // Small numbers change slowly and large ones quickly.
+        const float step = std::max(speed, std::abs(particles.*value) * 0.01F);
+        changed |= ImGui::DragFloat("##number", &(particles.*value), step, known->low, known->high,
+                                    format, ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("%s", help);
+        ImGui::PopID();
+    };
+    const auto part = [&](const char* label, float P::*value, const char* help) {
+        ImGui::PushID(label);
+        changed |= edit_fraction(label, "##part", particles.*value, help);
+        ImGui::PopID();
+    };
+    const auto colour = [&](const char* label, Vec3& linear) {
+        row(label);
+        Vec3 shown = srgb_from_linear(linear);
+        ImGui::PushID(label);
+        if (ImGui::ColorEdit3("##colour", &shown.x,
+                              ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB)) {
+            linear = linear_from_srgb(shown);
+            changed = true;
+        }
+        ImGui::PopID();
+    };
+    const auto flag = [&](const char* label, bool& value, const char* help) {
+        row(label);
+        ImGui::PushID(label);
+        changed |= ImGui::Checkbox("##flag", &value);
+        ImGui::SetItemTooltip("%s", help);
+        ImGui::PopID();
+    };
+    if (ui::begin_card(icon::fire, "Particles", &removed)) {
+        row("Look");
+        constexpr std::array looks{"Glow", "Smoke", "Flame", "Spark", "Drop"};
+        int look = static_cast<int>(particles.look);
+        if (ImGui::Combo("##look", &look, looks.data(), static_cast<int>(looks.size()))) {
+            particles.look = static_cast<P::Look>(look);
+            changed = true;
+        }
+        number("Per second", &P::rate, 0.5F, "%.0f", "How many new ones appear in each second");
+        number("At once", &P::burst, 0.5F, "%.0f", "How many appear together, as in an explosion");
+        particles.burst = std::round(particles.burst);
+        number("Life", &P::lifetime, 0.01F, "%.2f s", "How long each one lasts");
+        part("Differ", &P::lifetime_spread, "How much their lives differ");
+        flag("Repeat", particles.repeat, "Begins again after its duration");
+        number("Duration", &P::duration, 0.01F, "%.2f s", "Until it ends or begins again");
+        number("Delay", &P::delay, 0.01F, "%.2f s", "Before it begins");
+        ui::end_card();
+    }
+    if (ui::begin_card(icon::move, "Particle motion")) {
+        row("Area");
+        changed |= ui::edit_vector("area", particles.area, 0.02F, "%.2f", 0.0F);
+        number("Speed", &P::speed, 0.02F, "%.2f m/s", "Along the green Y axis of the object");
+        part("Differ", &P::speed_spread, "How much their speeds differ");
+        number("Cone", &P::angle, 0.5F, "%.0f\xC2\xB0", "0 is a beam, 180 is to all sides");
+        number("Gravity", &P::gravity, 0.05F, "%.2f", "9.8 falls like a stone. Below 0 it rises");
+        number("Drag", &P::drag, 0.01F, "%.2f", "How strongly the air slows them down");
+        number("Turbulence", &P::turbulence, 0.01F, "%.2f m/s", "How much they wobble");
+        number("Orbit", &P::orbit, 1.0F, "%.0f\xC2\xB0/s", "How fast they circle");
+        flag("Ground", particles.ground, "They land at a height of 0");
+        ui::end_card();
+    }
+    if (ui::begin_card(icon::image, "Particle look")) {
+        number("First size", &P::size_start, 0.005F, "%.3f m", "When they appear");
+        number("Last size", &P::size_end, 0.005F, "%.3f m", "When they vanish");
+        part("Differ", &P::size_spread, "How much their sizes differ");
+        number("Stretch", &P::stretch, 0.002F, "%.3f s", "Makes fast ones long");
+        colour("First", particles.colour_start);
+        colour("Middle", particles.colour_middle);
+        colour("Last", particles.colour_end);
+        part("Opacity", &P::opacity, "How much of what is behind they hide");
+        number("Glow", &P::glow, 0.02F, "%.2f", "How much light of their colour they give off");
+        part("Add light", &P::additive, "0 covers like smoke, 1 only adds light like fire");
+        ui::end_card();
+    }
+    if (removed) {
+        components.particles.reset();
+        changed = true;
+    }
+    if (changed) {
+        report(document.set_components(edited_, components));
+    }
+}
+
 void InspectorPanel::draw_add_button(Document& document, Entity entity) {
     scene::Components components = document.scene().components(entity);
     if (components.shape && components.light && components.body && components.sky &&
-        components.clouds && components.fog) {
+        components.clouds && components.fog && components.particles) {
         return;
     }
     ImGui::Dummy({0.0F, ui::px(2.0F)});
@@ -499,6 +600,7 @@ void InspectorPanel::draw_add_button(Document& document, Entity entity) {
         item(icon::sky, "Sky", components.sky, scene::SkyComponent{});
         item(icon::clouds, "Clouds", components.clouds, scene::CloudsComponent{});
         item(icon::fog, "Fog", components.fog, scene::FogComponent{});
+        item(icon::fire, "Particles", components.particles, scene::ParticlesComponent{});
         if (changed) {
             report(document.set_components(edited_, components));
         }

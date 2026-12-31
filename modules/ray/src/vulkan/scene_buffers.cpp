@@ -34,7 +34,7 @@ Result<std::unique_ptr<SceneBuffers>> SceneBuffers::create(const Device& device)
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<SceneBuffers> result(new SceneBuffers(device));
 
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -113,12 +113,14 @@ Status SceneBuffers::write(PerFrame& frame, std::uint32_t binding, const void* d
 
 Status SceneBuffers::upload(std::size_t frame, std::span<const ViewData> views,
                             std::span<const ObjectData> objects, std::span<const LightData> lights,
-                            std::span<const std::uint32_t> numbers) {
+                            std::span<const std::uint32_t> numbers,
+                            std::span<const EmitterData> emitters) {
     PerFrame& target = frames_[frame];
     NF_RETURN_IF_ERROR(write(target, 0, views.data(), views.size_bytes()));
     NF_RETURN_IF_ERROR(write(target, 1, objects.data(), objects.size_bytes()));
     NF_RETURN_IF_ERROR(write(target, 2, lights.data(), lights.size_bytes()));
-    return write(target, 3, numbers.data(), numbers.size_bytes());
+    NF_RETURN_IF_ERROR(write(target, 3, numbers.data(), numbers.size_bytes()));
+    return write(target, 4, emitters.data(), emitters.size_bytes());
 }
 
 } // namespace nf::ray::vulkan

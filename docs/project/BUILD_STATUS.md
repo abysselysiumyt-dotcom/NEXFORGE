@@ -5,7 +5,7 @@ Last updated: 2026-12-31. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (197 cases), GPU (74), window (4) and
+All with warnings as errors. "All" means the unit (201 cases), GPU (80), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -37,7 +37,8 @@ and 31 ms for 3,000 (Clang release build, one thread of a cloud server). There a
 for each step. All builds, also the Windows one, give the same result to the last bit.
 
 The CPU's part of a frame in Studio, while the camera turns (Clang release build, 2 cores of a
-cloud server): 2 ms for a new project, 2.4 ms with 1,000 cubes and 4.6 ms with 5,000.
+cloud server): 2 ms for a new project, 2.4 ms with 1,000 cubes and 4.6 ms with 5,000. 2.9 ms with
+160,000 particles from 8 emitters.
 
 The GPU's part was only measured with a software GPU, which says nothing about real ones.
 

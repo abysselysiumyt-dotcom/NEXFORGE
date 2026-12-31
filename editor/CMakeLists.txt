@@ -16,6 +16,7 @@ add_library(nexforge_studio_ui STATIC
   src/file_browser.cpp
   src/imgui_layer.cpp
   src/panels/console_panel.cpp
+  src/panels/effects_panel.cpp
   src/panels/files_panel.cpp
   src/panels/hierarchy_panel.cpp
   src/panels/inspector_panel.cpp
@@ -25,6 +26,7 @@ add_library(nexforge_studio_ui STATIC
   src/panels/timeline_panel.cpp
   src/start_screen.cpp
   src/studio.cpp
+  src/ui/logo.cpp
   src/ui/theme.cpp
   src/ui/widgets.cpp)
 add_library(nexforge::studio ALIAS nexforge_studio_ui)
@@ -44,6 +46,8 @@ nexforge_configure_target(nexforge_studio)
 if(WIN32)
   # No console window. Problems are shown in a message box and in the log file.
   set_target_properties(nexforge_studio PROPERTIES WIN32_EXECUTABLE ON)
+  enable_language(RC)
+  target_sources(nexforge_studio PRIVATE resources/studio.rc)
   if(MSVC)
     target_link_options(nexforge_studio PRIVATE /ENTRY:mainCRTStartup)
   endif()

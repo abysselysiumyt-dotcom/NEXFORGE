@@ -49,6 +49,23 @@ struct ObjectData {
 };
 static_assert(sizeof(ObjectData) == 160);
 
+/// Must match shaders/particle.glsl.
+struct EmitterData {
+    Mat4 world;
+    Vec4 area;
+    Vec4 motion;
+    Vec4 swirl;
+    Vec4 size;
+    Vec4 colour_start;
+    Vec4 colour_middle;
+    Vec4 colour_end;
+    Vec4 time;
+    Vec4 burst;
+    std::array<std::uint32_t, 4> counts{};
+    std::array<std::uint32_t, 4> look{};
+};
+static_assert(sizeof(EmitterData) == 240);
+
 struct LightData {
     Vec4 position;
     Vec4 strength;
@@ -74,7 +91,8 @@ class SceneBuffers {
     [[nodiscard]] Status upload(std::size_t frame, std::span<const ViewData> views,
                                 std::span<const ObjectData> objects,
                                 std::span<const LightData> lights,
-                                std::span<const std::uint32_t> numbers);
+                                std::span<const std::uint32_t> numbers,
+                                std::span<const EmitterData> emitters);
 
     [[nodiscard]] VkDescriptorSet descriptor(std::size_t frame) const {
         return frames_[frame].descriptor;
@@ -83,7 +101,7 @@ class SceneBuffers {
 
   private:
     struct PerFrame {
-        std::array<std::optional<Buffer>, 4> buffers;
+        std::array<std::optional<Buffer>, 5> buffers;
         VkDescriptorSet descriptor = VK_NULL_HANDLE;
     };
 

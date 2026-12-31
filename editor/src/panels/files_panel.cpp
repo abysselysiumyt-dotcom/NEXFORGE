@@ -107,7 +107,7 @@ bool FilesPanel::draw_tile(const Item& item, bool is_start, float width) {
 
 std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* project) {
     std::optional<Request> request;
-    if (ImGui::Begin("Files")) {
+    if (ImGui::Begin("Project")) {
         if (project == nullptr) {
             ui::empty_note(icon::folder, "No project is open. See File > Projects.");
             ImGui::End();

@@ -90,6 +90,7 @@ Status ViewportPanel::draw(Document& document, bool playing) {
             shown_ = made_.has_value();
         }
     }
+    statistics_width_ = 0.0F;
     if (shown_) {
         const ImVec2 corner = ImGui::GetCursorScreenPos();
         corner_ = {corner.x, corner.y};
@@ -103,6 +104,7 @@ Status ViewportPanel::draw(Document& document, bool playing) {
                                    ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
         move_camera(size.y);
+        draw_statistics();
         if (playing) {
             // Nobody should wonder later why changes are gone.
             const char* note = "Playing. Changes are not possible now.";
@@ -116,6 +118,8 @@ Status ViewportPanel::draw(Document& document, bool playing) {
             ImGui::GetWindowDrawList()->AddRect(corner, {corner.x + size.x, corner.y + size.y},
                                                 ui::packed(ui::colour::play), 0.0F,
                                                 ImGui::GetFontSize() / 5.0F);
+        } else if (clean) {
+            draw_hint("F5: play    WASD, Q, E: move    Right drag: look around");
         } else {
             mesh_editor_.sync(document);
             if (modeling() && document.selection() != mesh_editor_.entity()) {
@@ -290,7 +294,8 @@ scene::EntityId ViewportPanel::light_at(const scene::Scene& scene, Vec2 point) c
     const float radius = ImGui::GetFontSize() * 0.7F;
     scene::EntityId found;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
-        const auto place = scene.components(entity).light
+        const auto& components = scene.components(entity);
+        const auto place = components.light || components.particles
                                ? map.to_screen(transform_point(world, {}))
                                : std::nullopt;
         if (place && std::hypot(place->x - point.x, place->y - point.y) <= radius) {
@@ -305,15 +310,24 @@ void ViewportPanel::draw_lights(const Document& document) const {
     ImDrawList& list = *ImGui::GetWindowDrawList();
     const float unit = ImGui::GetFontSize() / 16.0F;
     document.scene().visit([&](scene::Entity entity, const Mat4& world) {
-        const auto& light = document.scene().components(entity).light;
+        const auto& components = document.scene().components(entity);
+        const auto& light = components.light;
         const Vec3 position = transform_point(world, {});
-        const auto place = light ? map.to_screen(position) : std::nullopt;
+        const auto place = light || components.particles ? map.to_screen(position) : std::nullopt;
         if (!place) {
             return;
         }
         const bool selected = document.is_selected(document.scene().id(entity));
-        const ImU32 colour = selected ? IM_COL32(255, 170, 60, 255) : IM_COL32(255, 235, 160, 230);
+        const ImU32 colour = selected ? IM_COL32(255, 150, 40, 255) : IM_COL32(255, 235, 160, 230);
         const ImVec2 centre{place->x, place->y};
+        if (!light) { // Particles, which may not be there right now.
+            const float size = ImGui::GetFontSize() * 1.1F;
+            const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0F, icon::fire);
+            list.AddCircleFilled(centre, 10.0F * unit, IM_COL32(10, 16, 22, 150));
+            list.AddText(ImGui::GetFont(), size,
+                         {centre.x - text.x * 0.5F, centre.y - text.y * 0.5F}, colour, icon::fire);
+            return;
+        }
         const bool moon = light->type == scene::LightComponent::Type::Moon;
         if (moon) { // A crescent.
             list.PathArcTo(centre, 8.0F * unit, radians(-60.0F), radians(150.0F));
@@ -348,7 +362,7 @@ void ViewportPanel::draw_overlay(const Document& document) const {
     for (const scene::EntityId id : document.selected()) {
         const scene::Entity entity = document.scene().find(id);
         const ImU32 colour =
-            id == document.selection() ? IM_COL32(255, 170, 60, 255) : IM_COL32(255, 170, 60, 150);
+            id == document.selection() ? IM_COL32(255, 150, 40, 255) : IM_COL32(255, 150, 40, 150);
         for (const auto& [a, b] : picker_.outline(document.scene(), entity, map.eye)) {
             const auto from = map.to_screen(a);
             const auto to = map.to_screen(b);
@@ -426,6 +440,39 @@ void ViewportPanel::draw_gizmo() const {
     }
 }
 
+void ViewportPanel::draw_statistics() {
+    if (statistics.empty()) {
+        return;
+    }
+    const auto size_of = [](std::size_t line) {
+        return ImGui::GetFontSize() * (line == 0 ? 1.25F : 0.88F);
+    };
+    ImVec2 box{0.0F, 0.0F};
+    for (std::size_t i = 0; i < statistics.size(); ++i) {
+        const ImVec2 text =
+            ImGui::GetFont()->CalcTextSizeA(size_of(i), FLT_MAX, 0.0F, statistics[i].c_str());
+        box = {std::max(box.x, text.x), box.y + size_of(i) * 1.25F};
+    }
+    // Does not get narrower all the time with the numbers.
+    const float width = std::max(box.x + ui::px(20.0F), ui::px(150.0F));
+    const float margin = ui::px(12.0F);
+    const ImVec2 low{corner_.x + static_cast<float>(extent_.width) - margin - width,
+                     corner_.y + margin};
+    if (low.x < corner_.x + ui::px(420.0F)) {
+        return; // The tools need the space.
+    }
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    list.AddRectFilled(low, {low.x + width, low.y + box.y + ui::px(12.0F)},
+                       ui::packed(ui::faded(ui::colour::bar, 0.80F)), ui::px(8.0F));
+    float y = low.y + ui::px(6.0F);
+    for (std::size_t i = 0; i < statistics.size(); ++i) {
+        list.AddText(i == 0 ? ui::bold() : ImGui::GetFont(), size_of(i), {low.x + ui::px(10.0F), y},
+                     ui::packed(ui::colour::text), statistics[i].c_str());
+        y += size_of(i) * 1.25F;
+    }
+    statistics_width_ = width + ui::px(8.0F);
+}
+
 void ViewportPanel::draw_hint(const char* hint) const {
     const ViewportMapping map = mapping();
     ImDrawList& list = *ImGui::GetWindowDrawList();
@@ -483,7 +530,7 @@ void ViewportPanel::draw_toolbar(Document& document) {
         ImGui::SameLine(0.0F, gap);
     }
 
-    group(5);
+    group(6);
     const bool local = gizmo_.axes == Axes::Local;
     if (ui::icon_button({.icon = local ? icon::local : icon::world,
                          .id = "axes",
@@ -514,6 +561,14 @@ void ViewportPanel::draw_toolbar(Document& document) {
         show_sky = !show_sky;
     }
     ImGui::SameLine(0.0F, gap);
+    if (ui::icon_button({.icon = icon::fire,
+                         .id = "effects",
+                         .help = "Let fire, smoke and other effects run here all the time. "
+                                 "Without it, they show the time of the timeline",
+                         .active = live_effects})) {
+        live_effects = !live_effects;
+    }
+    ImGui::SameLine(0.0F, gap);
     if (ui::icon_button({.icon = icon::quality,
                          .id = "quality",
                          .help = "Quality of the picture: fast, smooth, or best in 4K"})) {
@@ -541,6 +596,7 @@ std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Pictu
     ray::OffscreenView view{
         texture_, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), picture.draws};
     view.lighting = picture.lighting;
+    view.particles = picture.particles;
     if (view.lighting && !show_sky) {
         view.lighting->sky.reset();
         view.lighting->fog.reset();
@@ -560,7 +616,7 @@ std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Pictu
         const float finest = quality == PictureQuality::Smooth ? 1.0F : 0.5F;
         view.lighting->sky->clouds->detail = std::min(finest, std::sqrt(most / pixels));
     }
-    if (show_grid) {
+    if (show_grid && !clean) {
         view.grid_eye = camera_.position();
         // Seen on the screen, the lines are as wide as with every other quality.
         view.grid_line_width = static_cast<float>(drawn_.width) / static_cast<float>(extent_.width);

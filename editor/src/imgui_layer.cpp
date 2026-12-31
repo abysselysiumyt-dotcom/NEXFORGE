@@ -266,6 +266,10 @@ void ImGuiLayer::begin_frame(ray::Extent extent, float seconds) {
         window_->set_cursor(to_cursor_shape(ImGui::GetMouseCursor()));
     }
     feed_events();
+    if (const auto layout = std::exchange(next_layout_, std::nullopt)) { // Not within a frame.
+        ImGui::LoadIniSettingsFromMemory(layout->data(), layout->size());
+        io.WantSaveIniSettings = false;
+    }
     ImGui::NewFrame();
 }
 
@@ -343,13 +347,32 @@ Result<ray::UiDrawData> ImGuiLayer::end_frame() {
     return ray::UiDrawData{lists_};
 }
 
+std::string ImGuiLayer::layout() const {
+    std::size_t size = 0;
+    const char* text = ImGui::SaveIniSettingsToMemory(&size);
+    return {text, size};
+}
+
+bool ImGuiLayer::use_layout(std::filesystem::path file, std::string text) {
+    save_layout();
+    layout_file_ = std::move(file);
+    if (text.empty() && !layout_file_.empty()) {
+        if (auto saved = read_file(layout_file_, 1024 * 1024)) {
+            text = std::move(saved).value();
+        }
+    }
+    if (text.empty()) {
+        return false;
+    }
+    next_layout_ = std::move(text);
+    return true;
+}
+
 void ImGuiLayer::save_layout() {
     if (layout_file_.empty()) {
         return;
     }
-    std::size_t size = 0;
-    const char* text = ImGui::SaveIniSettingsToMemory(&size);
-    if (const auto saved = write_file_atomic(layout_file_, {text, size}); !saved) {
+    if (const auto saved = write_file_atomic(layout_file_, layout()); !saved) {
         log::warning("studio", "The panel layout was not saved: {}", saved.error().message);
         layout_file_.clear(); // Do not repeat this every few seconds.
     }
