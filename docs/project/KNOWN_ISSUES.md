@@ -83,9 +83,10 @@ These block a public launch, not development.
 - Moving an entity to a parent that is both rotated and unevenly scaled can change its
   shape slightly, since a transform cannot express shear.
 - Scene files with a repeated field are accepted, and the last one counts.
-- On 2026-12-31, the Windows program in Wine was once still running five seconds after it was told
-  to close, right after a speed test. In 15 more tries it closed within 2.5 seconds. The cause is not
-  known, and it may have been the test script.
+- The Windows program in Wine sometimes does not close when told to with Alt+F4: seen twice on
+  2026-12-31, once for at least 12 seconds, in about 50 tries. Never seen on Linux. The scene had
+  been saved before. The cause is not known. A script waited with a debugger for it, but
+  it did not happen again. Ask whoever sees it on a real PC for the log file.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
   they move along instead of leaving a trail. They throw no shadows.
 - Large particles show a hard line where they go into an object.
