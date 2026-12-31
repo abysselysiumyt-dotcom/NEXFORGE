@@ -80,6 +80,9 @@ These block a public launch, not development.
 - Moving an entity to a parent that is both rotated and unevenly scaled can change its
   shape slightly, since a transform cannot express shear.
 - Scene files with a repeated field are accepted, and the last one counts.
+- On 2026-12-31, the Windows program in Wine was once still running five seconds after it was told
+  to close, right after a speed test. In 15 more tries it closed within 2.5 seconds. The cause is not
+  known, and it may have been the test script.
 - Objects hidden behind others are drawn as well. Different shapes and modeled ones each need
   their own draw call.
 - The Performance panel divides the time of a GPU that works in tiles, such as those of phones and
