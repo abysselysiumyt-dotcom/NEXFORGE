@@ -94,6 +94,11 @@ class Document {
     scene::EntityId create_sky();
     /// Adds a ready-made effect at this place, and selects it.
     scene::EntityId create_effect(scene::Effect effect, Vec3 place);
+    /// Adds a copy of the first entity of another scene with everything below it, and selects it.
+    /// The scene must have one.
+    scene::EntityId insert(const scene::Scene& from, Vec3 place);
+    /// An entity with everything below it, alone in a scene and at its middle.
+    [[nodiscard]] Result<scene::Scene> extract(scene::EntityId id) const;
     /// Copies an entity with everything below it, next to the original, and selects it.
     [[nodiscard]] Result<scene::EntityId> duplicate(scene::EntityId id);
     [[nodiscard]] Status destroy(scene::EntityId id);

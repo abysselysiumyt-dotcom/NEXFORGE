@@ -148,6 +148,12 @@ of sines. The colour is multiplied with the opacity before blending, so one emit
 anything between covering (smoke) and adding light (fire). Emitters are sorted by distance, the
 particles within one are not.
 
+An effect is an entity with emitters below it. A template is a scene file with one such entity
+(`effects.hpp`), so everything that reads, writes and checks scenes works for effects too. Studio
+draws the pictures of templates and emitters with the ordinary renderer (`effect_previews.hpp`), each
+at its best moment. At most three new ones are drawn per frame, and only the one under the mouse or
+selected moves.
+
 ### Sky, clouds, fog and shadows
 
 Before a picture is drawn, `Environment` prepares up to three images for it:

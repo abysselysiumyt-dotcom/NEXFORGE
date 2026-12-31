@@ -2,6 +2,7 @@
 #include "imgui_layer.hpp"
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
+#include "panels/effects_panel.hpp"
 #include "panels/panels.hpp"
 
 #include "ui/widgets.hpp"
@@ -271,7 +272,13 @@ void ViewportPanel::accept_drop(const scene::Scene& scene) {
     if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(model_payload)) {
         const std::string_view file(static_cast<const char*>(payload->Data),
                                     static_cast<std::size_t>(payload->DataSize));
-        drop_ = Drop{path_from_utf8(file), place_at(scene, pointer().ray)};
+        drop_ = Drop{path_from_utf8(file), {}, place_at(scene, pointer().ray)};
+    }
+    if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(effect_payload)) {
+        drop_ = Drop{{},
+                     std::string(static_cast<const char*>(payload->Data),
+                                 static_cast<std::size_t>(payload->DataSize)),
+                     place_at(scene, pointer().ray)};
     }
     ImGui::EndDragDropTarget();
 }

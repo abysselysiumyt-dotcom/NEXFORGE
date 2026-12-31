@@ -13,6 +13,7 @@ namespace nf::ray::vulkan {
 struct ParticleDraw {
     std::uint32_t emitter = 0; ///< Its number in the SceneBuffers.
     std::uint32_t instances = 0;
+    VkDescriptorSet picture = VK_NULL_HANDLE; ///< From TextureStore. Always needed.
 };
 
 /// Draws the particles of the Nex Particle System over a picture.
@@ -20,7 +21,7 @@ class ParticlePass {
   public:
     [[nodiscard]] static Result<std::unique_ptr<ParticlePass>>
     create(const Device& device, const SceneBuffers& scene, VkDescriptorSetLayout environment,
-           VkFormat colour_format, VkSampleCountFlagBits samples);
+           VkDescriptorSetLayout picture, VkFormat colour_format, VkSampleCountFlagBits samples);
 
     ParticlePass(const ParticlePass&) = delete;
     ParticlePass& operator=(const ParticlePass&) = delete;

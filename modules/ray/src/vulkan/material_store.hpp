@@ -34,6 +34,8 @@ class MaterialStore {
     [[nodiscard]] Status remove(MaterialHandle handle, std::uint64_t last_submitted_frame);
     void collect(std::uint64_t last_finished_frame);
 
+    /// A single white point.
+    [[nodiscard]] TextureHandle white() const { return white_; }
     /// Without the plain one.
     [[nodiscard]] std::size_t size() const { return materials_.size() - 1; }
     /// Pictures at bindings 0 to 4, in the order of MaterialTextures.

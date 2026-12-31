@@ -44,6 +44,11 @@ class Subtree {
     /// Gives every entity a new ID, so that it can be added as a copy.
     void renew_ids();
     void set_index(std::size_t index) { index_ = index; }
+    /// Puts it at the top level, there.
+    void place_at(Vec3 position) {
+        entities_.front().parent = {};
+        entities_.front().local.position = position;
+    }
 
     [[nodiscard]] scene::EntityId root() const { return entities_.front().id; }
     void add_to(scene::Scene& scene) const;

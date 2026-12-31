@@ -26,13 +26,23 @@ constexpr std::uintmax_t max_record_size = 64ULL * 1024;
 
 std::string hex(std::uint64_t number) { return std::format("{:016x}", number); }
 
-} // namespace
-
-bool is_model_file(const fs::path& path) {
+std::string lower_extension(const fs::path& path) {
     std::string extension = display_path(path.extension());
     std::ranges::transform(extension, extension.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return extension;
+}
+
+} // namespace
+
+bool is_model_file(const fs::path& path) {
+    const std::string extension = lower_extension(path);
     return extension == ".glb" || extension == ".gltf";
+}
+
+bool is_picture_file(const fs::path& path) {
+    const std::string extension = lower_extension(path);
+    return extension == ".png" || extension == ".jpg" || extension == ".jpeg";
 }
 
 AssetLibrary::AssetLibrary(const fs::path& folder) {
@@ -135,7 +145,8 @@ Result<AssetLibrary::Fingerprint> AssetLibrary::fingerprint(const fs::path& file
 }
 
 void AssetLibrary::scan() {
-    std::set<fs::path> models;
+    std::set<fs::path> assets;
+    pictures_.clear();
     std::set<fs::path> records;
     std::error_code error;
     for (fs::recursive_directory_iterator it(folder_, error), end; !error && it != end;
@@ -146,8 +157,11 @@ void AssetLibrary::scan() {
             if (hidden) { // Such as .git.
                 it.disable_recursion_pending();
             }
-        } else if (!hidden && is_model_file(it->path())) {
-            models.insert(it->path());
+        } else if (!hidden && (is_model_file(it->path()) || is_picture_file(it->path()))) {
+            assets.insert(it->path());
+            if (is_picture_file(it->path())) {
+                pictures_.insert(it->path());
+            }
         } else if (!hidden && it->path().extension() == fs::path(asset_file_extension)) {
             records.insert(it->path());
         }
@@ -156,7 +170,7 @@ void AssetLibrary::scan() {
     const auto previous = std::exchange(files_, {});
     std::map<fs::path, Record> lost;
     std::map<fs::path, Record> found;
-    std::set<fs::path> unknown = models;
+    std::set<fs::path> unknown = assets;
     for (const fs::path& path : records) {
         const auto record = read_record(path);
         fs::path file = path;
@@ -168,7 +182,7 @@ void AssetLibrary::scan() {
             }
             continue;
         }
-        if (!models.contains(file)) {
+        if (!assets.contains(file)) {
             lost.emplace(path, record.value());
             continue;
         }

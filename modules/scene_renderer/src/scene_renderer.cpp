@@ -41,6 +41,9 @@ ray::ParticleEmitter emitter_of(const scene::ParticlesComponent& from) {
     to.opacity = from.opacity;
     to.glow = from.glow;
     to.additive = from.additive;
+    to.spin = radians(from.spin);
+    to.columns = static_cast<std::uint32_t>(from.columns);
+    to.rows = static_cast<std::uint32_t>(from.rows);
     return to;
 }
 
@@ -106,9 +109,13 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
                 add_model(*model, world);
             }
         }
-        if (components.particles) {
+        if (components.particles && components.particles->enabled) {
             ray::ParticleEmitter& emitter =
                 particles_.emplace_back(emitter_of(*components.particles));
+            if (const auto& picture = components.particles->picture) {
+                const PictureCache::Picture* found = pictures_.get(*picture);
+                emitter.picture = found != nullptr ? found->texture : ray::TextureHandle{};
+            }
             emitter.transform = world;
             emitter.time = effect_seconds;
             emitter.seed = static_cast<std::uint32_t>(scene.id(entity).low);

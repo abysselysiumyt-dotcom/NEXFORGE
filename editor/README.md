@@ -120,12 +120,28 @@ first light of your own. Materials of models come from their files and cannot be
 ## Effects
 
 The Nex Particle System makes everything out of many small pictures. In the tab "Effects", click a
-ready-made one: Fire, Explosion, Smoke, Sparks, Fountain, Rain, Snow, Magic or Fireflies. It appears
-in the middle of the viewport as a group whose parts can be selected, moved and changed. To make it
-larger, scale the group.
+template: Fire, Explosion, Smoke, Sparks, Fountain, Rain, Snow, Magic or Fireflies. It appears in the
+middle of the viewport. Or drag the template to where the effect should be. The tiles show what the
+effects look like, and move while the mouse is over them. To make an effect larger, scale the group.
 
-For an effect of your own, choose Create > Empty, then Add > Particles. The inspector has how many
-appear, how they move and what they look like. Hold the mouse over a name to see what it does.
+### Effects of your own
+
+1. Click "New effect", or begin with a template that is close to what you want.
+2. The panel "Emitters" shows the parts of the effect that is selected, each with its own picture.
+   "Add emitter" adds one, also a single part of a template, such as the smoke of a fire. The eye
+   switches one off, so that you can see the others alone. The three dots duplicate or delete it.
+3. Click an emitter. The inspector has how many particles appear, how they move and what they look
+   like. Hold the mouse over a name to see what it does.
+4. "Save as template" keeps the effect in the project, under "My effects". Use it as often as you
+   like. Saving under the same name replaces the template; effects already in scenes stay as they are.
+
+For particles from a picture, set Look to Picture and import a PNG or JPEG file. Transparent parts of
+the picture stay transparent. If it has several drawings in a grid, set Columns and Rows: each
+particle then shows them one after the other during its life, blending from each to the next.
+
+A template is a file in the folder `effects` of the project, and can be dragged into the viewport from
+the Project panel as well. To use one in another project, copy the file, and pictures it uses together
+with their `.nfasset` files.
 
 The button with the flame above the viewport stops effects while you work. "Restart" in the panel
 lets them begin again. In a game, they begin when it starts.

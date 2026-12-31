@@ -32,6 +32,9 @@ constexpr std::array numbers{
     ParticleNumber{"opacity", &P::opacity, 0.0F, 1.0F},
     ParticleNumber{"glow", &P::glow, 0.0F, 1000.0F},
     ParticleNumber{"additive", &P::additive, 0.0F, 1.0F},
+    ParticleNumber{"spin", &P::spin, 0.0F, 3600.0F},
+    ParticleNumber{"columns", &P::columns, 1.0F, 64.0F},
+    ParticleNumber{"rows", &P::rows, 1.0F, 64.0F},
 };
 constexpr std::array colours{
     ParticleColour{"colour_start", &P::colour_start},
@@ -353,6 +356,57 @@ Entity add_effect(Scene& scene, Effect effect, Vec3 place) {
     }
     NF_VERIFY(status.ok(), "the parts of an effect are valid");
     return group;
+}
+
+std::vector<EffectEmitter> emitters_of(Effect effect) {
+    std::vector<EffectEmitter> emitters;
+    for (const Part& part : parts_of(effect)) {
+        if (part.components.particles) {
+            emitters.push_back({part.name, *part.components.particles, part.place});
+        }
+    }
+    return emitters;
+}
+
+Entity add_empty_effect(Scene& scene) {
+    const Entity group = scene.create("New Effect");
+    const Entity emitter = scene.create("Emitter", group);
+    Components components;
+    components.particles.emplace();
+    const Status status = scene.set_components(emitter, components);
+    NF_VERIFY(status.ok(), "the usual settings are valid");
+    return group;
+}
+
+std::vector<Entity> emitters_in(const Scene& scene, Entity effect) {
+    std::vector<Entity> emitters;
+    if (scene.components(effect).particles) {
+        emitters.push_back(effect);
+    }
+    for (const Entity child : scene.children(effect)) {
+        if (scene.components(child).particles) {
+            emitters.push_back(child);
+        }
+    }
+    return emitters;
+}
+
+Entity effect_around(const Scene& scene, Entity entity) {
+    Entity found;
+    for (Entity e = entity; e != Entity{}; e = scene.parent(e)) {
+        if (!emitters_in(scene, e).empty()) {
+            found = e;
+        }
+    }
+    return found;
+}
+
+Status check_effect(const Scene& scene) {
+    if (scene.children({}).size() != 1) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "An effect has to have exactly one entity at the top level");
+    }
+    return {};
 }
 
 } // namespace nf::scene

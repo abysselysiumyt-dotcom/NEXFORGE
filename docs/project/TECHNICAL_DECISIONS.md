@@ -342,3 +342,14 @@ The founder asked for tabs like those of Blender, a larger viewport, one column 
 hierarchy and the inspector, and colours after a picture of his. A tab only exists for what
 NEXFORGE can do. So there is none for painting weights or materials until that works. Each tab
 keeps its own arrangement of panels in its own file.
+
+## ADR-0042: An effect is a small scene, and its picture is drawn, not stored
+
+A template that somebody made is a scene file with one entity at the top. There is no second format
+to read, check, document and keep compatible, and an effect may hold anything a scene can, such as a
+lamp. Using it copies it into the scene. A link that follows later changes of the template would be
+better for large projects, but it needs rules for what a scene may change, the same as for prefabs.
+Build both together.
+
+The pictures of effects are rendered when they are needed. So they always show what the effect looks
+like now, no picture files clutter the project, and one that the user changed is right at once.

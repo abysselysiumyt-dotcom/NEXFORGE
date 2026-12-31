@@ -143,3 +143,18 @@ TEST_CASE("Importing copies the file and never replaces one") {
     CHECK(library.id_of(first.value()).ok());
     fs::remove(outside);
 }
+
+TEST_CASE("Pictures are found and keep their IDs like models") {
+    const Folder folder;
+    const fs::path star = folder.add("star.PNG", "a star");
+    (void)folder.add("notes.txt", "no picture");
+    AssetLibrary library(folder.path);
+    CHECK(library.pictures() == std::set<fs::path>{star});
+    CHECK_FALSE(fs::exists(record_of(star)));
+    const AssetId id = library.id_of(star).value();
+    const fs::path moved = folder.path / "star 2.png";
+    fs::rename(star, moved);
+    library.scan();
+    CHECK(library.pictures() == std::set<fs::path>{moved});
+    CHECK(library.find(id) == moved);
+}

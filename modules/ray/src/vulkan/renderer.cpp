@@ -117,14 +117,16 @@ EmitterData emitter_data(const ParticleEmitter& emitter, const ParticleSchedule&
     data.colour_middle = with(emitter.colour_middle, emitter.additive);
     data.colour_end = with(emitter.colour_end, emitter.lifetime_spread);
     data.time = {emitter.lifetime, now.stream_age, now.stream_step, now.burst_age};
-    data.burst = {now.burst_step, 0.0F, 0.0F, 0.0F};
+    data.burst = {now.burst_step, emitter.spin, 0.0F, 0.0F};
     data.counts = {now.stream_count, now.stream_newest, emitter.burst, now.burst_newest};
-    data.look = {static_cast<std::uint32_t>(emitter.look), emitter.seed, 0, 0};
+    data.look = {static_cast<std::uint32_t>(emitter.look), emitter.seed,
+                 std::max(emitter.columns, 1U), std::max(emitter.rows, 1U)};
     return data;
 }
 
 /// Adds what this picture shows of the emitters, the farthest first.
-void add_particles(Picture& picture, std::vector<EmitterData>& all) {
+void add_particles(Picture& picture, std::vector<EmitterData>& all, const TextureStore& textures,
+                   TextureHandle white) {
     struct Shown {
         const ParticleEmitter* emitter;
         ParticleSchedule now;
@@ -148,9 +150,15 @@ void add_particles(Picture& picture, std::vector<EmitterData>& all) {
         return first != second ? first > second : a.emitter->additive < b.emitter->additive;
     });
     for (const Shown& one : shown) {
-        picture.particle_draws.push_back(
-            {static_cast<std::uint32_t>(all.size()), one.now.instances(one.emitter->burst)});
+        const GpuTexture* own = textures.find(one.emitter->picture);
+        const GpuTexture* shown_picture = own != nullptr ? own : textures.find(white);
+        picture.particle_draws.push_back({static_cast<std::uint32_t>(all.size()),
+                                          one.now.instances(one.emitter->burst),
+                                          shown_picture->descriptor});
         all.push_back(emitter_data(*one.emitter, one.now));
+        if (own == nullptr && one.emitter->look == ParticleLook::Picture) {
+            all.back().look[0] = static_cast<std::uint32_t>(ParticleLook::Glow);
+        }
     }
 }
 
@@ -694,7 +702,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
                                   cascades[3].texel};
         }
         views.push_back(view);
-        add_particles(*picture, emitters);
+        add_particles(*picture, emitters, *textures_, materials_->white());
         picture->lists = builder.add(picture->draws, *picture->view_projection,
                                      picture->cascades ? &*picture->cascades : nullptr);
     }
@@ -722,8 +730,8 @@ Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits sam
     if (!grid) {
         return grid.error();
     }
-    auto particles =
-        ParticlePass::create(*device_, *scene_, environment_->descriptor_layout(), format, samples);
+    auto particles = ParticlePass::create(*device_, *scene_, environment_->descriptor_layout(),
+                                          textures_->descriptor_layout(), format, samples);
     if (!particles) {
         return particles.error();
     }

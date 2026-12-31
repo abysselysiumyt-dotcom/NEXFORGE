@@ -65,10 +65,13 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 
 ## Particles
 
-`type` is `glow`, `smoke`, `flame`, `spark` or `drop`, and is the only field that is needed.
+`type` is `glow`, `smoke`, `flame`, `spark`, `drop` or `picture`, and is the only field that is needed.
 
 | Field | Meaning | If left out |
 | --- | --- | --- |
+| `enabled` | Whether it makes particles at all | `true` |
+| `picture` | ID of the picture for the type `picture`. See [project-format.md](project-format.md) | Drawn like `glow` |
+| `columns`, `rows` | How many drawings the picture has side by side and below each other. Each particle shows them in turn during its life, from the top left | 1 |
 | `rate`, `burst` | New ones per second, and how many at once in the beginning | 40, 0 |
 | `duration`, `delay`, `repeat` | When it ends, or begins again if `repeat` is `true` | 2, 0, `true` |
 | `lifetime` | In seconds | 1.5 |
@@ -76,6 +79,7 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 | `speed`, `angle` | Along +Y, within a cone of so many degrees to each side | 1, 20 |
 | `gravity`, `drag`, `turbulence`, `orbit` | Metres per second squared, per second, metres per second, degrees per second | 0 |
 | `ground` | They land at a height of 0 | `false` |
+| `spin` | Degrees per second around its own middle | 0 |
 | `size_start`, `size_end`, `stretch` | In metres, and in seconds of their way | 0.15, 0.05, 0 |
 | `colour_start`, `colour_middle`, `colour_end` | Linear light | Orange |
 | `opacity`, `glow`, `additive` | `additive` is 0 for smoke, which covers, and 1 for light | 1 |
@@ -93,6 +97,12 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 | 6 | Foundation 0.1, step 10 | `shadows` of `clouds` |
 | 7 | Foundation 0.1, step 11 | Shapes of type `mesh` with `mesh`, `smooth` and `rounding` |
 | 8 | Foundation 0.1, step 12 | `particles` |
+| 9 | Foundation 0.1, step 12 | `enabled`, `picture`, `columns`, `rows` and `spin` of `particles`, and their type `picture` |
+
+## Effects
+
+An `.nfeffect` file is a scene in the same format with exactly one entity at the top and at least one
+with `particles`. It is copied into the scene when it is used, with new IDs.
 
 ## Changing the format
 

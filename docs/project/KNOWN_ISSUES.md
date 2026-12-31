@@ -89,6 +89,9 @@ These block a public launch, not development.
   it did not happen again. Ask whoever sees it on a real PC for the log file.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
   they move along instead of leaving a trail. They throw no shadows.
+- Size and opacity of particles change evenly over their life, and there are three colours. There are
+  no curves, no trails, no shapes of particles other than flat pictures, and they begin in a box.
+- An effect in a scene is a copy. Changing its template later does not change it.
 - Large particles show a hard line where they go into an object.
 - Objects hidden behind others are drawn as well. Different shapes and modeled ones each need
   their own draw call.

@@ -16,6 +16,8 @@ add_library(nexforge_studio_ui STATIC
   src/file_browser.cpp
   src/imgui_layer.cpp
   src/panels/console_panel.cpp
+  src/effect_previews.cpp
+  src/effect_source.cpp
   src/panels/effects_panel.cpp
   src/panels/files_panel.cpp
   src/panels/hierarchy_panel.cpp

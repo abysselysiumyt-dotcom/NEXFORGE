@@ -30,7 +30,9 @@ of step 12. The founder then put a new look and effects first.
 - Physics: fixed and moving objects, with Play, Pause, Step and Stop.
 - A Performance panel: where the time of a frame goes on the CPU and the GPU, and a speed test
   whose result can be copied.
-- The Nex Particle System, with nine ready-made effects such as fire, explosion and rain.
+- The Nex Particle System, with nine templates such as fire, explosion and rain. Effects of one's own
+  from any number of emitters, with pictures of one's own, kept as templates in the project. The
+  tiles show what each effect looks like.
 - Tabs for scene, modeling, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
@@ -44,6 +46,9 @@ Everything else. In particular: reflections of
 other objects, transparency, skeletons, scripting and plugins.
 
 ## Sessions
+
+**2026-12-31, fifteenth.** The founder asked for particles that users can make themselves, with
+templates and pictures of them, as in Unreal. Materials made of nodes come next.
 
 **2026-12-31, fourteenth.** The founder sent an anvil as the logo and a picture with new colours, and
 asked for tabs, a larger viewport, hierarchy and inspector at the right, the speed in the viewport,

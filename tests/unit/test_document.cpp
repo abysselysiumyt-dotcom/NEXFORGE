@@ -342,3 +342,38 @@ TEST_CASE("A new scene has a sky, and another one can be added in one step") {
     document.redo();
     CHECK(document.scene().children(document.scene().find(sky)).size() == 4);
 }
+
+TEST_CASE("An effect can be taken out of a scene and put into another, as a copy") {
+    Document document;
+    const EntityId fire = document.create_effect(scene::Effect::Fire, {4, 0, 2});
+    REQUIRE(document.rename(fire, "Torch").ok());
+    const std::string before = text(document);
+    const auto alone = document.extract(fire);
+    REQUIRE(alone.ok());
+    CHECK(text(document) == before);
+    CHECK(scene::check_effect(alone.value()).ok());
+    CHECK(alone.value().size() == 5);
+    const scene::Entity root = alone.value().children({}).front();
+    CHECK(alone.value().local(root).position == Vec3{0, 0, 0});
+
+    // Also from below another entity.
+    const EntityId smoke =
+        document.scene().id(document.scene().children(document.scene().find(fire)).front());
+    const auto part = document.extract(smoke);
+    REQUIRE(part.ok());
+    CHECK(part.value().size() == 1);
+
+    const std::size_t count = document.scene().size();
+    const EntityId copy = document.insert(alone.value(), {1, 2, 3});
+    CHECK(copy != fire);
+    CHECK(document.selection() == copy);
+    CHECK(document.undo_label() == "Create Torch");
+    CHECK(document.scene().size() == count + 5);
+    CHECK(document.scene().local(document.scene().find(copy)).position == Vec3{1, 2, 3});
+    // Twice, so all of them need IDs of their own.
+    CHECK(document.insert(alone.value(), {}) != copy);
+    document.undo();
+    document.undo();
+    CHECK(text(document) == before);
+    CHECK_FALSE(document.extract({}).ok());
+}

@@ -5,6 +5,7 @@
 #include "particle.glsl"
 #define ENVIRONMENT_SET 1
 #include "environment.glsl"
+layout(set = 2, binding = 0) uniform sampler2D picture;
 
 layout(location = 0) in vec2 in_point;
 layout(location = 1) in vec3 in_position;
@@ -33,15 +34,35 @@ float clumps(vec2 p) {
     return noise(p) * 0.55 + noise(p * 2.1 + 17.0) * 0.30 + noise(p * 4.3 + 41.0) * 0.15;
 }
 
+// The picture of a particle of this age. Fades from one part of the sheet to the next.
+vec4 from_sheet(uvec2 sheet, float age) {
+    const vec2 place = vec2(in_point.x, -in_point.y) * 0.5 + 0.5;
+    const uint last = sheet.x * sheet.y - 1u;
+    const float now = age * float(last + 1u);
+    const uint first = min(uint(now), last);
+    const uint second = min(first + 1u, last);
+    // Not over the edge, where the next part begins.
+    const vec2 half_point = 0.5 * vec2(sheet) / vec2(textureSize(picture, 0));
+    const vec2 inside = sheet == uvec2(1u) ? place : clamp(place, half_point, 1.0 - half_point);
+    const vec2 across = dFdx(place) / vec2(sheet);
+    const vec2 down = dFdy(place) / vec2(sheet);
+    const vec4 a = textureGrad(
+        picture, (vec2(first % sheet.x, first / sheet.x) + inside) / vec2(sheet), across, down);
+    const vec4 b = textureGrad(
+        picture, (vec2(second % sheet.x, second / sheet.x) + inside) / vec2(sheet), across, down);
+    return mix(a, b, fract(min(now, float(last))));
+}
+
 void main() {
     const Emitter e = emitters[constants.cascade];
     const View view = views[constants.view_index];
     const float away = length(in_point);
-    if (away >= 1.0 || in_colour.a <= 0.0) {
+    if ((away >= 1.0 && e.look.x != look_picture) || in_colour.a <= 0.0) {
         discard;
     }
     const float rim = 1.0 - away;
     float cover;
+    vec3 colour = in_colour.rgb;
     switch (e.look.x) {
     case look_smoke: {
         const float n = clumps(in_point * 1.6 + in_random.xy + in_random.z * 0.7);
@@ -62,6 +83,12 @@ void main() {
     case look_drop:
         cover = smoothstep(0.0, 0.45, rim);
         break;
+    case look_picture: {
+        const vec4 texel = from_sheet(e.look.zw, in_random.z);
+        cover = texel.a;
+        colour *= texel.rgb;
+        break;
+    }
     default:
         cover = rim * rim;
         break;
@@ -75,7 +102,7 @@ void main() {
         discard;
     }
 
-    vec3 light = in_colour.rgb * e.colour_start.w;
+    vec3 light = colour * e.colour_start.w;
     if (e.look.x == look_smoke || e.look.x == look_drop) {
         // Lit as if it were a ball.
         const vec3 to_eye = cross(in_right, in_up);

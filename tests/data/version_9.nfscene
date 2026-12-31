@@ -1,0 +1,30 @@
+{
+  "format": "nexforge-scene",
+  "version": 9,
+  "timeline": { "length": 5, "loop": true },
+  "entities": [
+    {
+      "id": "0b6e2f7a91b24e68a7c1d9e2f3b40517",
+      "name": "Stars",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1]
+    },
+    {
+      "id": "1c0c3f7a91b24e68a7c1d9e2f3b40518",
+      "name": "Emitter",
+      "parent": "0b6e2f7a91b24e68a7c1d9e2f3b40517",
+      "position": [0, 1, 0],
+      "rotation": [0, 0, 0, 1],
+      "scale": [1, 1, 1],
+      "particles": {
+        "type": "picture",
+        "enabled": false,
+        "picture": "2d0d3f7a91b24e68a7c1d9e2f3b40519",
+        "columns": 4,
+        "rows": 2,
+        "spin": 90
+      }
+    }
+  ]
+}

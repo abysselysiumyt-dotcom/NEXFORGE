@@ -5,7 +5,7 @@ Last updated: 2026-12-31. Add a row when you test another configuration. Do not 
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (201 cases), GPU (80), window (4) and
+All with warnings as errors. "All" means the unit (205 cases), GPU (83), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |

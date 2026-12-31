@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "effect_previews.hpp"
 #include "nexforge/core/log.hpp"
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
@@ -66,9 +67,10 @@ class HierarchyPanel {
     std::function<void(Document&)> change_;
 };
 
-/// What the inspector shows about models.
+/// What the inspector shows about models and pictures.
 struct ModelFiles {
     ModelCache& models;
+    PictureCache& pictures;
     const project::AssetLibrary* library; ///< Null without a project.
 };
 
@@ -76,17 +78,30 @@ class InspectorPanel {
   public:
     void draw(Document& document, const ModelFiles& files, ViewportPanel& viewport);
 
+    /// The user wants a picture for the particles of an entity.
+    struct PictureWish {
+        scene::EntityId entity;
+        std::filesystem::path file; ///< In the project. Empty: import one first.
+    };
+    /// Gives each one once.
+    [[nodiscard]] std::optional<PictureWish> take_picture_wish() {
+        return std::exchange(picture_wish_, std::nullopt);
+    }
+
   private:
     void draw_transform(Document& document, scene::Entity entity);
     void draw_shape(Document& document, scene::Entity entity, ViewportPanel& viewport);
     void draw_light(Document& document, scene::Entity entity);
     /// Sky, clouds and fog.
     void draw_sky(Document& document, scene::Entity entity);
-    void draw_particles(Document& document, scene::Entity entity);
+    void draw_particles(Document& document, scene::Entity entity, const ModelFiles& files);
+    /// Returns whether the picture was removed.
+    bool draw_picture_choice(const scene::ParticlesComponent& particles, const ModelFiles& files);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
     void draw_add_button(Document& document, scene::Entity entity);
 
+    std::optional<PictureWish> picture_wish_;
     scene::EntityId edited_;
     std::string name_;
     /// The angles as the user typed them, and the rotation that they gave. Many angles
@@ -119,12 +134,13 @@ class FilesPanel {
   public:
     /// What the user wants done with a file.
     struct Request {
-        enum class Kind { OpenScene, SetStartScene, AddModel, ImportModel } kind;
+        enum class Kind { OpenScene, SetStartScene, AddModel, AddEffect, ImportModel } kind;
         std::filesystem::path file; ///< Empty for ImportModel.
     };
 
     /// `project` is null when none is open.
-    [[nodiscard]] std::optional<Request> draw(const project::Project* project);
+    [[nodiscard]] std::optional<Request> draw(const project::Project* project,
+                                              EffectPreviews& previews);
     /// Shows new files right away instead of within a second.
     void refresh() { seconds_until_scan_ = 0.0F; }
     /// Goes to a folder of the project.
@@ -142,11 +158,14 @@ class FilesPanel {
         bool is_folder = false;
         bool is_scene = false;
         bool is_model = false;
+        bool is_effect = false;
+        bool is_picture = false;
+        std::uint64_t version = 0; ///< Of an effect.
     };
     void scan(const project::Project& project);
     void draw_path(const project::Project& project);
     /// Returns whether the item was double-clicked.
-    bool draw_tile(const Item& item, bool is_start, float width);
+    bool draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews);
     void draw_new_dialog(const project::Project& project);
 
     std::filesystem::path root_;
@@ -158,15 +177,6 @@ class FilesPanel {
     bool open_new_dialog_ = false;
     std::string new_name_;
     std::string problem_;
-};
-
-/// The ready-made effects of the Nex Particle System.
-class EffectsPanel {
-  public:
-    struct Request {
-        std::optional<scene::Effect> effect = {}; ///< To add. Nothing means: begin again.
-    };
-    [[nodiscard]] std::optional<Request> draw();
 };
 
 /// Drags a model file, given as UTF-8 text.
@@ -184,9 +194,10 @@ class ViewportPanel {
     /// With `playing`, only the camera can be used.
     [[nodiscard]] Status draw(Document& document, bool playing);
 
-    /// A model file that the user let go over the picture.
+    /// A model file or an effect that the user let go over the picture.
     struct Drop {
-        std::filesystem::path file;
+        std::filesystem::path file; ///< Of a model. Empty if it is an effect.
+        std::string effect;         ///< The key of an EffectSource.
         Vec3 place;
     };
     /// Gives each one once.

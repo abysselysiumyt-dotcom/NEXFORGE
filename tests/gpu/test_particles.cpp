@@ -193,3 +193,71 @@ TEST_CASE("Every ready-made effect shows something, and moves") {
     }
     check_no_validation_messages(*renderer);
 }
+
+TEST_CASE("Particles show a picture, and a sheet of them one after the other") {
+    Stage stage;
+    // Four parts: red, green, blue, and one that cannot be seen.
+    Image sheet{64, 64, {}};
+    for (std::uint32_t y = 0; y < 64; ++y) {
+        for (std::uint32_t x = 0; x < 64; ++x) {
+            const std::uint32_t part = (x < 32 ? 0U : 1U) + (y < 32 ? 0U : 2U);
+            for (std::uint32_t channel = 0; channel < 3; ++channel) {
+                sheet.pixels.push_back(part == channel ? 255 : 0);
+            }
+            sheet.pixels.push_back(part == 3 ? 0 : 255);
+        }
+    }
+    const auto texture = stage.renderer->create_texture(sheet, {.srgb = true, .mipmaps = true});
+    REQUIRE(texture.ok());
+    ray::ParticleEmitter e = still(ray::ParticleLook::Picture);
+    e.picture = texture.value();
+    stage.emitters = {e};
+    const auto strongest = [](std::array<std::uint8_t, 4> p) {
+        return static_cast<int>(std::max_element(p.begin(), p.begin() + 3) - p.begin());
+    };
+    // As a whole, the right way round.
+    const Image whole = stage.capture();
+    CHECK(strongest(whole.at(92, 92)) == 0);
+    CHECK(strongest(whole.at(108, 92)) == 1);
+    CHECK(strongest(whole.at(92, 108)) == 2);
+    CHECK(whole.at(85, 85)[0] > 100); // Up to the corners, unlike the round ones.
+    CHECK(bright(whole).count > 500);
+
+    stage.emitters[0].columns = 2;
+    stage.emitters[0].rows = 2;
+    for (int part = 0; part < 3; ++part) {
+        CAPTURE(part);
+        stage.emitters[0].time = 2.0 * (0.25 * part + 0.04);
+        const Image image = stage.capture();
+        for (const auto& [x, y] : {std::pair{90U, 90U}, {110U, 90U}, {90U, 110U}, {110U, 110U}}) {
+            CHECK(strongest(image.at(x, y)) == part);
+        }
+    }
+
+    // Turned, it reaches farther out, and the corners of the upright one are empty.
+    stage.emitters[0] = e;
+    stage.emitters[0].spin = 1.0F;
+    CHECK(stage.capture().pixels != whole.pixels);
+
+    // Without the picture, a glow takes its place.
+    REQUIRE(stage.renderer->destroy_texture(texture.value()).ok());
+    stage.emitters = {e};
+    const Image glow = stage.capture();
+    CHECK(bright(glow).count > 60);
+    CHECK(bright(glow).count < bright(whole).count);
+    check_no_validation_messages(*stage.renderer);
+}
+
+TEST_CASE("Emitters that are switched off are not drawn") {
+    const auto renderer = make_renderer();
+    auto scenes = SceneRenderer::create(*renderer);
+    REQUIRE(scenes.ok());
+    scene::Scene scene;
+    const scene::Entity fire = scene::add_effect(scene, scene::Effect::Fire, {});
+    CHECK(scenes.value()->collect(scene, 0.0F, 1.0).particles.size() == 3);
+    const scene::Entity first = scene::emitters_in(scene, fire).front();
+    scene::Components components = scene.components(first);
+    components.particles->enabled = false;
+    REQUIRE(scene.set_components(first, components).ok());
+    CHECK(scenes.value()->collect(scene, 0.0F, 1.0).particles.size() == 2);
+}

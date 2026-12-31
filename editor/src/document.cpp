@@ -245,12 +245,33 @@ EntityId Document::create_sky() {
 
 EntityId Document::create_effect(scene::Effect effect, Vec3 place) {
     scene::Scene made;
-    Subtree subtree = Subtree::copy_from(made, scene::add_effect(made, effect, place));
+    scene::add_effect(made, effect, {});
+    return insert(made, place);
+}
+
+EntityId Document::insert(const scene::Scene& from, Vec3 place) {
+    NF_VERIFY(!from.children({}).empty(), "there is nothing to insert");
+    const Entity root = from.children({}).front();
+    Subtree subtree = Subtree::copy_from(from, root);
+    subtree.renew_ids();
+    subtree.place_at(place);
     subtree.set_index(scene_.children({}).size());
     const EntityId id = subtree.root();
-    execute(
-        make_create_command(std::string("Create ") + scene::name_of(effect), std::move(subtree)));
+    execute(make_create_command("Create " + from.name(root), std::move(subtree)));
     return id;
+}
+
+Result<scene::Scene> Document::extract(EntityId id) const {
+    const auto entity = find(id);
+    if (!entity) {
+        return entity.error();
+    }
+    Subtree subtree = Subtree::copy_from(scene_, entity.value());
+    subtree.place_at({});
+    subtree.set_index(0);
+    scene::Scene alone;
+    subtree.add_to(alone);
+    return alone;
 }
 
 Result<EntityId> Document::duplicate(EntityId id) {

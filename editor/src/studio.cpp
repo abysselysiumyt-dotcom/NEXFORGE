@@ -8,7 +8,9 @@
 #include "nexforge/editor/recovery.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/platform/system.hpp"
+#include "nexforge/scene/scene_file.hpp"
 #include "nexforge/scene_physics/scene_player.hpp"
+#include "panels/effects_panel.hpp"
 #include "panels/panels.hpp"
 #include "panels/performance_panel.hpp"
 #include "panels/timeline_panel.hpp"
@@ -54,12 +56,14 @@ void report_visibly(const Status& status) {
 
 class Studio::Impl {
   public:
-    Impl(const StudioDesc& desc, std::unique_ptr<SceneRenderer> scene_renderer)
+    Impl(const StudioDesc& desc, std::unique_ptr<SceneRenderer> scene_renderer,
+         std::unique_ptr<EffectPreviews> previews)
         : imgui_(*desc.renderer, desc.window, desc.layout_file, desc.scale),
-          scene_renderer_(std::move(scene_renderer)), console_(desc.log),
-          viewport_(*desc.renderer, scene_renderer_->models()), renderer_(*desc.renderer),
-          layout_file_(desc.layout_file), settings_folder_(desc.settings_folder),
-          recovery_interval_(desc.recovery_interval), showing_start_(desc.start_screen) {
+          scene_renderer_(std::move(scene_renderer)), previews_(std::move(previews)),
+          console_(desc.log), viewport_(*desc.renderer, scene_renderer_->models()),
+          renderer_(*desc.renderer), layout_file_(desc.layout_file),
+          settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
+          showing_start_(desc.start_screen) {
         switch (desc.renderer->gpu().type) {
         case ray::GpuType::Discrete:
             viewport_.quality = PictureQuality::Best;
@@ -117,8 +121,8 @@ class Studio::Impl {
     [[nodiscard]] bool should_close() const { return should_close_; }
     [[nodiscard]] bool animating() const {
         return viewport_.flying() || (player_ && !paused_) || timeline_.previewing() ||
-               test_.running() || (effects_running_ && !showing_start_) ||
-               (performance_.visible() && !showing_start_);
+               test_.running() || (previews_->busy() && !showing_start_) ||
+               (effects_running_ && !showing_start_) || (performance_.visible() && !showing_start_);
     }
     [[nodiscard]] bool playing() const { return player_ != nullptr; }
     [[nodiscard]] const scene::Scene& shown_scene() const {
@@ -194,7 +198,18 @@ class Studio::Impl {
     [[nodiscard]] Status add_model(const std::filesystem::path& file, Vec3 place);
     /// Copies a model into the project, and puts it into the scene.
     [[nodiscard]] Status import_model(const std::filesystem::path& file);
-    void show_import_dialog();
+    void show_import_dialog(FileBrowser::Mode mode = FileBrowser::Mode::Model);
+    /// Gives a picture of the project to the particles of an entity.
+    [[nodiscard]] Status use_picture(scene::EntityId entity, const std::filesystem::path& file);
+    /// Copies it into the project first.
+    [[nodiscard]] Status import_picture(const std::filesystem::path& file);
+    /// Where the effects of the project are. Empty without a project.
+    [[nodiscard]] std::filesystem::path effects_folder() const {
+        return project_ ? project_->folder() / "effects" : std::filesystem::path{};
+    }
+    [[nodiscard]] Status add_effect(const EffectSource& source, Vec3 place);
+    [[nodiscard]] Status save_effect(const std::string& name);
+    void draw_effects();
     void update_recovery(float seconds);
     void recover(const Recovery::Found& found);
     void draw_start_screen();
@@ -216,6 +231,7 @@ class Studio::Impl {
 
     ImGuiLayer imgui_;
     std::unique_ptr<SceneRenderer> scene_renderer_;
+    std::unique_ptr<EffectPreviews> previews_;
     Document document_;
     HierarchyPanel hierarchy_;
     InspectorPanel inspector_;
@@ -226,6 +242,8 @@ class Studio::Impl {
     PerformancePanel performance_;
     FilesPanel files_;
     EffectsPanel effects_;
+    EmittersPanel emitters_;
+    scene::EntityId picture_for_; ///< Gets the picture that is being imported.
     FileBrowser file_browser_;
     StartScreen start_screen_;
 
@@ -269,7 +287,7 @@ class Studio::Impl {
     Action after_save_; ///< To do once the document was saved.
     bool reset_layout_ = false;
     bool should_close_ = false;
-    std::array<ray::OffscreenView, 1> views_;
+    std::vector<ray::OffscreenView> views_;
 };
 
 void Studio::Impl::measure(float seconds) {
@@ -473,8 +491,18 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         if (workspace_ != Game) {
             ImGui::BeginDisabled(playing());
             hierarchy_.draw(document_);
-            inspector_.draw(document_, {scene_renderer_->models(), assets_ ? &*assets_ : nullptr},
+            inspector_.draw(document_,
+                            {scene_renderer_->models(), scene_renderer_->pictures(),
+                             assets_ ? &*assets_ : nullptr},
                             viewport_);
+            if (const auto wish = inspector_.take_picture_wish(); wish && !player_) {
+                if (wish->file.empty()) {
+                    picture_for_ = wish->entity;
+                    show_import_dialog(FileBrowser::Mode::Picture);
+                } else {
+                    report_visibly(use_picture(wish->entity, wish->file));
+                }
+            }
             ImGui::EndDisabled();
         }
         // In the order of their tabs.
@@ -482,14 +510,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
             draw_files();
         }
         if (working_on({Effects})) {
-            if (const auto wanted = effects_.draw(); wanted && !player_) {
-                effect_time_ = 0.0; // So that one sees it from the beginning.
-                if (wanted->effect) {
-                    Vec3 place = viewport_.middle(document_.scene());
-                    place.y = std::max(place.y, 0.0F);
-                    document_.create_effect(*wanted->effect, place);
-                }
-            }
+            draw_effects();
         }
         if (working_on({Scene, Animation, Effects})) {
             timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
@@ -518,7 +539,9 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
             }
         }
         if (const auto drop = viewport_.take_drop()) {
-            report_visibly(add_model(drop->file, drop->place));
+            const auto effect = EffectSource::from_key(drop->effect);
+            report_visibly(effect ? add_effect(*effect, drop->place)
+                                  : add_model(drop->file, drop->place));
         }
         draw_file_browser();
         draw_status_bar();
@@ -555,6 +578,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     // Effects have a clock of their own, since a fire that stands still says little.
     const bool own_time = !player_ && !timeline_.previewing() && viewport_.live_effects;
     const double effects_shown = own_time ? effect_time_ : static_cast<double>(seconds_shown);
+    views_.clear();
     const SceneRenderer::Picture picture =
         scene_renderer_->collect(shown_scene(), seconds_shown, effects_shown);
     effects_running_ = own_time && !picture.particles.empty();
@@ -562,9 +586,10 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         effect_time_ += static_cast<double>(std::min(seconds, 0.25F));
     }
     if (const auto view = viewport_.view(picture)) {
-        views_[0] = *view;
-        input.offscreen_views = views_;
+        views_.push_back(*view); // Always the first one.
     }
+    previews_->collect(seconds, views_);
+    input.offscreen_views = views_;
     measured_[Stage::Scene] = milliseconds_since(scene_start);
     return input;
 }
@@ -638,14 +663,21 @@ void Studio::Impl::use_project(project::Project project) {
     log::info("studio", "Project {} in {}", project.name(), display_path(project.folder()));
     project_ = std::move(project);
     assets_.emplace(project_->folder());
-    scene_renderer_->models().set_finder([this](AssetId id) { return assets_->find(id); });
+    const auto finder = [this](AssetId id) { return assets_->find(id); };
+    for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
+        scenes->models().set_finder(finder);
+        scenes->pictures().set_finder(finder);
+    }
     settings_.add_recent(project_->folder());
     save_settings();
     files_.refresh();
 }
 
 void Studio::Impl::close_project() {
-    scene_renderer_->models().set_finder(nullptr);
+    for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
+        scenes->models().set_finder(nullptr);
+        scenes->pictures().set_finder(nullptr);
+    }
     assets_.reset();
     project_.reset();
 }
@@ -655,7 +687,10 @@ void Studio::Impl::update_assets(float seconds) {
     if (assets_ && seconds_since_scan_ >= 2.0F && !ImGui::IsAnyItemActive()) {
         seconds_since_scan_ = 0.0F;
         assets_->scan();
-        scene_renderer_->models().refresh();
+        for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
+            scenes->models().refresh();
+            scenes->pictures().refresh();
+        }
     }
 }
 
@@ -864,7 +899,140 @@ Status Studio::Impl::import_model(const std::filesystem::path& file) {
     return add_model(copy.value(), viewport_.middle(document_.scene()));
 }
 
-void Studio::Impl::show_import_dialog() {
+Status Studio::Impl::use_picture(scene::EntityId id, const std::filesystem::path& file) {
+    if (!assets_) {
+        return make_error(ErrorCode::NotFound, "Pictures need a project. See File > Projects.");
+    }
+    const scene::Entity entity = document_.scene().find(id);
+    if (entity == scene::Entity{} || !document_.scene().components(entity).particles) {
+        return make_error(ErrorCode::NotFound, "The particles for this picture are gone.");
+    }
+    const auto asset = assets_->id_of(file);
+    if (!asset) {
+        return asset.error();
+    }
+    PictureCache& pictures = scene_renderer_->pictures();
+    pictures.refresh();
+    if (pictures.get(asset.value()) == nullptr) {
+        return make_error(ErrorCode::InvalidArgument, "{}", pictures.problem(asset.value()));
+    }
+    scene::Components components = document_.scene().components(entity);
+    components.particles->look = scene::ParticlesComponent::Look::Picture;
+    components.particles->picture = asset.value();
+    return document_.set_components(id, components);
+}
+
+Status Studio::Impl::import_picture(const std::filesystem::path& file) {
+    if (!assets_) {
+        return make_error(ErrorCode::NotFound, "Pictures need a project. See File > Projects.");
+    }
+    const auto copy = assets_->import(file);
+    if (!copy) {
+        return copy.error();
+    }
+    const Status used = use_picture(picture_for_, copy.value());
+    if (!used) { // Nothing useless stays in the project.
+        std::error_code ignored;
+        std::filesystem::remove(copy.value(), ignored);
+        std::filesystem::path record = copy.value();
+        record += project::asset_file_extension;
+        std::filesystem::remove(record, ignored);
+        return used;
+    }
+    assets_->scan(); // So that it is in the list right away.
+    files_.refresh();
+    log::info("studio", "Imported {}", display_path(copy.value().filename()));
+    return {};
+}
+
+Status Studio::Impl::add_effect(const EffectSource& source, Vec3 place) {
+    if (player_) {
+        return make_error(ErrorCode::InvalidArgument, "Stop playing before you add an effect.");
+    }
+    const auto effect = source.load();
+    if (!effect) {
+        return effect.error();
+    }
+    place.y = std::max(place.y, 0.0F);
+    document_.insert(effect.value(), place);
+    effect_time_ = 0.0; // So that one sees it from the beginning.
+    return {};
+}
+
+Status Studio::Impl::save_effect(const std::string& name) {
+    const scene::Entity effect =
+        scene::effect_around(document_.scene(), document_.scene().find(document_.selection()));
+    if (effect == scene::Entity{} || !project_) {
+        return make_error(ErrorCode::NotFound, "Select an effect of an open project first.");
+    }
+    auto alone = document_.extract(document_.scene().id(effect));
+    if (!alone) {
+        return alone.error();
+    }
+    // Whoever uses it finds it in the scene under the name of the template.
+    alone.value().set_name(alone.value().children({}).front(), name);
+    std::error_code error;
+    std::filesystem::create_directories(effects_folder(), error);
+    const auto file =
+        effects_folder() / path_from_utf8(name + std::string(scene::effect_file_extension));
+    NF_RETURN_IF_ERROR(scene::save_scene(alone.value(), file));
+    log::info("studio", "Saved the template {}", name);
+    effects_.rescan();
+    files_.refresh();
+    return {};
+}
+
+void Studio::Impl::draw_effects() {
+    std::optional<std::string> selected;
+    const scene::Entity effect =
+        scene::effect_around(document_.scene(), document_.scene().find(document_.selection()));
+    if (effect != scene::Entity{}) {
+        selected = document_.scene().name(effect);
+    }
+    const auto wanted = effects_.draw(*previews_, effects_folder(), selected);
+    ImGui::BeginDisabled(playing());
+    if (emitters_.draw(document_, *previews_)) {
+        effect_time_ = 0.0;
+    }
+    ImGui::EndDisabled();
+    if (!wanted) {
+        return;
+    }
+    using Kind = EffectsPanel::Request::Kind;
+    switch (wanted->kind) {
+    case Kind::Restart:
+        effect_time_ = 0.0;
+        break;
+    case Kind::New:
+        if (!player_) {
+            scene::Scene made;
+            scene::add_empty_effect(made);
+            Vec3 place = viewport_.middle(document_.scene());
+            place.y = std::max(place.y, 0.0F);
+            document_.insert(made, place);
+            effect_time_ = 0.0;
+        }
+        break;
+    case Kind::Add:
+        report_visibly(add_effect(wanted->source, viewport_.middle(document_.scene())));
+        break;
+    case Kind::Save:
+        report_visibly(save_effect(wanted->name));
+        break;
+    case Kind::Delete: {
+        std::error_code error;
+        if (!std::filesystem::remove(wanted->source.file, error)) {
+            report_visibly(
+                make_error(ErrorCode::Io, "Cannot delete '{}'", display_path(wanted->source.file)));
+        }
+        effects_.rescan();
+        files_.refresh();
+        break;
+    }
+    }
+}
+
+void Studio::Impl::show_import_dialog(FileBrowser::Mode mode) {
     std::error_code error;
     if (last_import_folder_.empty()) {
         if (const auto home = platform::home_directory()) {
@@ -873,7 +1041,7 @@ void Studio::Impl::show_import_dialog() {
                 std::filesystem::is_directory(downloads, error) ? downloads : home.value();
         }
     }
-    file_browser_.show(FileBrowser::Mode::Model, last_import_folder_);
+    file_browser_.show(mode, last_import_folder_);
 }
 
 void Studio::Impl::watch_speed(float seconds) {
@@ -936,7 +1104,7 @@ void Studio::Impl::draw_files() {
         console != nullptr && console->DockId != 0) {
         ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
     }
-    const auto wanted = files_.draw(project());
+    const auto wanted = files_.draw(project(), *previews_);
     if (!wanted) {
         return;
     }
@@ -944,6 +1112,9 @@ void Studio::Impl::draw_files() {
         show_import_dialog();
     } else if (wanted->kind == FilesPanel::Request::Kind::AddModel) {
         report_visibly(add_model(wanted->file, viewport_.middle(document_.scene())));
+    } else if (wanted->kind == FilesPanel::Request::Kind::AddEffect) {
+        report_visibly(
+            add_effect({std::nullopt, wanted->file}, viewport_.middle(document_.scene())));
     } else if (wanted->kind == FilesPanel::Request::Kind::OpenScene) {
         request([this, file = wanted->file] { report(open_scene(file)); });
     } else if (const auto inner = project_->inner_path(wanted->file)) {
@@ -1349,9 +1520,16 @@ void Studio::Impl::draw_layout() {
             ImGui::DockBuilderDockWindow("Inspector", lower);
         }
         if (working_on({Scene, Animation, Effects})) {
-            const float height = workspace_ == Animation ? 0.34F : 0.25F;
-            const ImGuiID bottom =
+            const float height = workspace_ == Animation ? 0.34F
+                                 : workspace_ == Effects ? 0.31F
+                                                         : 0.25F;
+            ImGuiID bottom =
                 ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, height, nullptr, &centre);
+            if (workspace_ == Effects) { // What there is, beside what the chosen one is made of.
+                const ImGuiID beside =
+                    ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.46F, nullptr, &bottom);
+                ImGui::DockBuilderDockWindow("Emitters", beside);
+            }
             if (workspace_ == Scene) {
                 for (const char* panel : {"Project", "Timeline", "Console", "Performance"}) {
                     ImGui::DockBuilderDockWindow(panel, bottom);
@@ -1430,6 +1608,9 @@ void Studio::Impl::draw_file_browser() {
         } else if (file_browser_.mode() == FileBrowser::Mode::Model) {
             last_import_folder_ = file->parent_path();
             report_visibly(import_model(*file));
+        } else if (file_browser_.mode() == FileBrowser::Mode::Picture) {
+            last_import_folder_ = file->parent_path();
+            report_visibly(import_picture(*file));
         } else {
             report(open_scene(*file));
         }
@@ -1447,8 +1628,12 @@ Result<std::unique_ptr<Studio>> Studio::create(const StudioDesc& desc) {
     if (!scene_renderer) {
         return scene_renderer.error();
     }
-    return std::unique_ptr<Studio>(
-        new Studio(std::make_unique<Impl>(desc, std::move(scene_renderer).value())));
+    auto previews = EffectPreviews::create(*desc.renderer);
+    if (!previews) {
+        return previews.error();
+    }
+    return std::unique_ptr<Studio>(new Studio(std::make_unique<Impl>(
+        desc, std::move(scene_renderer).value(), std::move(previews).value())));
 }
 
 void Studio::on_event(const platform::Event& event) { impl_->on_event(event); }

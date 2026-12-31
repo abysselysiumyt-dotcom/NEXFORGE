@@ -174,11 +174,12 @@ struct DrawItem {
 
 /// What single particles look like.
 enum class ParticleLook {
-    Glow,  ///< A soft light.
-    Smoke, ///< A cloud, in the light of the scene.
-    Flame, ///< Tongues of fire.
-    Spark, ///< Bright and small.
-    Drop,  ///< Water or snow, in the light of the scene.
+    Glow,    ///< A soft light.
+    Smoke,   ///< A cloud, in the light of the scene.
+    Flame,   ///< Tongues of fire.
+    Spark,   ///< Bright and small.
+    Drop,    ///< Water or snow, in the light of the scene.
+    Picture, ///< One of your own. A glow if there is none.
 };
 
 /// Makes many small pictures that fly around. Everything follows from the time, so the same
@@ -218,6 +219,13 @@ struct ParticleEmitter {
     float opacity = 1.0F;
     float glow = 0.0F;     ///< How much light of their colour they give off.
     float additive = 0.0F; ///< 0 covers what is behind, 1 only adds light, like fire.
+    float spin = 0.0F;     ///< At most, in radians per second. Then they also begin turned.
+    /// For ParticleLook::Picture. It is multiplied with the colours.
+    TextureHandle picture = {};
+    /// A picture can hold several, in rows from the top left. Particles show them one after the
+    /// other during their life.
+    std::uint32_t columns = 1;
+    std::uint32_t rows = 1;
 };
 
 /// Draws a scene into a texture, which the interface can then show.

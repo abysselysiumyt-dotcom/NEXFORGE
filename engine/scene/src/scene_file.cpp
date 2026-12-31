@@ -48,7 +48,8 @@ constexpr std::array look_names{LookName{ParticlesComponent::Look::Glow, "glow"}
                                 LookName{ParticlesComponent::Look::Smoke, "smoke"},
                                 LookName{ParticlesComponent::Look::Flame, "flame"},
                                 LookName{ParticlesComponent::Look::Spark, "spark"},
-                                LookName{ParticlesComponent::Look::Drop, "drop"}};
+                                LookName{ParticlesComponent::Look::Drop, "drop"},
+                                LookName{ParticlesComponent::Look::Picture, "picture"}};
 struct EasingName {
     Easing easing;
     std::string_view name;
@@ -127,8 +128,12 @@ std::string text_of(const geometry::PolyMesh& mesh) {
 std::string text_of(const ParticlesComponent& particles) {
     const auto look = std::ranges::find(look_names, particles.look, &LookName::look);
     std::string text = std::format("{{\n        \"type\": \"{}\"", look->name);
-    text += std::format(",\n        \"repeat\": {},\n        \"ground\": {}", particles.repeat,
-                        particles.ground);
+    text +=
+        std::format(",\n        \"enabled\": {},\n        \"repeat\": {},\n        \"ground\": {}",
+                    particles.enabled, particles.repeat, particles.ground);
+    if (particles.picture) {
+        text += std::format(",\n        \"picture\": \"{}\"", particles.picture->to_string());
+    }
     text += std::format(",\n        \"area\": {}", text_of(particles.area));
     for (const ParticleColour& colour : particle_colours()) {
         text += std::format(",\n        \"{}\": {}", colour.name, text_of(particles.*colour.value));
@@ -325,6 +330,7 @@ Status read_particles(const Json& object, const std::string& where, Components& 
     for (const auto& [key, value] : found->items()) {
         const std::string_view name = key;
         if (name != "type" && name != "repeat" && name != "ground" && name != "area" &&
+            name != "enabled" && name != "picture" &&
             std::ranges::find(particle_numbers(), name, &ParticleNumber::name) ==
                 particle_numbers().end() &&
             std::ranges::find(particle_colours(), name, &ParticleColour::name) ==
@@ -334,10 +340,19 @@ Status read_particles(const Json& object, const std::string& where, Components& 
     }
     const LookName* look = find_type(*found, look_names);
     if (look == nullptr) {
-        return problem(place + ".type", R"(should be "glow", "smoke", "flame", "spark" or "drop")");
+        return problem(place + ".type",
+                       R"(should be "glow", "smoke", "flame", "spark", "drop" or "picture")");
     }
     ParticlesComponent& particles = out.particles.emplace();
     particles.look = look->look;
+    if (found->contains("picture")) {
+        const auto id = read_id<AssetId>(*found, "picture", place);
+        if (!id) {
+            return id.error();
+        }
+        particles.picture = id.value();
+    }
+    NF_RETURN_IF_ERROR(read_flag(*found, "enabled", place, particles.enabled));
     NF_RETURN_IF_ERROR(read_flag(*found, "repeat", place, particles.repeat));
     NF_RETURN_IF_ERROR(read_flag(*found, "ground", place, particles.ground));
     NF_RETURN_IF_ERROR(read_numbers(*found, "area", place,

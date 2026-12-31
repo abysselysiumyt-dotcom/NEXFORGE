@@ -988,8 +988,8 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     const auto view = [&] {
         const auto input = session.studio->frame(session.extent, 0.1F);
         REQUIRE(input.ok());
-        REQUIRE(input.value().offscreen_views.size() == 1);
-        return input.value().offscreen_views[0];
+        REQUIRE(!input.value().offscreen_views.empty());
+        return input.value().offscreen_views[0]; // The others are pictures of effects.
     };
     const Mat4 before = view().view_projection;
     CHECK(view().grid_eye.has_value());
@@ -1004,12 +1004,14 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     session.press({Key::F8});
     CHECK(session.studio->animating());
     click(565.0F, 18.0F);
+    session.frames(8);
     CHECK_FALSE(session.studio->animating());
     click(290.0F, 18.0F);
     CHECK(session.studio->animating());
     click(40.0F, 597.0F); // The tab of the project.
     CHECK_FALSE(session.studio->animating());
     click(565.0F, 18.0F);
+    session.frames(8); // The pictures of the templates are drawn.
     click(290.0F, 18.0F);
     CHECK_FALSE(session.studio->animating());
 
@@ -1018,7 +1020,20 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     session.press({Key::F8}); // Goes to where that panel is.
     CHECK(session.studio->animating());
     click(565.0F, 18.0F);
+    session.frames(8);
     CHECK_FALSE(session.studio->animating());
+    const auto window = session.studio->frame(session.extent, 0.1F);
+    REQUIRE(window.ok());
+    const auto image = session.renderer->render_and_capture(window.value());
+    REQUIRE(image.ok());
+    int glowing = 0; // The picture of the fire.
+    for (std::uint32_t y = 640; y < 725; ++y) {
+        for (std::uint32_t x = 16; x < 116; ++x) {
+            const auto p = image.value()->at(x, y);
+            glowing += p[0] > 180 && p[0] > p[2] + 60 ? 1 : 0;
+        }
+    }
+    CHECK(glowing > 40);
     click(56.0F, 690.0F); // Fire.
     CHECK(session.entity_count() == entities + 5);
     CHECK(session.document().undo_label() == "Create Fire");
@@ -1027,6 +1042,7 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     const double time = view().particles[0].time;
     session.frames(6);
     CHECK(view().particles[0].time > time + 0.09);
+    session.studio->on_event(platform::MouseMoved{560.0F, 300.0F}); // Or its picture moves.
     session.press({Key::LeftControl, Key::Z});
     CHECK(session.entity_count() == entities);
     CHECK(view().particles.empty());
@@ -1045,6 +1061,56 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     session.press({Key::Enter});
     CHECK(session.document().can_undo());
     CHECK(session.entity_count() == entities);
-    CHECK(std::filesystem::exists(folder.path / "layout-effects.ini"));
+    CHECK(std::filesystem::exists(folder.path / "layout-effects-2.ini"));
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("An effect of one's own is built, kept as a template, and used again") {
+    const TemporaryFolder folder("nexforge_own_effect");
+    REQUIRE(project::Project::create(folder.path / "Game", "Game").ok());
+    Session session;
+    REQUIRE(session.studio->open(folder.path / "Game").ok());
+    const auto click = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(2);
+        for (const bool pressed : {true, false}) {
+            session.studio->on_event(
+                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+            session.frames(1);
+        }
+        session.frames(4);
+    };
+    const scene::Scene& scene = session.document().scene();
+    const std::size_t entities = scene.size();
+    click(565.0F, 18.0F); // Effects.
+    click(60.0F, 593.0F); // New effect.
+    REQUIRE(scene.size() == entities + 2);
+    const scene::EntityId effect = session.document().selection();
+    CHECK(scene.name(scene.find(effect)) == "New Effect");
+    // Something that shows later whether it is really this one.
+    const auto emitter = scene::emitters_in(scene, scene.find(effect)).front();
+    scene::Components components = scene.components(emitter);
+    components.particles->rate = 123.0F;
+    REQUIRE(session.document().set_components(scene.id(emitter), components).ok());
+
+    click(200.0F, 593.0F); // Save as template.
+    session.type("Star dust");
+    session.press({Key::Enter});
+    const auto file = folder.path / "Game" / "effects" / "Star dust.nfeffect";
+    REQUIRE(std::filesystem::exists(file));
+
+    session.frames(8);
+    click(60.0F, 690.0F); // One's own come first.
+    REQUIRE(scene.size() == entities + 4);
+    const scene::Entity copy = scene.find(session.document().selection());
+    CHECK(scene.id(copy) != effect);
+    CHECK(scene.name(copy) == "Star dust");
+    CHECK(scene.components(scene::emitters_in(scene, copy).front()).particles->rate == 123.0F);
+
+    // A damaged file is a message, and nothing else.
+    REQUIRE(write_file_atomic(file, "{").ok());
+    session.frames(70);
+    click(60.0F, 690.0F);
+    CHECK(scene.size() == entities + 4);
     check_no_validation_messages(*session.renderer);
 }

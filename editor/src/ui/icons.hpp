@@ -107,5 +107,8 @@ inline constexpr const char* restart = "\xEE\x85\x88";    // rotate-ccw
 inline constexpr const char* smoke = "\xEE\x88\x97";      // cloudy
 inline constexpr const char* snow = "\xEE\x85\xA5";       // snowflake
 inline constexpr const char* spark = "\xEE\x86\xB4";      // zap
+inline constexpr const char* visible = "\xEE\x82\xBA";    // eye
+inline constexpr const char* hidden = "\xEE\x82\xBB";     // eye-off
+inline constexpr const char* more = "\xEE\x82\xB6";       // ellipsis
 
 } // namespace nf::editor::icon

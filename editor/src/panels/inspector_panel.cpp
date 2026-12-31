@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "imgui_layer.hpp"
 #include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/sky.hpp"
 #include "panels/panels.hpp"
@@ -158,7 +159,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_shape(document, entity, viewport);
             draw_light(document, entity);
             draw_sky(document, entity);
-            draw_particles(document, entity);
+            draw_particles(document, entity, files);
             draw_body(document, entity);
             draw_add_button(document, entity);
             ImGui::PopID();
@@ -476,7 +477,56 @@ void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFi
     }
 }
 
-void InspectorPanel::draw_particles(Document& document, Entity entity) {
+bool InspectorPanel::draw_picture_choice(const scene::ParticlesComponent& particles,
+                                         const ModelFiles& files) {
+    row("Picture");
+    if (files.library == nullptr) {
+        ImGui::TextDisabled("Needs a project");
+        return false;
+    }
+    const auto path = particles.picture ? files.library->find(*particles.picture) : std::nullopt;
+    const std::string name = path                ? display_path(path->filename())
+                             : particles.picture ? "Missing"
+                                                 : "None";
+    bool removed = false;
+    if (ImGui::BeginCombo("##picture", name.c_str())) {
+        if (ImGui::Selectable("Import...")) {
+            picture_wish_ = PictureWish{edited_, {}};
+        }
+        ImGui::BeginDisabled(!particles.picture);
+        removed = ImGui::Selectable("None");
+        ImGui::EndDisabled();
+        ImGui::Separator();
+        for (const std::filesystem::path& file : files.library->pictures()) {
+            if (ImGui::Selectable(display_path(file.filename()).c_str(), path == file)) {
+                picture_wish_ = PictureWish{edited_, file};
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (particles.picture) {
+        if (const PictureCache::Picture* picture = files.pictures.get(*particles.picture)) {
+            const float height = ui::px(72.0F);
+            const float shape =
+                static_cast<float>(picture->size.width) / static_cast<float>(picture->size.height);
+            const float width =
+                std::min(height * shape, std::max(ImGui::GetContentRegionAvail().x, 1.0F));
+            row("");
+            const ImVec2 low = ImGui::GetCursorScreenPos();
+            const ImVec2 high{low.x + width, low.y + width / shape};
+            ImGui::GetWindowDrawList()->AddRectFilled(low, high, IM_COL32(70, 74, 84, 255));
+            ImGui::Image(ImTextureRef(ImGuiLayer::texture_id(picture->texture)),
+                         {width, width / shape});
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::error);
+            ImGui::TextWrapped("%s", files.pictures.problem(*particles.picture).c_str());
+            ImGui::PopStyleColor();
+        }
+    }
+    return removed;
+}
+
+void InspectorPanel::draw_particles(Document& document, Entity entity, const ModelFiles& files) {
     using P = scene::ParticlesComponent;
     scene::Components components = document.scene().components(entity);
     if (!components.particles) {
@@ -523,12 +573,24 @@ void InspectorPanel::draw_particles(Document& document, Entity entity) {
     };
     if (ui::begin_card(icon::fire, "Particles", &removed)) {
         row("Look");
-        constexpr std::array looks{"Glow", "Smoke", "Flame", "Spark", "Drop"};
+        constexpr std::array looks{"Glow", "Smoke", "Flame", "Spark", "Drop", "Picture"};
         int look = static_cast<int>(particles.look);
         if (ImGui::Combo("##look", &look, looks.data(), static_cast<int>(looks.size()))) {
             particles.look = static_cast<P::Look>(look);
             changed = true;
         }
+        if (particles.look == P::Look::Picture) {
+            if (draw_picture_choice(particles, files)) {
+                particles.picture.reset();
+                changed = true;
+            }
+            number("Columns", &P::columns, 0.05F, "%.0f",
+                   "For a picture with several in it, shown one after the other");
+            number("Rows", &P::rows, 0.05F, "%.0f", "The same from top to bottom");
+            particles.columns = std::round(particles.columns);
+            particles.rows = std::round(particles.rows);
+        }
+        flag("Enabled", particles.enabled, "Off hides it without losing its settings");
         number("Per second", &P::rate, 0.5F, "%.0f", "How many new ones appear in each second");
         number("At once", &P::burst, 0.5F, "%.0f", "How many appear together, as in an explosion");
         particles.burst = std::round(particles.burst);
@@ -556,6 +618,7 @@ void InspectorPanel::draw_particles(Document& document, Entity entity) {
         number("First size", &P::size_start, 0.005F, "%.3f m", "When they appear");
         number("Last size", &P::size_end, 0.005F, "%.3f m", "When they vanish");
         part("Differ", &P::size_spread, "How much their sizes differ");
+        number("Spin", &P::spin, 1.0F, "%.0f\xC2\xB0/s", "How fast they turn, at most");
         number("Stretch", &P::stretch, 0.002F, "%.3f s", "Makes fast ones long");
         colour("First", particles.colour_start);
         colour("Middle", particles.colour_middle);

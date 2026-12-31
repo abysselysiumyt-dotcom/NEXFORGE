@@ -20,11 +20,10 @@ constexpr VkShaderStageFlags constant_stages =
 
 } // namespace
 
-Result<std::unique_ptr<ParticlePass>> ParticlePass::create(const Device& device,
-                                                           const SceneBuffers& scene,
-                                                           VkDescriptorSetLayout environment,
-                                                           VkFormat colour_format,
-                                                           VkSampleCountFlagBits samples) {
+Result<std::unique_ptr<ParticlePass>>
+ParticlePass::create(const Device& device, const SceneBuffers& scene,
+                     VkDescriptorSetLayout environment, VkDescriptorSetLayout picture,
+                     VkFormat colour_format, VkSampleCountFlagBits samples) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<ParticlePass> pass(new ParticlePass(device));
 
@@ -36,7 +35,7 @@ Result<std::unique_ptr<ParticlePass>> ParticlePass::create(const Device& device,
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
     const VkPushConstantRange constants{constant_stages, 0, sizeof(Constants)};
-    const std::array sets{scene.descriptor_layout(), environment};
+    const std::array sets{scene.descriptor_layout(), environment, picture};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layout_info.setLayoutCount = static_cast<std::uint32_t>(sets.size());
@@ -136,6 +135,8 @@ void ParticlePass::record(VkCommandBuffer commands, VkDescriptorSet scene,
                                static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
     for (const ParticleDraw& draw : draws) {
         const Constants constants{view, draw.emitter};
+        vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 2, 1,
+                                   &draw.picture, 0, nullptr);
         vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(constants), &constants);
         vk.vkCmdDraw(commands, 6, draw.instances, 0, 0);
         profiler.count(6, draw.instances);

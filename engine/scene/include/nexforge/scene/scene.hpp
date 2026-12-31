@@ -120,7 +120,8 @@ struct FogComponent {
 /// Particles: fire, smoke, sparks, rain and the like. Where the entity is, they begin, and its
 /// +Y axis is where they fly to. Its scale changes everything in proportion.
 struct ParticlesComponent {
-    enum class Look { Glow, Smoke, Flame, Spark, Drop } look = Look::Glow;
+    enum class Look { Glow, Smoke, Flame, Spark, Drop, Picture } look = Look::Glow;
+    bool enabled = true;   ///< Off hides it without losing its settings.
     float rate = 40.0F;    ///< New ones per second.
     float burst = 0.0F;    ///< So many at once in the beginning. A whole number.
     float duration = 2.0F; ///< In seconds. Then it ends, or begins again.
@@ -148,8 +149,13 @@ struct ParticlesComponent {
     Vec3 colour_middle{1.0F, 0.5F, 0.2F};
     Vec3 colour_end{0.8F, 0.2F, 0.1F};
     float opacity = 1.0F;
-    float glow = 1.0F;     ///< How much light of their colour they give off.
-    float additive = 1.0F; ///< 0 covers what is behind, 1 only adds light.
+    float glow = 1.0F;              ///< How much light of their colour they give off.
+    float additive = 1.0F;          ///< 0 covers what is behind, 1 only adds light.
+    float spin = 0.0F;              ///< At most, in degrees per second.
+    std::optional<AssetId> picture; ///< For Look::Picture.
+    /// The picture can be a sheet of several, which are shown one after the other.
+    float columns = 1.0F;
+    float rows = 1.0F;
 
     friend bool operator==(const ParticlesComponent&, const ParticlesComponent&) = default;
 };

@@ -129,7 +129,10 @@ void main() {
     } else {
         // Flames stay upright. Smoke can be any way round, and turns slowly.
         const float most = e.look.x == look_smoke ? 3.14159 : e.look.x == look_flame ? 0.45 : 0.0;
-        const float angle = (r4.x * 2.0 - 1.0) * most + (r4.y - 0.5) * age * min(most, 0.6);
+        float angle = (r4.x * 2.0 - 1.0) * most + (r4.y - 0.5) * age * min(most, 0.6);
+        if (e.burst.y != 0.0) {
+            angle = (r4.x * 2.0 - 1.0) * (3.14159 + e.burst.y * age);
+        }
         const vec3 old_right = right;
         right = right * cos(angle) + up * sin(angle);
         up = up * cos(angle) - old_right * sin(angle);

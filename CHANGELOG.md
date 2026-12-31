@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Studio: particle effects of one's own. Build them from emitters in the new Emitters panel, switch
+  parts off, use PNG and JPEG pictures and sheets of drawings, let particles spin, and keep the result
+  as a template in the project. All effects show rendered pictures that move under the mouse, and can
+  be dragged into the viewport.
+- Scene format 9, with these settings, and `.nfeffect` files.
 - The Nex Particle System, with nine ready-made effects: fire, explosion, smoke, sparks, fountain,
   rain, snow, magic and fireflies. Scene format 8.
 - Studio: tabs for scene, modeling, animation, effects and game, each with its own panels; a larger

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "nexforge/core/file.hpp"
 #include "nexforge/scene/scene_file.hpp"
+#include "panels/effects_panel.hpp"
 #include "panels/panels.hpp"
 #include "ui/widgets.hpp"
 
@@ -33,6 +34,9 @@ void FilesPanel::scan(const project::Project& project) {
         item.is_folder = it->is_directory(ignored);
         item.is_scene = !item.is_folder && item.path.extension() == ".nfscene";
         item.is_model = !item.is_folder && project::is_model_file(item.path);
+        item.is_effect = !item.is_folder && item.path.extension() == scene::effect_file_extension;
+        item.is_picture = !item.is_folder && project::is_picture_file(item.path);
+        item.version = item.is_effect ? version_of(item.path) : 0;
         item.inner_path = project.inner_path(item.path).value_or("");
         items_.push_back(std::move(item));
     }
@@ -75,19 +79,25 @@ void FilesPanel::draw_path(const project::Project& project) {
     }
 }
 
-bool FilesPanel::draw_tile(const Item& item, bool is_start, float width) {
-    const char* symbol = item.is_folder  ? icon::folder
-                         : item.is_scene ? icon::scene
-                         : item.is_model ? icon::model
-                                         : icon::file;
-    const ImVec4 tint = item.is_folder  ? ImVec4{0.98F, 0.76F, 0.42F, 1.0F}
-                        : item.is_scene ? ui::colour::accent
-                        : item.is_model ? ImVec4{0.48F, 0.72F, 1.0F, 1.0F}
-                                        : ui::faded(ui::colour::quiet, 0.6F);
+bool FilesPanel::draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews) {
+    const char* symbol = item.is_folder    ? icon::folder
+                         : item.is_scene   ? icon::scene
+                         : item.is_model   ? icon::model
+                         : item.is_picture ? icon::image
+                                           : icon::file;
+    const ImVec4 tint = item.is_folder                     ? ImVec4{0.98F, 0.76F, 0.42F, 1.0F}
+                        : item.is_scene                    ? ui::colour::accent
+                        : item.is_model || item.is_picture ? ImVec4{0.48F, 0.72F, 1.0F, 1.0F}
+                                                           : ui::faded(ui::colour::quiet, 0.6F);
     const float line = ImGui::GetTextLineHeight();
     const float big = line * 2.0F;
     const ImVec2 low = ImGui::GetCursorScreenPos();
     const ImVec2 size{width, big + line + ui::px(24.0F)};
+    if (item.is_effect) {
+        ImGui::InvisibleButton("tile", size);
+        draw_effect_tile(previews, {std::nullopt, item.path}, item.version, size, false);
+        return ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    }
     ImGui::Selectable("##tile", false, ImGuiSelectableFlags_AllowDoubleClick, size);
     ImDrawList& list = *ImGui::GetWindowDrawList();
     list.AddText(ImGui::GetFont(), big, {low.x + (width - big) * 0.5F, low.y + ui::px(6.0F)},
@@ -97,15 +107,17 @@ bool FilesPanel::draw_tile(const Item& item, bool is_start, float width) {
                      ui::packed(ui::colour::play), icon::flag);
     }
     const float text = std::min(ImGui::CalcTextSize(item.name.c_str()).x, width - ui::px(8.0F));
-    ui::fitted_text(
-        list, {low.x + (width - text) * 0.5F, low.y + big + ui::px(14.0F)}, width - ui::px(8.0F),
-        ui::packed(item.is_folder || item.is_scene || item.is_model ? ui::colour::text
-                                                                    : ui::colour::quiet),
-        item.name.c_str());
+    ui::fitted_text(list, {low.x + (width - text) * 0.5F, low.y + big + ui::px(14.0F)},
+                    width - ui::px(8.0F),
+                    ui::packed(item.is_folder || item.is_scene || item.is_model || item.is_picture
+                                   ? ui::colour::text
+                                   : ui::colour::quiet),
+                    item.name.c_str());
     return ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 }
 
-std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* project) {
+std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* project,
+                                                    EffectPreviews& previews) {
     std::optional<Request> request;
     if (ImGui::Begin("Project")) {
         if (project == nullptr) {
@@ -164,13 +176,13 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                 column = (column + 1) % static_cast<int>(columns);
                 ImGui::PushID(shown++);
                 const bool start = item.is_scene && item.inner_path == project->start_scene();
-                const bool twice = draw_tile(item, start, width);
+                const bool twice = draw_tile(item, start, width, previews);
                 if (item.is_model && ImGui::BeginDragDropSource()) {
                     const std::string text = display_path(item.path);
                     ImGui::SetDragDropPayload(model_payload, text.data(), text.size());
                     ImGui::Text("%s  %s", icon::model, item.name.c_str());
                     ImGui::EndDragDropSource();
-                } else {
+                } else if (!item.is_effect) { // Those have done it already.
                     ImGui::SetItemTooltip("%s%s", item.name.c_str(),
                                           start           ? "\nThe project begins with this scene"
                                           : item.is_model ? "\nDouble-click, or drag it into the "
@@ -183,6 +195,8 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                     request = Request{Request::Kind::OpenScene, item.path};
                 } else if (twice && item.is_model) {
                     request = Request{Request::Kind::AddModel, item.path};
+                } else if (twice && item.is_effect) {
+                    request = Request{Request::Kind::AddEffect, item.path};
                 }
                 if (item.is_scene && ImGui::BeginPopupContextItem("scene menu")) {
                     if (ImGui::MenuItem("Open")) {

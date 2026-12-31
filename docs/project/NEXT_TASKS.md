@@ -17,6 +17,8 @@ number (step 5). Note where they hesitate.
 One after the other, each finished and tested before the next. A tab appears in Studio when its
 work can really be done.
 
+Done: tabs, the new look, Nex particles, and effects of one's own with templates.
+
 1. **Materials from nodes.** Files of their own in the project, so that several objects share one.
    Nodes for colour, pictures, numbers, noise, mixing and coordinates, connected in an editor and
    turned into a shader. Done when a scene with several materials is saved, reopened and looks the
@@ -46,4 +48,6 @@ work can really be done.
   models into shapes.
 - Animate colours, lights and glow. Copy and paste keys. Import animations from glTF.
 - Animate clouds and fog.
+- Particles: curves for size, colour and speed over their life, trails, shapes other than a box to
+  begin in, and three-dimensional shapes as particles.
 - Show colliders in the viewport.

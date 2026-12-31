@@ -34,13 +34,16 @@ const char* title_for(FileBrowser::Mode mode) {
         return "Choose a folder";
     case FileBrowser::Mode::Model:
         return "Import a model (.glb or .gltf)";
+    case FileBrowser::Mode::Picture:
+        return "Import a picture (.png or .jpg)";
     }
     return "";
 }
 
 bool can_choose(FileBrowser::Mode mode, const std::filesystem::path& file) {
-    return mode == FileBrowser::Mode::Model ? project::is_model_file(file)
-                                            : file.extension() == extension_for(mode);
+    return mode == FileBrowser::Mode::Model     ? project::is_model_file(file)
+           : mode == FileBrowser::Mode::Picture ? project::is_picture_file(file)
+                                                : file.extension() == extension_for(mode);
 }
 
 } // namespace
@@ -108,8 +111,8 @@ std::optional<std::filesystem::path> FileBrowser::confirm() {
         enter(file);
         return std::nullopt;
     }
-    if (mode_ == Mode::Model && !can_choose(mode_, file)) {
-        for (const char* extension : {".glb", ".gltf"}) {
+    if ((mode_ == Mode::Model || mode_ == Mode::Picture) && !can_choose(mode_, file)) {
+        for (const char* extension : {".glb", ".gltf", ".png", ".jpg", ".jpeg"}) {
             std::filesystem::path complete = file;
             complete += extension;
             if (std::filesystem::exists(complete, error)) {
@@ -126,7 +129,8 @@ std::optional<std::filesystem::path> FileBrowser::confirm() {
         return std::nullopt;
     }
     if (!can_choose(mode_, file)) {
-        problem_ = "Models have to be GLB or glTF files";
+        problem_ = mode_ == Mode::Picture ? "Pictures have to be PNG or JPEG files"
+                                          : "Models have to be GLB or glTF files";
         return std::nullopt;
     }
     if (mode_ == Mode::Save && exists && !ask_replace_) {
@@ -200,6 +204,7 @@ std::optional<std::filesystem::path> FileBrowser::draw() {
             ImGui::TextDisabled(mode_ == Mode::Folder    ? "No folders in here"
                                 : mode_ == Mode::Project ? "No project in this folder"
                                 : mode_ == Mode::Model   ? "No models in this folder"
+                                : mode_ == Mode::Picture ? "No pictures in this folder"
                                                          : "No scenes in this folder");
         }
     }

@@ -6,7 +6,8 @@ A project is a folder with everything that belongs to one game:
 My Game/
   project.nexforge     The project file
   scenes/              Scenes, see scene-format.md
-  assets/              Models, pictures and sounds
+  assets/              Models and pictures
+  effects/             Particle effects of your own, see scene-format.md
 ```
 
 `project.nexforge` is a UTF-8 text file in JSON:
@@ -24,7 +25,7 @@ All fields are needed, and unknown ones are errors.
 
 ## IDs of imported files
 
-The first time that a scene uses `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
+The first time that a scene uses a model or a picture such as `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
 
 ```json
 {

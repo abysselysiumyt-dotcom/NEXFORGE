@@ -27,7 +27,7 @@ inline constexpr std::array workspaces{
     WorkspaceLook{Workspace::Animation, icon::film, "Animation", "Make things move over time",
                   "-animation"},
     WorkspaceLook{Workspace::Effects, icon::quality, "Effects",
-                  "Fire, explosions, rain and more with Nex particles", "-effects"},
+                  "Fire, explosions, rain and more with Nex particles", "-effects-2"},
     WorkspaceLook{Workspace::Game, icon::play, "Game", "See and play it without the tools",
                   "-game"},
 };

@@ -130,7 +130,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 9})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 10})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -233,6 +233,8 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     all.particles.emplace().look = ParticlesComponent::Look::Spark;
     all.particles->repeat = false;
     all.particles->ground = true;
+    all.particles->enabled = false;
+    all.particles->picture = AssetId{3, 4};
     all.particles->area = {1, 2, 3};
     for (const ParticleNumber& number : particle_numbers()) { // Each another value.
         (*all.particles).*number.value =
@@ -271,6 +273,9 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "particles": {"type": "glow", "colour_end": [1]})",
                     "particles.colour_end"},
           std::pair{R"(, "particles": {"type": "glow", "area": [1, -1, 1]})", "entities[0]"},
+          std::pair{R"(, "particles": {"type": "picture", "picture": "x"})", "particles.picture"},
+          std::pair{R"(, "particles": {"type": "picture", "columns": 0})", "entities[0]"},
+          std::pair{R"(, "particles": {"type": "glow", "enabled": 1})", "particles.enabled"},
           std::pair{R"(, "particles": 7)", "particles"},
           std::pair{R"(, "light": 4)", "light"},
           std::pair{R"(, "model": "rock.glb")", "model"}}) {
@@ -419,4 +424,43 @@ TEST_CASE("Every effect survives saving and loading, and files of version 8 stay
         }
     });
     CHECK(smoke == 1);
+}
+
+TEST_CASE("Files of version 9 stay readable") {
+    const auto old =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_9.nfscene");
+    REQUIRE(old.ok());
+    const Entity root = old.value().children({}).front();
+    CHECK(check_effect(old.value()).ok());
+    const auto emitters = emitters_in(old.value(), root);
+    REQUIRE(emitters.size() == 1);
+    const ParticlesComponent particles = *old.value().components(emitters[0]).particles;
+    CHECK(particles.look == ParticlesComponent::Look::Picture);
+    CHECK(particles.picture.has_value());
+    CHECK(particles.columns == 4.0F);
+    CHECK(particles.rows == 2.0F);
+    CHECK(particles.spin == 90.0F);
+    CHECK_FALSE(particles.enabled);
+}
+
+TEST_CASE("An effect is found from each of its parts") {
+    Scene scene;
+    const Entity props = scene.create("Props");
+    const Entity fire = add_effect(scene, Effect::Fire, {});
+    REQUIRE(scene.set_parent(fire, props, ReparentMode::KeepLocal).ok());
+    CHECK(emitters_in(scene, fire).size() == 3); // Not the light.
+    for (const Entity part : scene.children(fire)) {
+        CHECK(effect_around(scene, part) == fire);
+    }
+    CHECK(effect_around(scene, fire) == fire);
+    CHECK(effect_around(scene, props) == Entity{});
+    CHECK(effect_around(scene, {}) == Entity{});
+    // An emitter without a group is an effect as well.
+    const Entity alone = scene.create("Alone");
+    Components components;
+    components.particles.emplace();
+    REQUIRE(scene.set_components(alone, components).ok());
+    CHECK(effect_around(scene, alone) == alone);
+    CHECK_FALSE(check_effect(scene).ok()); // Two at the top level.
+    CHECK(emitters_of(Effect::Explosion).size() == 4);
 }
