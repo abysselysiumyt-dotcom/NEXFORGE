@@ -12,6 +12,7 @@
 #include "vulkan/material_store.hpp"
 #include "vulkan/mesh_pass.hpp"
 #include "vulkan/mesh_store.hpp"
+#include "vulkan/profiler.hpp"
 #include "vulkan/readback.hpp"
 #include "vulkan/scene_buffers.hpp"
 #include "vulkan/swapchain.hpp"
@@ -21,12 +22,19 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <limits>
 
 namespace nf::ray {
 namespace {
 
 using namespace vulkan;
+
+using Clock = std::chrono::steady_clock;
+
+float milliseconds_since(Clock::time_point start) {
+    return std::chrono::duration<float, std::milli>(Clock::now() - start).count();
+}
 
 constexpr VkFormat offscreen_format = texture_format;
 constexpr std::uint64_t no_timeout = std::numeric_limits<std::uint64_t>::max();
@@ -38,6 +46,8 @@ struct Frame {
     VkSemaphore image_acquired = VK_NULL_HANDLE;
     VkFence finished = VK_NULL_HANDLE;
     std::uint64_t number = 0; ///< Which frame the fence belongs to, counted from 1.
+    float prepare_time = 0.0F;
+    float wait_time = 0.0F;
 };
 
 /// What the current frame draws into.
@@ -64,12 +74,31 @@ struct Picture {
     bool background = false; ///< Something other than the clear colour is behind it all.
     ViewData view;
     std::optional<std::array<Cascade, cascade_count>> cascades;
-    std::uint32_t view_index = 0;   ///< Of its data in the SceneBuffers.
-    std::uint32_t first_object = 0; ///< The same.
+    std::uint32_t view_index = 0; ///< Of its data in the SceneBuffers.
+    DrawLists lists;
     std::optional<Vec3> grid_eye;
     float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
 };
+
+/// What the shaders read about an object.
+ObjectData object_data(const ResolvedDraw& draw) {
+    const DrawItem& item = *draw.item;
+    const ray::Surface& surface = item.surface;
+    const auto normals = normal_matrix(item.transform);
+    ObjectData object;
+    object.world_from_object = item.transform;
+    for (std::size_t i = 0; i < normals.size(); ++i) {
+        object.normal_columns.at(i) = {normals.at(i).x, normals.at(i).y, normals.at(i).z, 0.0F};
+    }
+    object.normal_columns[0].w = item.lit ? 1.0F : 0.0F;
+    object.colour = {item.colour.x, item.colour.y, item.colour.z, surface.alpha_cutoff};
+    object.emission = {surface.emission.x, surface.emission.y, surface.emission.z, 0.0F};
+    object.surface = {surface.metallic, surface.roughness,
+                      draw.material->has_normal_map ? surface.normal_strength : 0.0F,
+                      surface.occlusion_strength};
+    return object;
+}
 
 } // namespace
 
@@ -113,6 +142,7 @@ class Renderer::Impl {
 
     [[nodiscard]] const GpuInfo& gpu() const { return device_->gpu().info; }
     [[nodiscard]] RendererStats stats() const;
+    [[nodiscard]] const std::optional<FrameReport>& report() const { return report_; }
 
   private:
     [[nodiscard]] Status create_frames();
@@ -149,6 +179,7 @@ class Renderer::Impl {
     std::unique_ptr<TextureStore> textures_;
     std::unique_ptr<MaterialStore> materials_;
     std::unique_ptr<SceneBuffers> scene_;
+    std::unique_ptr<Profiler> profiler_;
     std::unique_ptr<Environment> environment_;
     std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
     std::optional<GpuImage> offscreen_;    // Only without one.
@@ -170,6 +201,7 @@ class Renderer::Impl {
     bool target_outdated_ = true;
     bool vsync_ = true;
     RendererStats stats_;
+    std::optional<FrameReport> report_;
 };
 
 Status Renderer::Impl::initialise(const RendererDesc& desc) {
@@ -225,6 +257,11 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return scene.error();
     }
     scene_ = std::move(scene).value();
+    auto profiler = Profiler::create(*device_);
+    if (!profiler) {
+        return profiler.error();
+    }
+    profiler_ = std::move(profiler).value();
     auto environment = Environment::create(*device_, *uploader_, *scene_, *materials_);
     if (!environment) {
         return environment.error();
@@ -562,11 +599,10 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
     static const Lighting preview_lighting{{&preview, 1}};
 
     std::vector<ViewData> views;
-    std::vector<ObjectData> objects;
+    DrawListBuilder builder;
     std::vector<LightData> lights;
     for (Picture* picture : pictures) {
         picture->view_index = static_cast<std::uint32_t>(views.size());
-        picture->first_object = static_cast<std::uint32_t>(objects.size());
         const Lighting& lighting = *picture->lighting ? **picture->lighting : preview_lighting;
         ViewData& view = picture->view;
         view = {};
@@ -601,24 +637,15 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
                                   cascades[3].texel};
         }
         views.push_back(view);
-        for (const ResolvedDraw& draw : picture->draws) {
-            const DrawItem& item = *draw.item;
-            const ray::Surface& surface = item.surface;
-            const auto normals = normal_matrix(item.transform);
-            ObjectData& object = objects.emplace_back();
-            object.world_from_object = item.transform;
-            for (std::size_t i = 0; i < normals.size(); ++i) {
-                object.normal_columns[i] = {normals[i].x, normals[i].y, normals[i].z, 0.0F};
-            }
-            object.normal_columns[0].w = item.lit ? 1.0F : 0.0F;
-            object.colour = {item.colour.x, item.colour.y, item.colour.z, surface.alpha_cutoff};
-            object.emission = {surface.emission.x, surface.emission.y, surface.emission.z, 0.0F};
-            object.surface = {surface.metallic, surface.roughness,
-                              draw.material->has_normal_map ? surface.normal_strength : 0.0F,
-                              surface.occlusion_strength};
-        }
+        picture->lists = builder.add(picture->draws, *picture->view_projection,
+                                     picture->cascades ? &*picture->cascades : nullptr);
     }
-    return scene_->upload(frame_index_, views, objects, lights);
+    std::vector<ObjectData> objects;
+    objects.reserve(builder.objects().size());
+    for (const ResolvedDraw* draw : builder.objects()) {
+        objects.push_back(object_data(*draw));
+    }
+    return scene_->upload(frame_index_, views, objects, lights, builder.numbers());
 }
 
 Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits samples) {
@@ -649,11 +676,11 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
                                picture.extent,
                                picture.clouds,
                                picture.samples != nullptr ? smooth_samples : VK_SAMPLE_COUNT_1_BIT,
-                               picture.first_object,
-                               picture.draws,
-                               picture.cascades ? &*picture.cascades : nullptr};
-    environment_->record(commands, job);
+                               picture.cascades ? &picture.lists.shadows : nullptr};
+    environment_->record(commands, job, *profiler_);
     transition(vk, commands, picture.target.image, picture.previous_use, use::drawing);
+    // An image of a window may still be on the screen. Waiting for that is not work.
+    profiler_->mark(commands, std::nullopt);
 
     // All frames share one depth image per target, so this also waits for the
     // previous frame to finish with it.
@@ -706,8 +733,9 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     });
     NF_VERIFY(passes != passes_.end(), "passes are made together with the images they draw to");
     passes->meshes->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
-                           environment_->descriptor(), picture.view_index, picture.first_object,
-                           picture.draws);
+                           environment_->descriptor(), picture.view_index, picture.lists.visible,
+                           *profiler_);
+    profiler_->mark(commands, GpuPart::Objects);
     if (picture.background) {
         environment_->record_background(commands, picture.target.format, job);
     }
@@ -716,9 +744,10 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
                              picture.grid_line_width);
     }
     if (picture.ui != nullptr) {
-        ui_pass_->record(commands, picture.target.extent, *picture.ui, frame_index_);
+        ui_pass_->record(commands, picture.target.extent, *picture.ui, frame_index_, *profiler_);
     }
     vk.vkCmdEndRendering(commands);
+    profiler_->mark(commands, picture.ui != nullptr ? GpuPart::Interface : GpuPart::Background);
 }
 
 Status Renderer::Impl::record(const Frame& frame, std::span<const Picture> views,
@@ -734,6 +763,7 @@ Status Renderer::Impl::record(const Frame& frame, std::span<const Picture> views
     NF_RETURN_IF_ERROR(
         check(vk.vkBeginCommandBuffer(commands, &begin_info), "vkBeginCommandBuffer"));
 
+    profiler_->begin(commands, frame_index_);
     for (const Picture& view : views) {
         record_picture(commands, view);
         transition(vk, commands, view.target.image, use::drawing, use::sampling);
@@ -810,6 +840,11 @@ Status Renderer::Impl::present() {
 Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
                                             std::optional<Image>* capture) {
     const VolkDeviceTable& vk = device_->vk();
+    const auto start = Clock::now();
+    float waited = 0.0F;
+    const auto add_wait = [&waited](Clock::time_point since) {
+        waited += milliseconds_since(since);
+    };
     Frame& frame = frames_[frame_index_];
 
     auto draws = resolve(input.draws);
@@ -821,9 +856,17 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         return views.error();
     }
 
+    const auto fence_wait = Clock::now();
     NF_RETURN_IF_ERROR(
         check(vk.vkWaitForFences(device_->handle(), 1, &frame.finished, VK_TRUE, no_timeout),
               "vkWaitForFences"));
+    add_wait(fence_wait);
+    if (frame.number > (report_ ? report_->frame : 0)) {
+        report_ = {.frame = frame.number,
+                   .prepare_time = frame.prepare_time,
+                   .wait_time = frame.wait_time};
+        profiler_->read(frame_index_, *report_);
+    }
     meshes_->collect(frame.number);
     materials_->collect(frame.number);
     textures_->collect(frame.number);
@@ -857,7 +900,9 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         // since an acquired image has to be presented.
         NF_RETURN_IF_ERROR(ui_pass_->validate(input.ui));
         NF_RETURN_IF_ERROR(ui_pass_->upload(input.ui, frame_index_));
+        const auto image_wait = Clock::now();
         const auto acquired = acquire_image(frame);
+        add_wait(image_wait);
         if (!acquired) {
             return acquired.error();
         }
@@ -912,7 +957,11 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
             check(vk.vkWaitForFences(device_->handle(), 1, &frame.finished, VK_TRUE, no_timeout),
                   "vkWaitForFences"));
     }
+    const auto screen_wait = Clock::now(); // Some drivers wait for the screen here.
     NF_RETURN_IF_ERROR(present());
+    add_wait(screen_wait);
+    frame.wait_time = waited;
+    frame.prepare_time = milliseconds_since(start) - waited;
     frame_index_ = (frame_index_ + 1) % frames_.size();
     ++stats_.frames_rendered;
 
@@ -932,6 +981,7 @@ RendererStats Renderer::Impl::stats() const {
     stats.meshes = meshes_->size();
     stats.textures = textures_->size() - 1; // Without the white one that materials use.
     stats.materials = materials_->size();
+    stats.memory_bytes = memory_in_use(*device_);
     stats.validation_active = instance_->validation_active();
     stats.validation_errors = instance_->validation_errors();
     stats.validation_warnings = instance_->validation_warnings();
@@ -1002,5 +1052,6 @@ Result<std::optional<Image>> Renderer::render_and_capture(const FrameInput& inpu
 
 const GpuInfo& Renderer::gpu() const { return impl_->gpu(); }
 RendererStats Renderer::stats() const { return impl_->stats(); }
+const std::optional<FrameReport>& Renderer::report() const { return impl_->report(); }
 
 } // namespace nf::ray

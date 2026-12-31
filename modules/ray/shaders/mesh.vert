@@ -15,8 +15,8 @@ layout(location = 3) centroid out vec2 out_uv;
 layout(location = 4) flat out uint out_object;
 
 void main() {
-    // Each object is drawn as one instance, whose number is its place in the list.
-    const Object object = objects[gl_InstanceIndex];
+    const uint number = numbers[gl_InstanceIndex];
+    const Object object = objects[number];
     const vec4 world = object.world_from_object * vec4(in_position, 1.0);
     gl_Position = views[constants.view_index].clip_from_world * world;
     const mat3 normals = mat3(
@@ -25,5 +25,5 @@ void main() {
     out_normal = normals * in_normal;
     out_colour = in_colour * object.colour.rgb;
     out_uv = in_uv;
-    out_object = gl_InstanceIndex;
+    out_object = number;
 }

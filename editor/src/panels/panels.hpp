@@ -218,6 +218,12 @@ class ViewportPanel {
     /// What Ray has to draw for this panel. Nothing while the panel is hidden.
     [[nodiscard]] std::optional<ray::OffscreenView> view(const SceneRenderer::Picture& picture);
     [[nodiscard]] ray::Extent extent() const { return extent_; }
+    /// With how many pixels the scene is drawn. This depends on the quality.
+    [[nodiscard]] ray::Extent drawn_extent() const { return drawn_; }
+    /// The picture can be seen.
+    [[nodiscard]] bool shown() const { return shown_; }
+    [[nodiscard]] const scene::OrbitCamera& camera() const { return camera_; }
+    void set_camera(const scene::OrbitCamera& camera) { camera_ = camera; }
     /// Menu items for the quality.
     void draw_quality_items();
 

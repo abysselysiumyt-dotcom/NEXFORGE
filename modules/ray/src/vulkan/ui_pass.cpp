@@ -201,7 +201,7 @@ Status UiPass::upload(const UiDrawData& ui, std::size_t frame) {
 }
 
 void UiPass::record(VkCommandBuffer commands, VkExtent2D extent, const UiDrawData& ui,
-                    std::size_t frame) const {
+                    std::size_t frame, Profiler& profiler) const {
     const FrameBuffers& buffers = buffers_[frame];
     if (!buffers.vertices || !buffers.indices) {
         return; // Nothing was ever uploaded.
@@ -237,6 +237,7 @@ void UiPass::record(VkCommandBuffer commands, VkExtent2D extent, const UiDrawDat
                                        &texture, 0, nullptr);
             vk.vkCmdDrawIndexed(commands, command.index_count, 1, first_index + command.first_index,
                                 static_cast<std::int32_t>(first_vertex + command.vertex_offset), 0);
+            profiler.count(command.index_count);
         }
         first_index += static_cast<std::uint32_t>(list.indices.size());
         first_vertex += static_cast<std::uint32_t>(list.vertices.size());

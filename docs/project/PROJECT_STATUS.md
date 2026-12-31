@@ -1,6 +1,7 @@
 # Project status
 
-Last updated: 2026-12-30. Foundation 0.1, steps 1 to 11 of 12 are done.
+Last updated: 2026-12-31. Foundation 0.1, steps 1 to 11 of 12 are done, and the measuring part
+of step 12.
 
 ## What works
 
@@ -27,6 +28,9 @@ Last updated: 2026-12-30. Foundation 0.1, steps 1 to 11 of 12 are done.
 - Moving the camera with W, A, S, D, Q and E.
 - Animation of position, rotation and scale with a timeline: keys, easing, preview, undo.
 - Physics: fixed and moving objects, with Play, Pause, Step and Stop.
+- A Performance panel: where the time of a frame goes on the CPU and the GPU, and a speed test
+  whose result can be copied.
+- Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
 
@@ -35,9 +39,15 @@ Last updated: 2026-12-30. Foundation 0.1, steps 1 to 11 of 12 are done.
 ## What does not exist yet
 
 Everything else. In particular: reflections of
-other objects, transparency, skeletons, profiling, scripting and plugins.
+other objects, transparency, skeletons, scripting and plugins.
 
 ## Sessions
+
+**2026-12-31, thirteenth.** Measuring came first in step 12, and paid off the same day. The sky was
+painted again for every frame in which the camera turned, because of rounding errors in its height.
+And almost all of the CPU's time with many objects went into separate draw commands. With 1,000
+cubes, the CPU now needs 2.4 ms per frame instead of 12.6, and 4.6 instead of 45.7 with 5,000.
+Nobody has measured a real GPU yet.
 
 **2026-12-30, twelfth.** The founder made the repository public and asked for modeling like in
 Blender. It became step 11, and profiling and release step 12. All 4,095 ways to bevel edges of a

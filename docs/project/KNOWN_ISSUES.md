@@ -80,7 +80,10 @@ These block a public launch, not development.
 - Moving an entity to a parent that is both rotated and unevenly scaled can change its
   shape slightly, since a transform cannot express shear.
 - Scene files with a repeated field are accepted, and the last one counts.
-- Objects are neither culled nor batched. Each one is its own draw call.
+- Objects hidden behind others are drawn as well. Different shapes and modeled ones each need
+  their own draw call.
+- The Performance panel divides the time of a GPU that works in tiles, such as those of phones and
+  the software one, only roughly between Objects, Background and Interface.
 - Resizing waits for the GPU to go idle. After that wait a presentation may in theory
   still use a semaphore that is about to be destroyed. Vulkan offers no way to know
   without `VK_KHR_swapchain_maintenance1`. We have not seen it cause a problem.

@@ -8,6 +8,7 @@
 #include "nexforge/geometry/mesh_data.hpp"
 #include "nexforge/platform/vulkan_surface.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -237,9 +238,33 @@ struct RendererStats {
     std::size_t meshes = 0;            ///< Created and not destroyed.
     std::size_t textures = 0;          ///< Created and not destroyed.
     std::size_t materials = 0;         ///< Created and not destroyed.
+    std::uint64_t memory_bytes = 0;    ///< Taken for all of that and for the pictures.
     bool validation_active = false;
     std::uint64_t validation_errors = 0;
     std::uint64_t validation_warnings = 0;
+};
+
+/// What the GPU does for a frame.
+enum class GpuPart {
+    Sky,        ///< Its colours, which are kept until the sun moves.
+    Clouds,     ///< Kept until the camera, the sun or the clouds move.
+    Shadows,    ///< Drawing the scene as the sun sees it.
+    Objects,    ///< Including the light on them.
+    Background, ///< The sky behind them, the grid, and smoothing the edges.
+    Interface,
+};
+inline constexpr std::size_t gpu_part_count = 6;
+
+/// Where the time of one frame went. All times are in milliseconds.
+struct FrameReport {
+    std::uint64_t frame = 0;   ///< Counted from 1.
+    float prepare_time = 0.0F; ///< Work of the CPU in render().
+    /// In render() as well, for the GPU to finish earlier frames and for the screen.
+    float wait_time = 0.0F;
+    /// Indexed by GpuPart. Nothing if this GPU cannot measure time.
+    std::optional<std::array<float, gpu_part_count>> gpu_parts = {};
+    std::uint32_t draw_calls = 0; ///< For objects, their shadows and the interface.
+    std::uint64_t triangles = 0;
 };
 
 /// Lists the GPUs in this machine, including ones NEXFORGE cannot use.
@@ -285,6 +310,9 @@ class Renderer {
 
     [[nodiscard]] const GpuInfo& gpu() const;
     [[nodiscard]] RendererStats stats() const;
+    /// About the newest frame that the GPU has finished, which is not the last one that was
+    /// rendered. Nothing before that.
+    [[nodiscard]] const std::optional<FrameReport>& report() const;
 
   private:
     class Impl;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "vulkan/allocator.hpp"
 
+#include <array>
+
 // The only file that includes the memory library. Functions are looked up at run
 // time, because NEXFORGE does not link to Vulkan.
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
@@ -166,6 +168,16 @@ Result<VkImageView> create_image_view(const Device& device, VkImage image, VkFor
     NF_RETURN_IF_ERROR(check(device.vk().vkCreateImageView(device.handle(), &info, nullptr, &view),
                              "vkCreateImageView"));
     return view;
+}
+
+std::uint64_t memory_in_use(const Device& device) {
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
+    vmaGetHeapBudgets(device.allocator(), heaps.data());
+    std::uint64_t bytes = 0;
+    for (const VmaBudget& heap : heaps) { // Those that do not exist stay at zero.
+        bytes += heap.statistics.allocationBytes;
+    }
+    return bytes;
 }
 
 } // namespace nf::ray::vulkan

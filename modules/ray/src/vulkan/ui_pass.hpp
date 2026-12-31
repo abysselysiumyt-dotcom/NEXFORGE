@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "vulkan/profiler.hpp"
 #include "vulkan/texture_store.hpp"
 
 #include <array>
@@ -28,7 +29,7 @@ class UiPass {
     [[nodiscard]] Status upload(const UiDrawData& ui, std::size_t frame);
     /// Draws what was uploaded. Call between vkCmdBeginRendering and vkCmdEndRendering.
     void record(VkCommandBuffer commands, VkExtent2D extent, const UiDrawData& ui,
-                std::size_t frame) const;
+                std::size_t frame, Profiler& profiler) const;
 
   private:
     struct FrameBuffers {

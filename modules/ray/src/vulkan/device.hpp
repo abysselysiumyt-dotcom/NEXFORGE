@@ -18,6 +18,13 @@ namespace nf::ray::vulkan {
 /// How many frames the CPU may prepare before it waits for the GPU.
 inline constexpr std::size_t frames_in_flight = 2;
 
+/// The clock of a GPU, as far as measuring needs it.
+struct GpuClock {
+    float nanoseconds_per_tick = 1.0F;
+    /// The others are always zero, so the clock starts anew when these run out. 0: no clock.
+    std::uint32_t valid_bits = 64;
+};
+
 /// A physical device together with what NEXFORGE needs to know about it.
 struct PhysicalGpu {
     VkPhysicalDevice handle = VK_NULL_HANDLE;
@@ -25,6 +32,7 @@ struct PhysicalGpu {
     std::uint32_t queue_family = 0; ///< Valid only when info.rejection_reason is empty.
     std::uint32_t max_image_size = 0;
     std::uint32_t max_storage_buffer = 0; ///< In bytes.
+    GpuClock clock;                       ///< Valid under the same condition.
 };
 
 /// Reversed depth needs floating point to benefit from it.

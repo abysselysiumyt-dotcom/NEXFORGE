@@ -2,6 +2,7 @@
 #pragma once
 
 #include "nexforge/core/math.hpp"
+#include "vulkan/culling.hpp"
 
 #include <array>
 #include <cstdint>
@@ -42,8 +43,7 @@ struct Cascade {
 /// of one picture.
 [[nodiscard]] std::array<Cascade, cascade_count>
 make_cascades(const CameraRays& camera, Vec3 to_light, std::uint32_t resolution);
-/// Whether an object can throw a shadow into this part. Give a ball around it, before `world`
-/// is applied.
-[[nodiscard]] bool in_reach(const Cascade& cascade, const Mat4& world, Vec3 centre, float radius);
+/// Whether something in this ball can throw a shadow into this part.
+[[nodiscard]] bool in_reach(const Cascade& cascade, const Ball& ball);
 
 } // namespace nf::ray::vulkan

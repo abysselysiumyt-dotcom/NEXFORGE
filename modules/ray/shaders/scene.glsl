@@ -40,6 +40,8 @@ struct Light {
 layout(set = 0, binding = 0, std430) readonly buffer Views { View views[]; };
 layout(set = 0, binding = 1, std430) readonly buffer Objects { Object objects[]; };
 layout(set = 0, binding = 2, std430) readonly buffer Lights { Light lights[]; };
+// Which object each instance is.
+layout(set = 0, binding = 3, std430) readonly buffer Numbers { uint numbers[]; };
 
 layout(push_constant) uniform Constants {
     uint view_index;

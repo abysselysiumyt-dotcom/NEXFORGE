@@ -4,6 +4,7 @@
 #include "vulkan/allocator.hpp"
 #include "vulkan/atmosphere.hpp"
 #include "vulkan/mesh_pass.hpp"
+#include "vulkan/profiler.hpp"
 #include "vulkan/scene_buffers.hpp"
 #include "vulkan/uploader.hpp"
 
@@ -53,16 +54,18 @@ class Environment {
         VkExtent2D extent{};
         VkExtent2D clouds{}; ///< From cloud_size().
         VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
-        std::uint32_t first_object = 0;
-        std::span<const ResolvedDraw> draws;
-        const std::array<Cascade, cascade_count>* cascades = nullptr; ///< Null: no shadows.
+        /// For each cascade. Null: no shadows.
+        const std::array<std::vector<Batch>, cascade_count>* shadows = nullptr;
     };
     /// Call before rendering the picture. Sky and clouds that did not change are kept.
-    void record(VkCommandBuffer commands, const Job& job);
+    void record(VkCommandBuffer commands, const Job& job, Profiler& profiler);
     /// Fills everything that is still empty. Call while rendering, after the objects.
     void record_background(VkCommandBuffer commands, VkFormat format, const Job& job) const;
     /// Paint everything anew next time.
-    void forget() { painted_.reset(); }
+    void forget() {
+        painted_sky_.reset();
+        painted_clouds_.reset();
+    }
 
     [[nodiscard]] VkDescriptorSetLayout descriptor_layout() const { return set_layout_; }
     [[nodiscard]] VkDescriptorSet descriptor() const { return set_; }
@@ -92,7 +95,7 @@ class Environment {
     void record_fullscreen(VkCommandBuffer commands, VkPipeline pipeline, VkImageView target,
                            VkExtent2D area, const Job& job) const;
     void record_sky(VkCommandBuffer commands, const Job& job) const;
-    void record_shadows(VkCommandBuffer commands, const Job& job) const;
+    void record_shadows(VkCommandBuffer commands, const Job& job, Profiler& profiler) const;
 
     const Device& device_;
     const Uploader& uploader_;
@@ -121,8 +124,9 @@ class Environment {
     std::uint32_t shadow_size_ = 1;
     std::optional<GpuImage> clouds_;
 
-    /// What the images of sky and clouds show now.
-    std::optional<ViewData> painted_;
+    /// What the images show now. The clouds are painted more often than the sky.
+    std::optional<ViewData> painted_sky_;
+    std::optional<ViewData> painted_clouds_;
     VkExtent2D painted_extent_{};
 };
 

@@ -6,7 +6,9 @@ include(NexforgeShaders)
 add_library(nexforge_ray STATIC
   src/vulkan/allocator.cpp
   src/vulkan/atmosphere.cpp
+  src/vulkan/culling.cpp
   src/vulkan/device.cpp
+  src/vulkan/draw_list.cpp
   src/vulkan/environment.cpp
   src/vulkan/readback.cpp
   src/vulkan/gpu_selection.cpp
@@ -15,6 +17,7 @@ add_library(nexforge_ray STATIC
   src/vulkan/material_store.cpp
   src/vulkan/mesh_pass.cpp
   src/vulkan/mesh_store.cpp
+  src/vulkan/profiler.cpp
   src/vulkan/renderer.cpp
   src/vulkan/scene_buffers.cpp
   src/vulkan/swapchain.cpp

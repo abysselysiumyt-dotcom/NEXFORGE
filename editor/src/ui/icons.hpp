@@ -24,6 +24,7 @@ inline constexpr const char* fog = "\xEE\x88\x94";         // cloud-fog
 inline constexpr const char* folder = "\xEE\x83\x97";      // folder
 inline constexpr const char* folder_new = "\xEE\x83\x99";  // folder-plus
 inline constexpr const char* folder_open = "\xEE\x89\x87"; // folder-open
+inline constexpr const char* gauge = "\xEE\x86\xBF";       // gauge
 inline constexpr const char* grid = "\xEE\x83\xA9";        // grid-3x3
 inline constexpr const char* group = "\xEE\x94\xA9";       // layers
 inline constexpr const char* hierarchy = "\xEE\x90\x88";   // list-tree

@@ -1,21 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include "vulkan/material_store.hpp"
-#include "vulkan/mesh_store.hpp"
+#include "vulkan/draw_list.hpp"
+#include "vulkan/profiler.hpp"
 #include "vulkan/scene_buffers.hpp"
 
 #include <memory>
 #include <span>
 
 namespace nf::ray::vulkan {
-
-/// A DrawItem whose parts have been looked up.
-struct ResolvedDraw {
-    const GpuMesh* mesh = nullptr;
-    const GpuMaterial* material = nullptr;
-    const DrawItem* item = nullptr;
-};
 
 /// Draws opaque meshes with depth testing, materials and lights.
 class MeshPass {
@@ -35,10 +28,10 @@ class MeshPass {
 
     /// Call between vkCmdBeginRendering and vkCmdEndRendering, with a depth
     /// attachment that was cleared to 0. `scene` holds the uploaded data, in which the view
-    /// is number `view` and the draws begin at object `first_object`.
+    /// is number `view`.
     void record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorSet scene,
-                VkDescriptorSet environment, std::uint32_t view, std::uint32_t first_object,
-                std::span<const ResolvedDraw> draws) const;
+                VkDescriptorSet environment, std::uint32_t view, std::span<const Batch> batches,
+                Profiler& profiler) const;
 
   private:
     MeshPass(const Device& device, VkFormat colour_format)

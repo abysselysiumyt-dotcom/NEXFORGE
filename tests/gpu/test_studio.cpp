@@ -7,6 +7,7 @@
 #include "nexforge/editor/studio.hpp"
 #include "nexforge/scene/scene_file.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -914,5 +915,59 @@ TEST_CASE("A shape can be modeled with the keys of Blender") {
     session.press({Key::F5});
     session.press({Key::Delete});
     CHECK(session.entity_count() == 1);
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("The speed test tries all qualities, and leaves everything as it was") {
+    const TemporaryFolder folder("nexforge_speed_test");
+    editor::StudioDesc desc;
+    desc.settings_folder = folder.path;
+    desc.quality = editor::PictureQuality::Smooth;
+    Session session(desc);
+    CHECK_FALSE(session.studio->animating());
+    const auto view = [&] {
+        const auto input = session.studio->frame(session.extent, 0.25F);
+        REQUIRE(input.ok());
+        REQUIRE(input.value().offscreen_views.size() == 1);
+        REQUIRE(session.renderer->render(input.value()).ok());
+        return input.value().offscreen_views[0].view_projection;
+    };
+    const Mat4 before = view();
+    session.press({Key::F8});
+    CHECK(session.studio->animating()); // The panel shows what is measured now.
+
+    const auto click = [&] {
+        session.studio->on_event(platform::MouseMoved{300.0F, 609.0F}); // The button.
+        session.frames(2);
+        for (const bool pressed : {true, false}) {
+            session.studio->on_event(
+                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+            session.frames(1);
+        }
+    };
+    const auto said = [&](const char* text) {
+        const auto records = session.log->snapshot();
+        return std::ranges::any_of(records, [&](const LogRecord& record) {
+            return record.message.find(text) != std::string::npos;
+        });
+    };
+    click();
+    int frames = 0;
+    bool turned = false;
+    while (!said("The speed test is done") && frames < 200) {
+        turned |= view() != before;
+        ++frames;
+    }
+    CHECK(turned);
+    CHECK(frames >= 58); // Three times five seconds.
+    CHECK(frames < 70);
+    CHECK(said("Fast ("));
+    CHECK(said("Smooth ("));
+    CHECK(said("Best (4K) ("));
+    CHECK(view() == before);
+    // It was not the user who chose a quality.
+    const auto settings = editor::Settings::load(folder.path / "settings.json");
+    REQUIRE(settings.ok());
+    CHECK_FALSE(settings.value().quality.has_value());
     check_no_validation_messages(*session.renderer);
 }

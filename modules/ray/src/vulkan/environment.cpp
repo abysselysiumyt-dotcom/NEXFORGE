@@ -115,13 +115,19 @@ struct PipelineParts {
 
 /// Whether the sky of both looks the same, so that it need not be painted again.
 bool same_sky(const ViewData& a, const ViewData& b) {
-    return a.eye.y == b.eye.y && a.eye.w == b.eye.w && a.sun_direction == b.sun_direction &&
-           a.sun_light == b.sun_light && a.moon_direction == b.moon_direction &&
-           a.moon_light == b.moon_light && a.fog.z == b.fog.z;
+    // The shader uses no height below 50 m, and above that the colours change over kilometres.
+    // Exact heights would never be the same: even a camera that only turns seems to move a
+    // little, since its place is calculated from its matrix.
+    const float height = std::max(a.eye.y * a.eye.w, 50.0F);
+    const float other = std::max(b.eye.y * b.eye.w, 50.0F);
+    return std::abs(height - other) <= (height - 50.0F) * 0.01F &&
+           a.sun_direction == b.sun_direction && a.sun_light == b.sun_light &&
+           a.moon_direction == b.moon_direction && a.moon_light == b.moon_light &&
+           a.fog.z == b.fog.z;
 }
 
 bool same_clouds(const ViewData& a, const ViewData& b) {
-    return same_sky(a, b) && a.eye == b.eye && a.rays == b.rays && a.clouds == b.clouds &&
+    return a.eye == b.eye && a.rays == b.rays && a.clouds == b.clouds &&
            a.cloud_picture == b.cloud_picture;
 }
 
@@ -292,7 +298,7 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
         clouds_.emplace(std::move(image).value());
         fresh.emplace_back(clouds_->handle(), VK_IMAGE_ASPECT_COLOR_BIT);
     }
-    painted_.reset();
+    forget();
     write_descriptors();
     // Shaders may look at them before anything was painted.
     return uploader_.run([&](VkCommandBuffer commands) {
@@ -649,7 +655,8 @@ void Environment::record_sky(VkCommandBuffer commands, const Job& job) const {
     transition(vk, commands, image, use::transfer_source, use::sampling);
 }
 
-void Environment::record_shadows(VkCommandBuffer commands, const Job& job) const {
+void Environment::record_shadows(VkCommandBuffer commands, const Job& job,
+                                 Profiler& profiler) const {
     const VolkDeviceTable& vk = device_.vk();
     transition(vk, commands, shadow_->handle(), sampled_before, drawing_depth,
                VK_IMAGE_ASPECT_DEPTH_BIT);
@@ -671,7 +678,6 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job) const
     const std::uint32_t size = shadow_resolution();
     VkPipeline bound = VK_NULL_HANDLE;
     for (std::uint32_t i = 0; i < cascade_count; ++i) {
-        const Cascade& cascade = job.cascades->at(i);
         set_area(vk, commands,
                  {static_cast<std::int32_t>((i & 1U) * size),
                   static_cast<std::int32_t>((i >> 1U) * size)},
@@ -680,21 +686,13 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job) const
         vk.vkCmdPushConstants(commands, shadow_layout_, constant_stages, 0, sizeof(constants),
                               &constants);
         const GpuMesh* bound_mesh = nullptr;
-        std::uint32_t object = job.first_object;
-        for (const ResolvedDraw& draw : job.draws) {
-            const std::uint32_t number = object++;
-            const DrawItem& item = *draw.item;
-            if (!item.lit ||
-                !in_reach(cascade, item.transform, draw.mesh->centre, draw.mesh->radius)) {
-                continue;
-            }
-            const bool holes = item.surface.alpha_cutoff > 0.0F;
-            const VkPipeline pipeline = holes ? cutout_pipeline_ : shadow_pipeline_;
+        for (const Batch& draw : job.shadows->at(i)) {
+            const VkPipeline pipeline = draw.holes ? cutout_pipeline_ : shadow_pipeline_;
             if (pipeline != bound) {
                 bound = pipeline;
                 vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             }
-            if (holes) {
+            if (draw.holes) {
                 vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                            shadow_layout_, 1, 1, &draw.material->descriptor, 0,
                                            nullptr);
@@ -707,7 +705,8 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job) const
                 vk.vkCmdBindIndexBuffer(commands, draw.mesh->indices.handle(), 0,
                                         VK_INDEX_TYPE_UINT32);
             }
-            vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, 1, 0, 0, number);
+            vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, draw.count, 0, 0, draw.first);
+            profiler.count(draw.mesh->index_count, draw.count);
         }
     }
     vk.vkCmdEndRendering(commands);
@@ -715,7 +714,7 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job) const
                VK_IMAGE_ASPECT_DEPTH_BIT);
 }
 
-void Environment::record(VkCommandBuffer commands, const Job& job) {
+void Environment::record(VkCommandBuffer commands, const Job& job, Profiler& profiler) {
     const VolkDeviceTable& vk = device_.vk();
     const ViewData& view = *job.data;
     if (view.sun_light.w > 0.5F) {
@@ -723,24 +722,28 @@ void Environment::record(VkCommandBuffer commands, const Job& job) {
         const VkExtent2D part = job.clouds;
         const bool same_size =
             part.width == painted_extent_.width && part.height == painted_extent_.height;
-        const bool sky_ready = painted_ && same_sky(*painted_, view);
-        const bool clouds_ready =
-            !cloudy || (painted_ && same_size && same_clouds(*painted_, view));
+        const bool sky_ready = painted_sky_ && same_sky(*painted_sky_, view);
+        // Clouds are lit by the sky.
+        const bool clouds_ready = !cloudy || (sky_ready && painted_clouds_ && same_size &&
+                                              same_clouds(*painted_clouds_, view));
         if (!sky_ready) {
             record_sky(commands, job);
+            profiler.mark(commands, GpuPart::Sky);
+            painted_sky_ = view;
+            painted_clouds_.reset();
         }
         if (!clouds_ready) {
             transition(vk, commands, clouds_->handle(), sampled_before, use::drawing);
             record_fullscreen(commands, cloud_pipeline_, clouds_->view(), part, job);
             transition(vk, commands, clouds_->handle(), use::drawing, use::sampling);
-        }
-        if (!sky_ready || !clouds_ready) {
-            painted_ = view;
-            painted_extent_ = cloudy ? part : VkExtent2D{};
+            profiler.mark(commands, GpuPart::Clouds);
+            painted_clouds_ = view;
+            painted_extent_ = part;
         }
     }
-    if (job.cascades != nullptr) {
-        record_shadows(commands, job);
+    if (job.shadows != nullptr) {
+        record_shadows(commands, job, profiler);
+        profiler.mark(commands, GpuPart::Shadows);
     }
 }
 

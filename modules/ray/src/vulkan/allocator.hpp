@@ -88,5 +88,7 @@ class GpuImage {
 /// Used by Device, which owns the allocator.
 [[nodiscard]] Result<VmaAllocator> create_allocator(const Device& device);
 void destroy_allocator(VmaAllocator allocator);
+/// How many bytes all buffers and images take together.
+[[nodiscard]] std::uint64_t memory_in_use(const Device& device);
 
 } // namespace nf::ray::vulkan

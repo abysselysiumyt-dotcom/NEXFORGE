@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 2026-12-30. Add a row when you test another configuration. Do not remove
+Last updated: 2026-12-31. Add a row when you test another configuration. Do not remove
 "not tested" rows until someone has tested them.
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (187 cases), GPU (66), window (4) and
+All with warnings as errors. "All" means the unit (197 cases), GPU (74), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |
@@ -36,7 +36,10 @@ One physics step takes 1.5 ms on average and 3 ms at worst for a pile of 1,000 b
 and 31 ms for 3,000 (Clang release build, one thread of a cloud server). There are 16.7 ms
 for each step. All builds, also the Windows one, give the same result to the last bit.
 
-The speed of drawing was not measured, because a software GPU says nothing about real ones.
+The CPU's part of a frame in Studio, while the camera turns (Clang release build, 2 cores of a
+cloud server): 2 ms for a new project, 2.4 ms with 1,000 cubes and 4.6 ms with 5,000.
+
+The GPU's part was only measured with a software GPU, which says nothing about real ones.
 
 ## Not tested
 

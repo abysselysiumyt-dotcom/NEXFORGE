@@ -9,6 +9,7 @@ The editor. [docs/architecture.md](../docs/architecture.md) describes how it is 
 | Select nothing | Click an empty place |
 | Play and stop | F5. Stop brings back the scene exactly as it was. |
 | Pause, and go on in single steps | F6, F7 |
+| See what makes it slow | F8 |
 | Move, rotate, scale | 2, 3, 4, then drag a coloured handle. 1 hides the handles. |
 | In steps | Hold Ctrl while dragging: 0.5 m, 15 degrees, 10%. The magnet button does it always |
 | Cancel a drag | Escape |
@@ -100,6 +101,17 @@ of a table.
 
 A scene without lights gets a neutral light, so that it is not dark. It goes away with the
 first light of your own. Materials of models come from their files and cannot be changed yet.
+
+## When it is slow
+
+Press F8 for the Performance panel. It shows how long each frame takes, and what the processor and
+the graphics card do in that time. While it is open, pictures follow each other all the time.
+
+"Speed test" tries the open scene with all three picture qualities for 15 seconds, while the camera
+turns. "Copy results" copies them as text, for example for a bug report. The log file has them, too.
+Nothing is sent anywhere.
+
+## Files
 
 Unsaved changes are copied once per minute. If Studio crashes, it offers them at the next
 start.

@@ -303,3 +303,24 @@ The founder asked for modeling like in Blender. Its keys are the ones that most 
 countless lessons teach them. In the rest of Studio, W, A, S and D move the camera. While modeling,
 letters are tools, and the camera only moves while the right button is held, as in Unreal. Every
 tool also has a button or a place in the menu, so nobody has to know a key.
+
+## ADR-0038: Measuring is always on, and a person can send the result
+
+Frames are measured in every build, with a dozen clock readings on the GPU per frame. That costs
+next to nothing, and there is no special build that behaves differently. The times of the parts
+follow each other without gaps, so together they are the time of the frame, although a GPU works on
+several things at once. Waiting for the screen counts for no part.
+
+NEXFORGE sends nothing anywhere. Instead, the speed test gives a short text to copy, with the name
+of the GPU and the times. Whoever has a slow computer decides whether to show it to somebody.
+
+## ADR-0039: One command for all equal shapes
+
+Each frame, objects are sorted into batches of the same mesh and material. What is outside of the
+picture, or cannot throw a shadow into it, is left out by comparing balls around the objects with
+what the camera sees. A list of numbers tells the shaders which object an instance is, so the four
+shadow pictures and the main one share the data of the objects. The batches keep the order in which
+objects first appear, so a scene gives the same picture every time.
+
+Doing this on the GPU would allow far more objects, but is much more work and harder to look into.
+With 5,000 cubes, it takes 2 ms of the CPU. Look at this again for scenes with 50,000 objects.

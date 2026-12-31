@@ -4,11 +4,13 @@
 #include "file_browser.hpp"
 #include "imgui_layer.hpp"
 #include "nexforge/core/file.hpp"
+#include "nexforge/editor/frame_history.hpp"
 #include "nexforge/editor/recovery.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/platform/system.hpp"
 #include "nexforge/scene_physics/scene_player.hpp"
 #include "panels/panels.hpp"
+#include "panels/performance_panel.hpp"
 #include "panels/timeline_panel.hpp"
 #include "start_screen.hpp"
 #include "ui/widgets.hpp"
@@ -22,12 +24,20 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <ranges>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 namespace nf::editor {
 
 namespace {
+
+using Clock = std::chrono::steady_clock;
+
+float milliseconds_since(Clock::time_point start) {
+    return std::chrono::duration<float, std::milli>(Clock::now() - start).count();
+}
 
 /// Also brings the console to the front, which may be hidden behind the Files panel.
 void report_visibly(const Status& status) {
@@ -44,7 +54,7 @@ class Studio::Impl {
     Impl(const StudioDesc& desc, std::unique_ptr<SceneRenderer> scene_renderer)
         : imgui_(*desc.renderer, desc.window, desc.layout_file, desc.scale),
           scene_renderer_(std::move(scene_renderer)), console_(desc.log),
-          viewport_(*desc.renderer, scene_renderer_->models()),
+          viewport_(*desc.renderer, scene_renderer_->models()), renderer_(*desc.renderer),
           settings_folder_(desc.settings_folder), recovery_interval_(desc.recovery_interval),
           showing_start_(desc.start_screen) {
         switch (desc.renderer->gpu().type) {
@@ -103,7 +113,8 @@ class Studio::Impl {
     [[nodiscard]] Document& document() { return document_; }
     [[nodiscard]] bool should_close() const { return should_close_; }
     [[nodiscard]] bool animating() const {
-        return viewport_.flying() || (player_ && !paused_) || timeline_.previewing();
+        return viewport_.flying() || (player_ && !paused_) || timeline_.previewing() ||
+               test_.running() || (performance_.visible() && !showing_start_);
     }
     [[nodiscard]] bool playing() const { return player_ != nullptr; }
     [[nodiscard]] const scene::Scene& shown_scene() const {
@@ -149,6 +160,13 @@ class Studio::Impl {
     /// Lowers the quality of the picture if this computer is too slow for it, unless the user
     /// has chosen it.
     void watch_speed(float seconds);
+    /// Notes how long the last frame took.
+    void measure(float seconds);
+    void draw_performance();
+    void start_test();
+    void end_test();
+    /// Moves the camera for the speed test, and changes the quality when it is time to.
+    void advance_test();
     /// Notices files that were changed, moved or renamed outside of Studio.
     void update_assets(float seconds);
     void close_project();
@@ -183,7 +201,9 @@ class Studio::Impl {
     InspectorPanel inspector_;
     ConsolePanel console_;
     ViewportPanel viewport_;
+    ray::Renderer& renderer_;
     TimelinePanel timeline_;
+    PerformancePanel performance_;
     FilesPanel files_;
     FileBrowser file_browser_;
     StartScreen start_screen_;
@@ -191,6 +211,13 @@ class Studio::Impl {
     std::unique_ptr<ScenePlayer> player_; ///< Null when not playing.
     bool paused_ = false;
     float smooth_seconds_ = 1.0F / 60.0F; ///< For the frame rate.
+    FrameHistory history_;
+    FrameSample measured_;  ///< Of the last frame, for the processor.
+    bool followed_ = false; ///< This frame came right after the last one, without a rest.
+    SpeedTest test_;
+    std::size_t tested_ = 0; ///< The number of the quality that is set for the test.
+    /// To go back to after the test.
+    std::optional<std::pair<scene::OrbitCamera, PictureQuality>> before_test_;
 
     std::filesystem::path settings_folder_;
     Settings settings_;
@@ -213,7 +240,86 @@ class Studio::Impl {
     std::array<ray::OffscreenView, 1> views_;
 };
 
+void Studio::Impl::measure(float seconds) {
+    if (!std::exchange(followed_, animating())) {
+        return; // It was a rest, which says nothing about speed.
+    }
+    FrameSample sample = measured_;
+    sample.interval = seconds * 1000.0F;
+    // The graphics card is one or two frames behind. That does not matter for an average.
+    if (const auto& report = renderer_.report()) {
+        sample[Stage::Prepare] = report->prepare_time;
+        if (report->gpu_parts) {
+            sample.gpu_measured = true;
+            std::ranges::copy(*report->gpu_parts, sample.stages.begin() + cpu_stage_count);
+        }
+    }
+    history_.add(sample);
+    if (test_.running()) {
+        const ray::Extent size = viewport_.drawn_extent();
+        test_.add(sample, size.width, size.height);
+        advance_test();
+    }
+}
+
+void Studio::Impl::start_test() {
+    before_test_.emplace(viewport_.camera(), viewport_.quality);
+    test_.start({"Fast", "Smooth", "Best (4K)"});
+    tested_ = 0;
+    viewport_.quality = known_quality_ = PictureQuality::Fast;
+}
+
+void Studio::Impl::end_test() {
+    if (const auto before = std::exchange(before_test_, std::nullopt)) {
+        viewport_.set_camera(before->first);
+        viewport_.quality = known_quality_ = before->second;
+    }
+}
+
+void Studio::Impl::advance_test() {
+    if (!test_.running()) {
+        end_test();
+        // The log file keeps them as well. One message per line, as everywhere.
+        const std::string text =
+            describe(test_.runs(), gather_facts(renderer_, shown_scene().size()));
+        for (const auto line : std::views::split(text, '\n')) {
+            if (!line.empty()) {
+                log::info("speed", "{}", std::string_view(line.begin(), line.end()));
+            }
+        }
+        log::info("speed", "The speed test is done");
+        return;
+    }
+    if (test_.current() != tested_) {
+        // Only once, because a quality that needs too much memory lowers itself again.
+        tested_ = test_.current();
+        viewport_.quality = known_quality_ = static_cast<PictureQuality>(tested_);
+    }
+    scene::OrbitCamera camera = before_test_->first;
+    camera.orbit(test_.progress() * 3.0F * radians(360.0F), 0.0F);
+    viewport_.set_camera(camera);
+}
+
+void Studio::Impl::draw_performance() {
+    if (const ImGuiWindow* console = ImGui::FindWindowByName("Console");
+        console != nullptr && console->DockId != 0) {
+        ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
+    }
+    const ComputerFacts facts = gather_facts(renderer_, shown_scene().size());
+    using Request = PerformancePanel::Request;
+    const Request request = performance_.draw(history_, test_, facts, viewport_.shown());
+    if (request == Request::StartTest) {
+        start_test();
+    } else if (request == Request::CancelTest) {
+        test_.cancel();
+        end_test();
+    }
+}
+
 Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
+    measure(seconds);
+    const auto start = Clock::now();
+    measured_ = {};
     imgui_.begin_frame(extent, seconds);
     Status viewport;
     if (showing_start_) {
@@ -224,7 +330,9 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         draw_menu();
         draw_layout();
         if (player_ && !paused_) {
+            const auto play_start = Clock::now();
             player_->advance(seconds);
+            measured_[Stage::Play] = milliseconds_since(play_start);
         }
         timeline_.advance(document_, seconds);
         smooth_seconds_ += (seconds - smooth_seconds_) * 0.1F;
@@ -240,12 +348,15 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
         draw_files();
         console_.draw();
+        draw_performance();
         viewport = viewport_.draw(document_, playing());
         watch_speed(seconds);
         if (viewport_.quality != known_quality_) { // Chosen here or in the menu.
             known_quality_ = viewport_.quality;
-            settings_.quality = known_quality_;
-            save_settings();
+            if (!test_.running()) {
+                settings_.quality = known_quality_;
+                save_settings();
+            }
         }
         if (const auto drop = viewport_.take_drop()) {
             report_visibly(add_model(drop->file, drop->place));
@@ -268,6 +379,9 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     }
     NF_RETURN_IF_ERROR(viewport);
 
+    measured_[Stage::Interface] = milliseconds_since(start) - measured_[Stage::Play];
+
+    const auto scene_start = Clock::now();
     ray::FrameInput input;
     input.extent = extent;
     const Vec3 gap = linear_from_srgb({ui::colour::gap.x, ui::colour::gap.y, ui::colour::gap.z});
@@ -283,6 +397,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         views_[0] = *view;
         input.offscreen_views = views_;
     }
+    measured_[Stage::Scene] = milliseconds_since(scene_start);
     return input;
 }
 
@@ -597,7 +712,7 @@ void Studio::Impl::watch_speed(float seconds) {
     // Frames only follow each other quickly while something moves. Very long ones are not
     // about drawing, for example loading a model.
     constexpr float too_long = 1.0F / 24.0F;
-    if (!animating() || seconds > 0.5F) {
+    if (!animating() || test_.running() || seconds > 0.5F) {
         return;
     }
     slow_seconds_ = seconds > too_long ? slow_seconds_ + seconds : 0.0F;
@@ -860,6 +975,9 @@ bool Studio::Impl::handle_shortcuts() {
     if (pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) {
         save_as();
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) {
+        ImGui::SetWindowFocus("Performance");
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
         toggle_play();
     }
@@ -1028,6 +1146,9 @@ void Studio::Impl::draw_menu() {
         if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
             timeline_.toggle_preview(document_);
         }
+        if (ImGui::MenuItem("Performance", "F8")) {
+            ImGui::SetWindowFocus("Performance");
+        }
         if (ImGui::MenuItem("Reset panel layout")) {
             reset_layout_ = true;
         }
@@ -1062,6 +1183,7 @@ void Studio::Impl::draw_layout() {
         ImGui::DockBuilderDockWindow("Timeline", bottom);
         ImGui::DockBuilderDockWindow("Files", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
+        ImGui::DockBuilderDockWindow("Performance", bottom);
         ImGui::DockBuilderDockWindow("Viewport", centre);
         ImGui::DockBuilderFinish(root);
         if (ImGuiDockNode* node = ImGui::DockBuilderGetNode(bottom)) {

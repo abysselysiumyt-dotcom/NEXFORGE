@@ -134,8 +134,8 @@ MeshPass::~MeshPass() {
 }
 
 void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorSet scene,
-                      VkDescriptorSet environment, std::uint32_t view, std::uint32_t first_object,
-                      std::span<const ResolvedDraw> draws) const {
+                      VkDescriptorSet environment, std::uint32_t view,
+                      std::span<const Batch> batches, Profiler& profiler) const {
     const VolkDeviceTable& vk = device_.vk();
     const VkViewport viewport{
         0.0F, 0.0F, static_cast<float>(extent.width), static_cast<float>(extent.height),
@@ -152,15 +152,11 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
 
     const GpuMaterial* bound_material = nullptr;
     const GpuMesh* bound_mesh = nullptr;
-    std::uint32_t object = first_object;
-    for (const ResolvedDraw& draw : draws) {
-        const DrawItem& item = *draw.item;
-        // Mirroring an object turns its triangles around.
-        vk.vkCmdSetFrontFace(commands, determinant3(item.transform) < 0.0F
-                                           ? VK_FRONT_FACE_CLOCKWISE
-                                           : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+    for (const Batch& draw : batches) {
+        vk.vkCmdSetFrontFace(commands, draw.mirrored ? VK_FRONT_FACE_CLOCKWISE
+                                                     : VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vk.vkCmdSetCullMode(commands,
-                            item.surface.double_sided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+                            draw.double_sided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
         if (draw.material != bound_material) {
             bound_material = draw.material;
             vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1,
@@ -173,7 +169,8 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
             vk.vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
             vk.vkCmdBindIndexBuffer(commands, draw.mesh->indices.handle(), 0, VK_INDEX_TYPE_UINT32);
         }
-        vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, 1, 0, 0, object++);
+        vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, draw.count, 0, 0, draw.first);
+        profiler.count(draw.mesh->index_count, draw.count);
     }
 }
 

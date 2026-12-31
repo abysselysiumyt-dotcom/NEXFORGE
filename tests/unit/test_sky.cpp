@@ -156,13 +156,15 @@ TEST_CASE("Only objects that can throw a shadow into a part are drawn there") {
         make_cascades(*camera_rays(camera.view_projection(1.0F)), {0.0F, 1.0F, 0.0F}, 1024);
     const Cascade& near = cascades.at(0);
     const Vec3 middle = near.centre;
-    CHECK(in_reach(near, translation(middle), {}, 0.5F));
-    CHECK(
-        in_reach(near, translation(middle + Vec3{0, 300, 0}), {}, 0.5F)); // Between it and the sun.
-    CHECK_FALSE(in_reach(near, translation(middle - Vec3{0, 300, 0}), {}, 0.5F));
+    const auto reaches = [&near](const Mat4& world, Vec3 centre) {
+        return in_reach(near, transformed({centre, 0.5F}, world));
+    };
+    CHECK(reaches(translation(middle), {}));
+    CHECK(reaches(translation(middle + Vec3{0, 300, 0}), {})); // Between it and the sun.
+    CHECK_FALSE(reaches(translation(middle - Vec3{0, 300, 0}), {}));
     const Vec3 far_away = middle + Vec3{near.radius * 4.0F, 0, 0};
-    CHECK_FALSE(in_reach(near, translation(far_away), {}, 0.5F));
+    CHECK_FALSE(reaches(translation(far_away), {}));
     // Unless it is large enough to get there.
-    CHECK(in_reach(near, translation(far_away) * scaling({near.radius * 9.0F, 1, 1}), {}, 0.5F));
-    CHECK(in_reach(near, translation(far_away), middle - far_away, 0.5F));
+    CHECK(reaches(translation(far_away) * scaling({near.radius * 9.0F, 1, 1}), {}));
+    CHECK(reaches(translation(far_away), middle - far_away));
 }

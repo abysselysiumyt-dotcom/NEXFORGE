@@ -10,8 +10,9 @@ layout(location = 0) out vec2 out_uv;
 layout(location = 1) flat out uint out_object;
 
 void main() {
-    const vec4 world = objects[gl_InstanceIndex].world_from_object * vec4(in_position, 1.0);
+    const uint number = numbers[gl_InstanceIndex];
+    const vec4 world = objects[number].world_from_object * vec4(in_position, 1.0);
     gl_Position = views[constants.view_index].shadow_from_world[constants.cascade] * world;
     out_uv = in_uv;
-    out_object = gl_InstanceIndex;
+    out_object = number;
 }

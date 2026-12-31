@@ -38,6 +38,15 @@ std::uint64_t device_local_memory(const VolkInstanceTable& vk, VkPhysicalDevice 
     return largest;
 }
 
+std::uint32_t timestamp_bits(const VolkInstanceTable& vk, VkPhysicalDevice device,
+                             std::uint32_t family) {
+    std::uint32_t count = 0;
+    vk.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
+    std::vector<VkQueueFamilyProperties> families(count);
+    vk.vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
+    return families.at(family).timestampValidBits;
+}
+
 /// Finds a queue family that can draw and, when there is a surface, present.
 Result<std::optional<std::uint32_t>>
 find_queue_family(const VolkInstanceTable& vk, VkPhysicalDevice device, VkSurfaceKHR surface) {
@@ -118,6 +127,7 @@ Status examine(const Instance& instance, VkSurfaceKHR surface, std::uint32_t api
         return {};
     }
     gpu.queue_family = *family.value();
+    gpu.clock.valid_bits = timestamp_bits(vk, gpu.handle, gpu.queue_family);
 
     if (surface != VK_NULL_HANDLE) {
         const auto swapchain = has_extension(vk, gpu.handle, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
@@ -159,6 +169,7 @@ Result<std::vector<PhysicalGpu>> find_gpus(const Instance& instance, VkSurfaceKH
                         VK_API_VERSION_PATCH(version));
         gpu.max_image_size = properties.limits.maxImageDimension2D;
         gpu.max_storage_buffer = properties.limits.maxStorageBufferRange;
+        gpu.clock.nanoseconds_per_tick = properties.limits.timestampPeriod;
         gpu.info.device_memory_bytes = device_local_memory(vk, device);
         NF_RETURN_IF_ERROR(examine(instance, surface, version, gpu));
         gpus.push_back(std::move(gpu));

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Studio: a Performance panel (F8) that shows where the time of each frame goes, and a speed test
+  for all picture qualities. Its result can be copied as text.
+- Equal shapes are drawn together and unseen ones not at all, which makes large scenes much faster.
+- The sky is no longer painted again whenever the camera turns.
 - Modeling in Studio: select and change points, edges and faces of shapes, with extrude, inset,
   bevel, loop cut, subdivide, fill, merge, dissolve and delete; exact numbers; smooth surfaces by
   rounding. Cylinders, cones and rings.

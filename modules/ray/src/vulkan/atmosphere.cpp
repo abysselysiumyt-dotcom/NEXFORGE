@@ -127,18 +127,11 @@ std::array<Cascade, cascade_count> make_cascades(const CameraRays& camera, Vec3 
     return result;
 }
 
-bool in_reach(const Cascade& cascade, const Mat4& world, Vec3 centre, float radius) {
-    // Never less than how much the matrix can stretch something.
-    float stretch = 0.0F;
-    for (std::size_t column = 0; column < 3; ++column) {
-        const Vec3 axis{world.at(0, column), world.at(1, column), world.at(2, column)};
-        stretch += dot(axis, axis);
-    }
-    const float size = radius * std::sqrt(stretch);
+bool in_reach(const Cascade& cascade, const Ball& ball) {
     const Mat4& m = cascade.shadow_from_world;
-    const Vec3 place = transform_point(m, transform_point(world, centre));
+    const Vec3 place = transform_point(m, ball.centre);
     const auto along = [&](std::size_t row) {
-        return size * length(Vec3{m.at(row, 0), m.at(row, 1), m.at(row, 2)});
+        return ball.radius * length(Vec3{m.at(row, 0), m.at(row, 1), m.at(row, 2)});
     };
     return std::abs(place.x) - along(0) <= 1.0F && std::abs(place.y) - along(1) <= 1.0F &&
            place.z + along(2) >= 0.0F && place.z - along(2) <= 1.0F;

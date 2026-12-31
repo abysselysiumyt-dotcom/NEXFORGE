@@ -49,6 +49,8 @@ and why any of them cannot be used.
 Open `examples/projects/tower` or `examples/projects/lift` as a project and press F5 to see
 physics and animation.
 
+If it is slow, press F8 and run the speed test. Its result is the best start for a bug report.
+
 To try the import, make a model with `python3 examples/models/make_rocket.py rocket.glb`, or
 export one from Blender as GLB. In Studio, create a project and choose Create > Import model.
 
