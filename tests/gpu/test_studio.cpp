@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <initializer_list>
+#include <string>
 
 using namespace nf;
 using platform::Key;
@@ -1289,10 +1290,11 @@ TEST_CASE("Files of a project are made, named, copied, moved and deleted") {
         session.press({Key::Enter});
         opened = exists("Levels/main.nfscene");
         if (!opened && exists("Levels")) { // Another folder. Its name goes back.
-            std::filesystem::rename(folder / "Levels", folder / "Other");
+            std::filesystem::rename(folder / "Levels", folder / ("Other " + std::to_string(x)));
             session.frames(70);
         } else if (!opened && exists("Levels.nfmaterial")) {
-            std::filesystem::rename(folder / "Levels.nfmaterial", folder / "Else.nfmaterial");
+            std::filesystem::rename(folder / "Levels.nfmaterial",
+                                    folder / ("Else " + std::to_string(x) + ".nfmaterial"));
             session.frames(70);
         }
     }
