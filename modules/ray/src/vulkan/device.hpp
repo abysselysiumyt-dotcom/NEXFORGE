@@ -56,6 +56,8 @@ class Device {
 
     [[nodiscard]] VkDevice handle() const { return handle_; }
     [[nodiscard]] VkQueue queue() const { return queue_; }
+    /// Whether it can draw only the edges of triangles.
+    [[nodiscard]] bool has_wireframe() const { return wireframe_; }
     [[nodiscard]] const PhysicalGpu& gpu() const { return gpu_; }
     [[nodiscard]] const Instance& instance() const { return instance_; }
     [[nodiscard]] const VolkDeviceTable& vk() const { return vk_; }
@@ -69,6 +71,7 @@ class Device {
 
     const Instance& instance_;
     PhysicalGpu gpu_;
+    bool wireframe_ = false;
     VkDevice handle_ = VK_NULL_HANDLE;
     VkQueue queue_ = VK_NULL_HANDLE;
     VolkDeviceTable vk_{};

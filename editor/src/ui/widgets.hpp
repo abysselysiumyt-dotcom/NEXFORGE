@@ -41,6 +41,17 @@ void end_card();
 /// A label on the left with the next widget filling the rest of the row, except for
 /// `reserved` pixels on the right.
 void row(const char* label, float reserved = 0.0F);
+/// Gives the labels of row() more room, until the end of the block.
+class LabelWidth {
+  public:
+    explicit LabelWidth(float pixels);
+    ~LabelWidth();
+    LabelWidth(const LabelWidth&) = delete;
+    LabelWidth& operator=(const LabelWidth&) = delete;
+
+  private:
+    float before_;
+};
 
 /// Three numbers with X, Y and Z in the colours of the axes. Fills the row like row().
 bool edit_vector(const char* id, Vec3& value, float speed, const char* format, float reserved);

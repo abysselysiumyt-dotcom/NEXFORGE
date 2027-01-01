@@ -146,13 +146,13 @@ Result<std::unique_ptr<Environment>> Environment::create(const Device& device,
     result->slow_ = device.gpu().info.type == GpuType::Software;
     NF_RETURN_IF_ERROR(result->create_layouts(scene, materials));
     NF_RETURN_IF_ERROR(result->create_samplers());
-    NF_RETURN_IF_ERROR(result->create_images({1, 1}, 1, 1, {1, 1}));
+    NF_RETURN_IF_ERROR(result->create_images({1, 1}, 1, 1, {1, 1}, {1, 1}));
     return result;
 }
 
 Status Environment::create_layouts(const SceneBuffers& scene, const MaterialStore& materials) {
     const VolkDeviceTable& vk = device_.vk();
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings.at(i).binding = i;
         bindings.at(i).descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -214,6 +214,10 @@ Status Environment::create_samplers() {
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     NF_RETURN_IF_ERROR(check(vk.vkCreateSampler(device_.handle(), &info, nullptr, &sky_sampler_),
                              "vkCreateSampler"));
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    NF_RETURN_IF_ERROR(check(vk.vkCreateSampler(device_.handle(), &info, nullptr, &clamp_sampler_),
+                             "vkCreateSampler"));
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     NF_RETURN_IF_ERROR(check(vk.vkCreateSampler(device_.handle(), &info, nullptr, &repeat_sampler_),
@@ -237,7 +241,7 @@ Status Environment::create_samplers() {
 }
 
 Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
-                                  VkExtent2D clouds) {
+                                  VkExtent2D clouds, VkExtent2D behind) {
     const VolkDeviceTable& vk = device_.vk();
     constexpr VkImageUsageFlags drawn_and_read =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -299,6 +303,20 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
         clouds_.emplace(std::move(image).value());
         fresh.emplace_back(clouds_->handle(), VK_IMAGE_ASPECT_COLOR_BIT);
     }
+    if (behind.width > 0) {
+        behind_levels_ = std::min(
+            static_cast<std::uint32_t>(std::bit_width(std::min(behind.width, behind.height))), 7U);
+        auto image = GpuImage::create(device_, behind, texture_format,
+                                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                      VK_IMAGE_ASPECT_COLOR_BIT, behind_levels_);
+        if (!image) {
+            return image.error();
+        }
+        behind_.reset();
+        behind_.emplace(std::move(image).value());
+        fresh.emplace_back(behind_->handle(), VK_IMAGE_ASPECT_COLOR_BIT);
+    }
     forget();
     write_descriptors();
     // Shaders may look at them before anything was painted.
@@ -320,13 +338,14 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
 }
 
 void Environment::write_descriptors() const {
-    const std::array<VkDescriptorImageInfo, 4> images{{
+    const std::array<VkDescriptorImageInfo, 5> images{{
         {sky_sampler_, sky_->view(), use::sampling.layout},
         {repeat_sampler_, noise_->view(), use::sampling.layout},
         {shadow_sampler_, shadow_->view(), use::sampling.layout},
         {sky_sampler_, clouds_->view(), use::sampling.layout},
+        {clamp_sampler_, behind_->view(), use::sampling.layout},
     }};
-    std::array<VkWriteDescriptorSet, 4> writes{};
+    std::array<VkWriteDescriptorSet, 5> writes{};
     for (std::uint32_t i = 0; i < writes.size(); ++i) {
         writes.at(i).sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes.at(i).dstSet = set_;
@@ -350,7 +369,8 @@ Environment::~Environment() {
     }
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
     vk.vkDestroyPipelineLayout(device_.handle(), shadow_layout_, nullptr);
-    for (const VkSampler sampler : {sky_sampler_, repeat_sampler_, shadow_sampler_}) {
+    for (const VkSampler sampler :
+         {sky_sampler_, repeat_sampler_, clamp_sampler_, shadow_sampler_}) {
         vk.vkDestroySampler(device_.handle(), sampler, nullptr);
     }
     vk.vkDestroyDescriptorPool(device_.handle(), pool_, nullptr);
@@ -378,6 +398,7 @@ Vec2 Environment::cloud_part(VkExtent2D size) const {
 Status Environment::prepare(const Needs& needs) {
     VkExtent2D sky{};
     VkExtent2D clouds{};
+    VkExtent2D behind{};
     std::uint32_t noise = 0;
     std::uint32_t shadow = 0;
     if (needs.sky && sky_pipeline_ == VK_NULL_HANDLE) {
@@ -401,16 +422,21 @@ Status Environment::prepare(const Needs& needs) {
     if (cloudy && noise_->extent().width == 1) {
         noise = slow_ ? 64 : 128;
     }
-    if (cloudy) {
-        const VkExtent2D size = needs.clouds;
-        const VkExtent2D present = clouds_->extent();
-        if (size.width > present.width || size.height > present.height) {
-            // In steps, so that enlarging a window does not make a new one every frame.
-            const auto step = [](std::uint32_t a, std::uint32_t b) {
-                return (std::max(a, b) + 63U) / 64U * 64U;
-            };
-            clouds = {step(size.width, present.width), step(size.height, present.height)};
+    // In steps, so that enlarging a window does not make a new one every frame.
+    const auto enlarged = [](VkExtent2D size, VkExtent2D present) -> VkExtent2D {
+        if (size.width <= present.width && size.height <= present.height) {
+            return {};
         }
+        const auto step = [](std::uint32_t a, std::uint32_t b) {
+            return (std::max(a, b) + 63U) / 64U * 64U;
+        };
+        return {step(size.width, present.width), step(size.height, present.height)};
+    };
+    if (cloudy) {
+        clouds = enlarged(needs.clouds, clouds_->extent());
+    }
+    if (needs.behind.width > 0) {
+        behind = enlarged(needs.behind, behind_->extent());
     }
     if (needs.shadows && shadow_pipeline_ == VK_NULL_HANDLE) {
         NF_RETURN_IF_ERROR(create_shadow_pipelines());
@@ -418,11 +444,11 @@ Status Environment::prepare(const Needs& needs) {
     if (needs.shadows && shadow_size_ == 1) {
         shadow = slow_ ? 2048 : 4096;
     }
-    if (sky.width == 0 && clouds.width == 0 && noise == 0 && shadow == 0) {
+    if (sky.width == 0 && clouds.width == 0 && noise == 0 && shadow == 0 && behind.width == 0) {
         return {};
     }
     NF_RETURN_IF_ERROR(device_.wait_idle());
-    NF_RETURN_IF_ERROR(create_images(sky, noise, shadow, clouds));
+    NF_RETURN_IF_ERROR(create_images(sky, noise, shadow, clouds, behind));
     return noise > 0 ? paint_noise() : Status();
 }
 
@@ -578,11 +604,14 @@ Status Environment::create_shadow_pipelines() {
 Status Environment::prepare_shadows(std::span<const Batch> batches) {
     for (const Batch& batch : batches) {
         GpuShader* program = batch.material->program;
-        if (!batch.holes || program == nullptr || !program->shadow ||
-            program->shadow_pipeline != VK_NULL_HANDLE) {
+        const bool own = program != nullptr &&
+                         ((batch.holes && program->shadow) || program->shadow_vertex.has_value());
+        if (!own || program->shadow_pipeline != VK_NULL_HANDLE) {
             continue;
         }
-        const auto pipeline = shadow_pipeline(material_shadow_vert, &*program->shadow);
+        const auto pipeline =
+            shadow_pipeline(material_shadow_vert, program->shadow ? &*program->shadow : nullptr,
+                            program->shadow_vertex ? &*program->shadow_vertex : nullptr);
         if (!pipeline) {
             return pipeline.error();
         }
@@ -592,10 +621,12 @@ Status Environment::prepare_shadows(std::span<const Batch> batches) {
 }
 
 Result<VkPipeline> Environment::shadow_pipeline(std::span<const std::uint32_t> vertex_code,
-                                                const ShaderModule* fragment) const {
+                                                const ShaderModule* fragment,
+                                                const ShaderModule* own_vertex) const {
     ShaderModule vertex(device_);
     NF_RETURN_IF_ERROR(vertex.load(vertex_code));
-    std::vector stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT)};
+    std::vector stages{
+        (own_vertex != nullptr ? *own_vertex : vertex).stage(VK_SHADER_STAGE_VERTEX_BIT)};
     if (fragment != nullptr) {
         stages.push_back(fragment->stage(VK_SHADER_STAGE_FRAGMENT_BIT));
     }
@@ -684,6 +715,44 @@ void Environment::record_sky(VkCommandBuffer commands, const Job& job) const {
     transition(vk, commands, image, use::transfer_source, use::sampling);
 }
 
+Vec4 Environment::behind_part(VkExtent2D extent) const {
+    const VkExtent2D whole = behind_->extent();
+    return {static_cast<float>(extent.width) / static_cast<float>(whole.width),
+            static_cast<float>(extent.height) / static_cast<float>(whole.height),
+            1.0F / static_cast<float>(extent.width), 1.0F / static_cast<float>(extent.height)};
+}
+
+void Environment::copy_behind(VkCommandBuffer commands, VkImage picture, VkExtent2D extent) const {
+    const VolkDeviceTable& vk = device_.vk();
+    const VkImage image = behind_->handle();
+    transition(vk, commands, picture, use::drawing, use::transfer_source);
+    transition(vk, commands, image, sampled_before, use::transfer_target);
+    const auto blit = [&](VkImage from, std::uint32_t from_level, std::uint32_t to_level) {
+        const auto corner = [&](std::uint32_t level) {
+            const VkExtent2D size = level_size(extent, level);
+            return VkOffset3D{static_cast<std::int32_t>(size.width),
+                              static_cast<std::int32_t>(size.height), 1};
+        };
+        VkImageBlit part{};
+        part.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, from_level, 0, 1};
+        part.srcOffsets[1] = corner(from_level);
+        part.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, to_level, 0, 1};
+        part.dstOffsets[1] = corner(to_level);
+        vk.vkCmdBlitImage(commands, from, use::transfer_source.layout, image,
+                          use::transfer_target.layout, 1, &part, VK_FILTER_LINEAR);
+    };
+    blit(picture, 0, 0);
+    for (std::uint32_t level = 1; level < behind_levels_; ++level) {
+        transition_level(vk, commands, image, level - 1, use::transfer_target,
+                         use::transfer_source);
+        blit(image, level - 1, level);
+    }
+    transition_level(vk, commands, image, behind_levels_ - 1, use::transfer_target,
+                     use::transfer_source);
+    transition(vk, commands, image, use::transfer_source, use::sampling);
+    transition(vk, commands, picture, use::transfer_source, use::redrawing);
+}
+
 void Environment::record_shadows(VkCommandBuffer commands, const Job& job,
                                  Profiler& profiler) const {
     const VolkDeviceTable& vk = device_.vk();
@@ -716,17 +785,19 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job,
                               &constants);
         const GpuMesh* bound_mesh = nullptr;
         for (const Batch& draw : job.shadows->at(i)) {
-            const GpuShader* program = draw.holes ? draw.material->program : nullptr;
+            const GpuShader* program = draw.material->program;
             const VkPipeline pipeline =
                 program != nullptr && program->shadow_pipeline != VK_NULL_HANDLE
                     ? program->shadow_pipeline
                 : draw.holes && program == nullptr ? cutout_pipeline_
                                                    : shadow_pipeline_;
+            // The numbers and pictures of a material are only needed by its own shaders.
+            const bool needs_material = draw.holes || pipeline != shadow_pipeline_;
             if (pipeline != bound) {
                 bound = pipeline;
                 vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             }
-            if (draw.holes) {
+            if (needs_material) {
                 vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
                                            shadow_layout_, 1, 1, &draw.material->descriptor, 0,
                                            nullptr);

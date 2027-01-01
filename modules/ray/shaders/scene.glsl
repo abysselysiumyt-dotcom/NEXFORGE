@@ -22,6 +22,7 @@ struct View {
     vec4 fog_colour;
     mat4 shadow_from_world[4];
     vec4 shadow_texels; // The size of one, in metres, for each of the four.
+    vec4 behind; // xy: the part of the picture of what is behind that is in use. zw: 1 / size.
 };
 
 struct Object {

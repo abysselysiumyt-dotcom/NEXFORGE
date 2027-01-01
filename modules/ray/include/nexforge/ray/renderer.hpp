@@ -100,9 +100,32 @@ struct MaterialTextures {
 };
 
 /// The most pictures that one ProgrammedMaterial can have.
-inline constexpr std::size_t max_material_pictures = 12;
+inline constexpr std::size_t max_material_pictures = 11;
 /// The same for numbers.
 inline constexpr std::size_t max_material_values = 1024;
+
+/// How the result of a shader is put into the picture.
+enum class Blend {
+    Opaque,   ///< It covers what is behind.
+    Layer,    ///< Its colour is added to what is behind, of which 1 - alpha is left.
+    Multiply, ///< Like a coloured filter.
+};
+
+/// What a shader needs besides its code.
+struct ShaderOptions {
+    /// Anything but Opaque is drawn after everything else, from back to front, and throws no
+    /// shadow.
+    Blend blend = Blend::Opaque;
+    bool holes = false;  ///< It sets the mask, and points below the alpha_cutoff are left out.
+    bool offset = false; ///< material_offset() moves the surface.
+    /// It looks at a picture of everything that is opaque. Then it is drawn like a transparent
+    /// one, whatever the blend is.
+    bool behind = false;
+    bool depth_test = true; ///< Off: is seen through everything.
+    bool wireframe = false; ///< Only its edges. Ignored if the GPU cannot do it.
+
+    [[nodiscard]] bool transparent() const { return behind || blend != Blend::Opaque; }
+};
 
 /// A material that calculates its surface itself. Of a DrawItem's Surface, only alpha_cutoff
 /// and double_sided count then.
@@ -187,6 +210,7 @@ struct DrawItem {
     bool lit = true;               ///< Unlit objects show their colour unchanged.
     Surface surface = {};
     MaterialHandle material = {}; ///< May be left out.
+    bool casts_shadow = true;
 };
 
 /// What single particles look like.
@@ -377,11 +401,10 @@ class Renderer {
     [[nodiscard]] Status destroy_texture(TextureHandle texture);
 
     [[nodiscard]] Result<MaterialHandle> create_material(const MaterialTextures& textures);
-    /// Makes a program for materials out of GLSL that defines
-    ///     void material(inout Surface surface)
-    /// shaders/material.glsl says what it can use. `holes`: it also sets the opacity, and
-    /// points below the alpha_cutoff are left out. Takes some hundredths of a second.
-    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code, bool holes);
+    /// Makes a program for materials out of GLSL. shaders/material.glsl says what it has to
+    /// define and what it can use. Takes some hundredths of a second.
+    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code,
+                                                     const ShaderOptions& options = {});
     /// Works like destroy_mesh(). Fails while a material uses the shader.
     [[nodiscard]] Status destroy_shader(ShaderHandle shader);
     [[nodiscard]] Result<MaterialHandle> create_material(const ProgrammedMaterial& material);

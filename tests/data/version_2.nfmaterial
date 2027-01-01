@@ -1,0 +1,46 @@
+{
+  "format": "nexforge-material",
+  "version": 2,
+  "settings": {
+    "blend": "translucent",
+    "shading": "thin",
+    "refraction": "index",
+    "mask_clip": 0.25,
+    "double_sided": true,
+    "fog": false
+  },
+  "nodes": [
+    {
+      "id": 1,
+      "type": "output",
+      "place": [0, 0],
+      "collapsed": true,
+      "inputs": {
+        "colour": { "node": 2, "output": "rgb" },
+        "opacity": 0.25,
+        "refraction": [1.5, 1.5],
+        "offset": [0, 0.125, 0]
+      }
+    },
+    {
+      "id": 2,
+      "type": "picture",
+      "place": [-500, 40],
+      "use": "colour",
+      "wrap": "mirror",
+      "mip_mode": "bias",
+      "inputs": {
+        "texture": { "node": 3, "output": "texture" },
+        "mip": 1
+      }
+    },
+    {
+      "id": 3,
+      "type": "texture_object",
+      "place": [-750, 40],
+      "use": "colour",
+      "wrap": "repeat",
+      "picture": "d3b2e655ae588e56f1fd5f8fd04215c1"
+    }
+  ]
+}

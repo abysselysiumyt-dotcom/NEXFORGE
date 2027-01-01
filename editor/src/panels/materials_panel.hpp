@@ -87,7 +87,7 @@ class MaterialsPanel {
     void add_picture(AssetId picture, const std::string& file_name);
 
   private:
-    enum class Ball { Sphere, Cube, Plane, Cylinder };
+    enum class Ball { Sphere, Cube, Plane, Cylinder, Ring };
     struct Open {
         AssetId id;
         std::filesystem::path file;
@@ -106,6 +106,10 @@ class MaterialsPanel {
     void draw_input(const material::Node& node, std::size_t input);
     void draw_picture(const Context& context, const material::Node& node,
                       std::optional<Request>& request);
+    /// What counts for the whole material, such as its blend mode.
+    void draw_settings();
+    /// Whether somebody searches for a setting with this name, or for nothing.
+    [[nodiscard]] bool matches(std::string_view label) const;
     void draw_preview();
     void draw_delete_dialog(std::optional<Request>& request);
 
@@ -115,6 +119,7 @@ class MaterialsPanel {
     MaterialGraphView graph_;
     std::optional<material::Graph> copied_;
     std::string name_;
+    std::string search_; ///< For the details.
     bool naming_ = false;
     std::filesystem::path to_delete_;
     bool open_delete_ = false;

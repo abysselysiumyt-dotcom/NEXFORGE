@@ -35,7 +35,7 @@ target_compile_definitions(nexforge_unit_tests PRIVATE
 nexforge_configure_target(nexforge_unit_tests)
 add_test(NAME unit COMMAND nexforge_unit_tests)
 
-add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_batches.cpp gpu/test_material_cache.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
+add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_batches.cpp gpu/test_material_cache.cpp gpu/test_material_settings.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
   gpu/test_particles.cpp gpu/test_profiler.cpp gpu/test_programmed_materials.cpp gpu/test_scene_renderer.cpp gpu/test_sky.cpp
   gpu/test_ui.cpp)
 target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::material nexforge::scene_renderer doctest::doctest)

@@ -151,6 +151,12 @@ list and not a part of the code. So only the list changes while a slider is drag
 shader stays. Only other connections need a new one, which takes some hundredths of a second.
 `MaterialCache` loads files and pictures and lets materials with the same code share a shader.
 
+The settings of a material become `#define`s, and `ray::ShaderOptions` for what the pipeline has to
+know. Ordinary pixels go first. Then things that are see-through follow, sorted from far to near.
+If one of them bends or tints what is behind it, the pass is interrupted once: the picture so far is
+copied with smaller, blurred versions of it, and `material.glsl` reads from that copy. A material
+that moves the surface brings its own vertex shaders, for the picture and for shadows.
+
 A wrong graph still gives code that works, and a list of what is wrong with which node.
 
 ### Nex particles

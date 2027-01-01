@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "vulkan/draw_list.hpp"
 
+#include "vulkan/scene_buffers.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -20,13 +22,22 @@ Batch state_of(const ResolvedDraw& draw) {
     batch.double_sided = item.surface.double_sided;
     batch.holes = item.surface.alpha_cutoff > 0.0F;
     batch.lit = item.lit;
+    const GpuShader* program = draw.material->program;
+    batch.transparent = program != nullptr && program->options.transparent();
+    batch.casts = item.casts_shadow && item.lit && !batch.transparent;
     return batch;
+}
+
+/// Its surface can be somewhere else than its mesh says.
+bool moves(const ResolvedDraw& draw) {
+    return draw.material->program != nullptr && draw.material->program->options.offset;
 }
 
 struct HashState {
     std::size_t operator()(const Batch& batch) const {
         const std::size_t flags = (batch.mirrored ? 1U : 0U) + (batch.double_sided ? 2U : 0U) +
-                                  (batch.holes ? 4U : 0U) + (batch.lit ? 8U : 0U);
+                                  (batch.holes ? 4U : 0U) + (batch.lit ? 8U : 0U) +
+                                  (batch.casts ? 16U : 0U);
         return (std::hash<const void*>()(batch.mesh) * 31 +
                 std::hash<const void*>()(batch.material)) *
                    31 +
@@ -82,7 +93,7 @@ DrawLists DrawListBuilder::add(std::span<const ResolvedDraw> draws, const Mat4& 
         std::uint32_t current = none;
         for (const std::uint32_t i : order) {
             const std::uint32_t state = state_numbers[i];
-            if (!wanted(states[state], balls[i])) {
+            if (!wanted(states[state], balls[i], moves(draws[i]))) {
                 continue;
             }
             if (state != current) {
@@ -100,11 +111,34 @@ DrawLists DrawListBuilder::add(std::span<const ResolvedDraw> draws, const Mat4& 
         return list;
     };
     DrawLists lists;
-    lists.visible =
-        collect([&](const Batch&, const Ball& ball) { return in_view(clip_from_world, ball); });
+    lists.visible = collect([&](const Batch& state, const Ball& ball, bool anywhere) {
+        return !state.transparent && (anywhere || in_view(clip_from_world, ball));
+    });
+    // What is transparent has to go over what is behind it.
+    const Vec4 eye = eye_from(clip_from_world);
+    std::vector<std::pair<float, std::uint32_t>> far;
+    for (const std::uint32_t i : order) {
+        if (states[state_numbers[i]].transparent &&
+            (moves(draws[i]) || in_view(clip_from_world, balls[i]))) {
+            const Vec3 place = balls[i].centre;
+            const Vec3 to_eye{eye.x - place.x * eye.w, eye.y - place.y * eye.w,
+                              eye.z - place.z * eye.w};
+            const float distance =
+                eye.w > 0.5F ? length(to_eye) : -dot(place, Vec3{eye.x, eye.y, eye.z});
+            far.emplace_back(distance, i);
+        }
+    }
+    std::ranges::stable_sort(far, [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<std::uint32_t> sorted;
+    for (const auto& [distance, i] : far) {
+        sorted.push_back(i);
+    }
+    std::swap(order, sorted);
+    lists.transparent = collect([](const Batch&, const Ball&, bool) { return true; });
+    std::swap(order, sorted);
     for (std::size_t c = 0; cascades != nullptr && c < cascade_count; ++c) {
-        lists.shadows.at(c) = collect([&](const Batch& state, const Ball& ball) {
-            return state.lit && in_reach(cascades->at(c), ball);
+        lists.shadows.at(c) = collect([&](const Batch& state, const Ball& ball, bool anywhere) {
+            return state.casts && (anywhere || in_reach(cascades->at(c), ball));
         });
     }
     return lists;

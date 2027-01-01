@@ -12,7 +12,7 @@ namespace nf::material {
 
 inline constexpr std::string_view material_file_extension = ".nfmaterial";
 /// Works like scene::scene_format_version.
-inline constexpr int material_format_version = 1;
+inline constexpr int material_format_version = 2;
 
 /// The same graph always gives the same text.
 [[nodiscard]] std::string write_material(const Graph& graph);

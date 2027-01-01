@@ -19,8 +19,8 @@ inline constexpr const char* picture_payload = "NEXFORGE_PICTURE";
 class MaterialGraphView {
   public:
     /// Fills the rest of the window. `material` is null while it cannot be drawn.
-    void draw(MaterialEditor& editor, MaterialCache& cache,
-              const MaterialCache::Material* material);
+    void draw(MaterialEditor& editor, MaterialCache& cache, const MaterialCache::Material* material,
+              const std::string& name);
 
     /// Shows all nodes, or only the selected ones.
     void show_all(bool selected = false) { wanted_ = selected ? Wanted::Selected : Wanted::All; }
@@ -51,6 +51,8 @@ class MaterialGraphView {
     [[nodiscard]] Vec2 to_graph(ImVec2 p) const;
     [[nodiscard]] std::optional<PinAt> pin_under(const MaterialEditor& editor, ImVec2 mouse) const;
     [[nodiscard]] material::NodeId node_under(const MaterialEditor& editor, ImVec2 mouse) const;
+    /// The node whose arrow is there, which hides what is not connected.
+    [[nodiscard]] material::NodeId arrow_under(const MaterialEditor& editor, ImVec2 mouse) const;
     void fit(const MaterialEditor& editor);
     void handle_mouse(MaterialEditor& editor, bool hovered);
     void finish_link(MaterialEditor& editor, ImVec2 mouse);
@@ -77,6 +79,7 @@ class MaterialGraphView {
     PinAt link_from_;
     material::NodeId resizing_ = 0;
     std::optional<PinAt> hovered_pin_;
+    std::string name_; ///< Of the material, for the output node.
 
     bool menu_wanted_ = false;
     std::string search_;

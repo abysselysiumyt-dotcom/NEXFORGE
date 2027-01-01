@@ -4,6 +4,8 @@ layout(set = ENVIRONMENT_SET, binding = 0) uniform sampler2D sky_picture;
 layout(set = ENVIRONMENT_SET, binding = 1) uniform sampler3D cloud_noise;
 layout(set = ENVIRONMENT_SET, binding = 2) uniform sampler2DShadow shadow_picture;
 layout(set = ENVIRONMENT_SET, binding = 3) uniform sampler2D cloud_picture;
+// Everything that is not transparent, for glass that bends what is behind it.
+layout(set = ENVIRONMENT_SET, binding = 4) uniform sampler2D behind_picture;
 
 const float pi = 3.14159265;
 const uint no_light = 0xFFFFFFFFu;

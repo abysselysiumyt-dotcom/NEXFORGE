@@ -38,7 +38,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
               "vkCreatePipelineLayout"));
     ShaderModule fragment(device);
     NF_RETURN_IF_ERROR(fragment.load(mesh_frag));
-    const auto pipeline = pass->make_pipeline(fragment);
+    const auto pipeline = pass->make_pipeline(fragment, nullptr);
     if (!pipeline) {
         return pipeline.error();
     }
@@ -52,7 +52,7 @@ Status MeshPass::prepare(std::span<const Batch> batches) const {
         if (program == nullptr || program->find(colour_format_, samples_) != VK_NULL_HANDLE) {
             continue;
         }
-        const auto pipeline = make_pipeline(program->colour);
+        const auto pipeline = make_pipeline(program->colour, program);
         if (!pipeline) {
             return pipeline.error();
         }
@@ -61,11 +61,14 @@ Status MeshPass::prepare(std::span<const Batch> batches) const {
     return {};
 }
 
-Result<VkPipeline> MeshPass::make_pipeline(const ShaderModule& fragment) const {
+Result<VkPipeline> MeshPass::make_pipeline(const ShaderModule& fragment,
+                                           const GpuShader* program) const {
+    const ShaderOptions options = program != nullptr ? program->options : ShaderOptions{};
     const VolkDeviceTable& vk = device_.vk();
     ShaderModule vertex(device_);
     NF_RETURN_IF_ERROR(vertex.load(mesh_vert));
-    const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
+    const ShaderModule& used = program != nullptr && program->vertex ? *program->vertex : vertex;
+    const std::array stages{used.stage(VK_SHADER_STAGE_VERTEX_BIT),
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
     const VkVertexInputBindingDescription binding{0, sizeof(geometry::Vertex),
@@ -95,7 +98,8 @@ Result<VkPipeline> MeshPass::make_pipeline(const ShaderModule& fragment) const {
 
     VkPipelineRasterizationStateCreateInfo rasterization{};
     rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterization.polygonMode =
+        options.wireframe && device_.has_wireframe() ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
     rasterization.lineWidth = 1.0F;
 
     VkPipelineMultisampleStateCreateInfo multisample{};
@@ -104,13 +108,25 @@ Result<VkPipeline> MeshPass::make_pipeline(const ShaderModule& fragment) const {
 
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depth.depthTestEnable = VK_TRUE;
-    depth.depthWriteEnable = VK_TRUE;
+    depth.depthTestEnable = options.depth_test ? VK_TRUE : VK_FALSE;
+    depth.depthWriteEnable = options.transparent() ? VK_FALSE : VK_TRUE;
     depth.depthCompareOp = VK_COMPARE_OP_GREATER; // Depth is reversed: larger is nearer.
 
     VkPipelineColorBlendAttachmentState attachment{};
     attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                 VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    if (options.blend != Blend::Opaque) {
+        const bool layer = options.blend == Blend::Layer;
+        attachment.blendEnable = VK_TRUE;
+        attachment.colorBlendOp = VK_BLEND_OP_ADD;
+        attachment.srcColorBlendFactor = layer ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_DST_COLOR;
+        attachment.dstColorBlendFactor =
+            layer ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ZERO;
+        attachment.alphaBlendOp = VK_BLEND_OP_ADD;
+        attachment.srcAlphaBlendFactor = layer ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
+        attachment.dstAlphaBlendFactor =
+            layer ? VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
+    }
     VkPipelineColorBlendStateCreateInfo blend{};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     blend.attachmentCount = 1;
@@ -200,6 +216,12 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
             const VkDeviceSize offset = 0;
             vk.vkCmdBindVertexBuffers(commands, 0, 1, &vertices, &offset);
             vk.vkCmdBindIndexBuffer(commands, draw.mesh->indices.handle(), 0, VK_INDEX_TYPE_UINT32);
+        }
+        if (draw.transparent && draw.double_sided) { // First its far side.
+            vk.vkCmdSetCullMode(commands, VK_CULL_MODE_FRONT_BIT);
+            vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, draw.count, 0, 0, draw.first);
+            profiler.count(draw.mesh->index_count, draw.count);
+            vk.vkCmdSetCullMode(commands, VK_CULL_MODE_BACK_BIT);
         }
         vk.vkCmdDrawIndexed(commands, draw.mesh->index_count, draw.count, 0, 0, draw.first);
         profiler.count(draw.mesh->index_count, draw.count);

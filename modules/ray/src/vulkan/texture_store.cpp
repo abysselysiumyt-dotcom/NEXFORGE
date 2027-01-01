@@ -166,10 +166,11 @@ Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent, bool sm
     if (!sampler) {
         return sampler.error();
     }
-    auto colour = GpuImage::create(device_, extent, texture_format,
-                                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                                   VK_IMAGE_ASPECT_COLOR_BIT);
+    auto colour =
+        GpuImage::create(device_, extent, texture_format,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT);
     if (!colour) {
         return colour.error();
     }

@@ -28,7 +28,7 @@ struct Board {
     }
     ray::MaterialHandle use(std::string_view code, std::span<const Vec4> values = {},
                             std::span<const ray::TextureHandle> pictures = {}, bool holes = false) {
-        const auto shader = renderer->create_shader(code, holes);
+        const auto shader = renderer->create_shader(code, {.holes = holes});
         if (!shader) {
             FAIL(shader.error().describe());
         }
@@ -75,7 +75,7 @@ TEST_CASE("A material shows the numbers that it gets, also when they change") {
     ray::DrawItem other = board.item;
     other.transform = translation({1.0F, 0.1F, 0.0F});
     const auto shader = board.renderer->create_shader(
-        "void material(inout Surface surface) { surface.colour = value(1).rgb; }", false);
+        "void material(inout Surface surface) { surface.colour = value(1).rgb; }");
     REQUIRE(shader);
     other.material = board.renderer->create_material({shader.value(), {}, first}).value();
     const std::array items{board.item, other};
@@ -109,9 +109,9 @@ TEST_CASE("Holes of a material are also in its shadow") {
     const auto renderer = make_renderer();
     const auto plane = renderer->create_mesh(geometry::make_plane(2.0F, 2.0F)).value();
     const auto code = "void material(inout Surface surface) {\n"
-                      "    surface.opacity = surface_position().x < 0.0 ? 0.0 : 1.0;\n"
+                      "    surface.mask = surface_position().x < 0.0 ? 0.0 : 1.0;\n"
                       "}\n";
-    const auto shader = renderer->create_shader(code, true);
+    const auto shader = renderer->create_shader(code, {.holes = true});
     REQUIRE(shader);
     ray::DrawItem ground{plane, scaling({4.0F, 1.0F, 4.0F}), {1.0F, 1.0F, 1.0F}};
     ray::DrawItem roof{plane, translation({0.0F, 2.0F, 0.0F}), {1.0F, 1.0F, 1.0F}};
@@ -139,11 +139,10 @@ TEST_CASE("Holes of a material are also in its shadow") {
 
 TEST_CASE("Code that is wrong gives an error and harms nothing") {
     Board board;
-    const auto wrong =
-        board.renderer->create_shader("void material(inout Surface s) { oops; }", false);
+    const auto wrong = board.renderer->create_shader("void material(inout Surface s) { oops; }");
     REQUIRE_FALSE(wrong);
     CHECK(wrong.error().message.find("oops") != std::string::npos);
-    CHECK_FALSE(board.renderer->create_shader("", false));
+    CHECK_FALSE(board.renderer->create_shader(""));
 
     const auto material =
         board.use("void material(inout Surface surface) { surface.colour = vec3(0.5); }");
@@ -160,7 +159,7 @@ TEST_CASE("Code that is wrong gives an error and harms nothing") {
 TEST_CASE("A shader goes when no material needs it any more") {
     Board board;
     const auto shader = board.renderer->create_shader(
-        "void material(inout Surface surface) { surface.colour = vec3(0.5); }", false);
+        "void material(inout Surface surface) { surface.colour = vec3(0.5); }");
     REQUIRE(shader);
     board.item.material = board.renderer->create_material({shader.value(), {}, {}}).value();
     (void)board.capture();

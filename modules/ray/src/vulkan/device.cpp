@@ -216,7 +216,13 @@ Result<std::unique_ptr<Device>> Device::create(const Instance& instance, VkSurfa
     if (surface != VK_NULL_HANDLE) {
         extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     }
+    VkPhysicalDeviceFeatures supported{};
+    instance.vk().vkGetPhysicalDeviceFeatures(device->gpu_.handle, &supported);
+    VkPhysicalDeviceFeatures wanted{};
+    wanted.fillModeNonSolid = supported.fillModeNonSolid;
+    device->wireframe_ = supported.fillModeNonSolid == VK_TRUE;
     VkDeviceCreateInfo create_info{};
+    create_info.pEnabledFeatures = &wanted;
     create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     create_info.pNext = &features13;
     create_info.queueCreateInfoCount = 1;

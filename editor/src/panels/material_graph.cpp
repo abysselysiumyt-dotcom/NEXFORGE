@@ -33,11 +33,12 @@ constexpr float most_zoom = 2.0F;
 constexpr float dot_radius = 4.5F;
 
 bool is_comment(const Node& node) { return node.type == &material::comment_type(); }
-bool is_picture(const Node& node) { return node.type == &material::picture_type(); }
 
 /// By how many numbers a pin has, so that one sees what fits.
 ImVec4 pin_colour(int size) {
     switch (size) {
+    case material::texture_size:
+        return {0.35F, 0.60F, 1.00F, 1.0F};
     case 1:
         return {0.62F, 0.82F, 0.50F, 1.0F};
     case 2:
@@ -49,6 +50,20 @@ ImVec4 pin_colour(int size) {
     default:
         return {0.86F, 0.88F, 0.92F, 1.0F};
     }
+}
+
+/// Red, green and blue have their own colour.
+ImVec4 pin_colour(const Pin& pin) {
+    if (pin.size == 1 && pin.key == "r") {
+        return {1.0F, 0.20F, 0.16F, 1.0F};
+    }
+    if (pin.size == 1 && pin.key == "g") {
+        return {0.20F, 0.95F, 0.25F, 1.0F};
+    }
+    if (pin.size == 1 && pin.key == "b") {
+        return {0.25F, 0.38F, 1.0F, 1.0F};
+    }
+    return pin_colour(pin.size);
 }
 
 std::string lower(std::string_view text) {
@@ -142,9 +157,10 @@ std::optional<MaterialGraphView::PinAt> MaterialGraphView::pin_under(const Mater
         for (const bool input : {true, false}) {
             const auto& pins = input ? node.type->inputs : node.type->outputs;
             for (std::size_t i = 0; i < pins.size(); ++i) {
-                const ImVec2 at = to_screen(pin_place(node, input, i));
+                const ImVec2 at = to_screen(pin_place(editor.graph(), node, input, i));
                 const float distance = std::hypot(at.x - mouse.x, at.y - mouse.y);
-                if (pins[i].linkable && distance < best) {
+                if (pins[i].linkable && distance < best &&
+                    pin_visible(editor.graph(), node, input, i)) {
                     best = distance;
                     nearest = PinAt{node.id, i, input};
                 }
@@ -158,7 +174,7 @@ NodeId MaterialGraphView::node_under(const MaterialEditor& editor, ImVec2 mouse)
     const Vec2 place = to_graph(mouse);
     NodeId found = 0;
     for (const Node& node : editor.graph().nodes()) { // The last one is in front.
-        if (!is_comment(node) && rect_of(node).contains(place)) {
+        if (!is_comment(node) && rect_of(editor.graph(), node).contains(place)) {
             found = node.id;
         }
     }
@@ -166,13 +182,24 @@ NodeId MaterialGraphView::node_under(const MaterialEditor& editor, ImVec2 mouse)
         return found;
     }
     for (const Node& node : editor.graph().nodes()) {
-        NodeRect title = rect_of(node);
+        NodeRect title = rect_of(editor.graph(), node);
         title.high.y = title.low.y + node_title_height;
         if (is_comment(node) && title.contains(place)) {
             found = node.id;
         }
     }
     return found;
+}
+
+NodeId MaterialGraphView::arrow_under(const MaterialEditor& editor, ImVec2 mouse) const {
+    const Vec2 place = to_graph(mouse);
+    const Node* node = editor.graph().find(node_under(editor, mouse));
+    if (node == nullptr || is_comment(*node) || is_compact(*node)) {
+        return 0;
+    }
+    const NodeRect rect = rect_of(editor.graph(), *node);
+    return place.x >= rect.high.x - 26.0F && place.y <= rect.low.y + node_title_height ? node->id
+                                                                                       : 0;
 }
 
 void MaterialGraphView::fit(const MaterialEditor& editor) {
@@ -185,7 +212,7 @@ void MaterialGraphView::fit(const MaterialEditor& editor) {
         if (only_selected && !editor.selected(node.id)) {
             continue;
         }
-        const NodeRect own = rect_of(node);
+        const NodeRect own = rect_of(editor.graph(), node);
         low = {std::min(low.x, own.low.x), std::min(low.y, own.low.y)};
         high = {std::max(high.x, own.high.x), std::max(high.y, own.high.y)};
     }
@@ -225,19 +252,23 @@ void MaterialGraphView::draw_links(ImDrawList& list, const MaterialEditor& edito
         const Node& from = *graph.find(link.from);
         const Node& to = *graph.find(link.to);
         const bool strong = editor.selected(from.id) || editor.selected(to.id);
-        const ImVec4 colour = pin_colour(from.type->outputs[link.output].size);
-        curve(list, to_screen(pin_place(from, false, link.output)),
-              to_screen(pin_place(to, true, link.input)),
-              ui::packed({colour.x, colour.y, colour.z, strong ? 1.0F : 0.62F}), scale_,
-              std::max((strong ? 2.8F : 2.0F) * scale_, 1.0F));
+        const bool used = material::input_used(graph, to, link.input);
+        const ImVec4 colour = pin_colour(from.type->outputs[link.output]);
+        curve(list, to_screen(pin_place(graph, from, false, link.output)),
+              to_screen(pin_place(graph, to, true, link.input)),
+              ui::packed({colour.x, colour.y, colour.z,
+                          !used    ? 0.14F
+                          : strong ? 1.0F
+                                   : 0.62F}),
+              scale_, std::max((strong ? 2.8F : 2.0F) * scale_, 1.0F));
     }
     if (doing_ == Doing::Linking) {
         if (const Node* node = graph.find(link_from_.node)) {
-            const ImVec2 end = to_screen(pin_place(*node, link_from_.input, link_from_.pin));
+            const ImVec2 end = to_screen(pin_place(graph, *node, link_from_.input, link_from_.pin));
             ImVec2 mouse = ImGui::GetMousePos();
             if (hovered_pin_ && hovered_pin_->input != link_from_.input) {
-                mouse = to_screen(pin_place(*graph.find(hovered_pin_->node), hovered_pin_->input,
-                                            hovered_pin_->pin));
+                mouse = to_screen(pin_place(graph, *graph.find(hovered_pin_->node),
+                                            hovered_pin_->input, hovered_pin_->pin));
             }
             curve(list, link_from_.input ? mouse : end, link_from_.input ? end : mouse,
                   ui::packed(ui::colour::text), scale_, std::max(2.5F * scale_, 1.0F));
@@ -247,7 +278,7 @@ void MaterialGraphView::draw_links(ImDrawList& list, const MaterialEditor& edito
 
 void MaterialGraphView::draw_comment(ImDrawList& list, const MaterialEditor& editor,
                                      const Node& node) const {
-    const NodeRect rect = rect_of(node);
+    const NodeRect rect = rect_of(editor.graph(), node);
     const ImVec2 low = to_screen(rect.low);
     const ImVec2 high = to_screen(rect.high);
     const float title = node_title_height * scale_;
@@ -275,7 +306,7 @@ void MaterialGraphView::draw_node(ImDrawList& list, const MaterialEditor& editor
                                   const std::string& problem) const {
     const Graph& graph = editor.graph();
     const NodeType& type = *node.type;
-    const NodeRect rect = rect_of(node);
+    const NodeRect rect = rect_of(editor.graph(), node);
     const ImVec2 low = to_screen(rect.low);
     const ImVec2 high = to_screen(rect.high);
     if (high.x < low_.x || high.y < low_.y || low.x > low_.x + size_.x ||
@@ -314,16 +345,28 @@ void MaterialGraphView::draw_node(ImDrawList& list, const MaterialEditor& editor
             .x;
     };
     list.PushClipRect(low, high, true);
-    text({low.x + 10.0F * scale_, low.y + (title - letters) * 0.5F}, type.name, ui::colour::text);
+    const bool output = &type == &material::output_type();
+    const std::string heading = is_compact(node) ? short_number(node.values[0].x)
+                                : output         ? name_
+                                                 : std::string(type.name);
+    text({low.x + 10.0F * scale_, low.y + (title - letters) * 0.5F}, heading, ui::colour::text);
+    if (!is_compact(node) && legible) { // Hides what is not connected, or shows it again.
+        const ImVec2 middle{high.x - 14.0F * scale_, low.y + title * 0.5F};
+        const float half = 4.5F * scale_;
+        const float tip = node.collapsed ? half * 0.8F : -half * 0.8F;
+        list.AddTriangleFilled({middle.x - half, middle.y - tip}, {middle.x + half, middle.y - tip},
+                               {middle.x, middle.y + tip}, IM_COL32(235, 238, 245, 200));
+    }
 
-    const auto dot = [&](bool input, std::size_t i, const Pin& pin, bool linked) {
-        const ImVec2 at = to_screen(pin_place(node, input, i));
-        const ImU32 colour = ui::packed(pin_colour(pin.size));
+    const auto dot = [&](bool input, std::size_t i, const Pin& pin, bool linked, bool used = true) {
+        const ImVec2 at = to_screen(pin_place(editor.graph(), node, input, i));
+        const ImVec4 strong = pin_colour(pin);
+        const ImU32 colour = ui::packed(
+            used ? strong : ImVec4{strong.x * 0.3F, strong.y * 0.3F, strong.z * 0.3F, 1.0F});
         const float radius = dot_radius * scale_;
         const bool near = hovered_pin_ == PinAt{node.id, i, input};
         if (near) {
-            list.AddCircleFilled(at, radius * 2.0F,
-                                 ui::packed(ui::faded(pin_colour(pin.size), 0.35F)));
+            list.AddCircleFilled(at, radius * 2.0F, ui::packed(ui::faded(pin_colour(pin), 0.35F)));
         }
         if (linked) {
             list.AddCircleFilled(at, radius, colour);
@@ -335,18 +378,25 @@ void MaterialGraphView::draw_node(ImDrawList& list, const MaterialEditor& editor
     };
     for (std::size_t i = 0; i < type.inputs.size(); ++i) {
         const Pin& pin = type.inputs[i];
+        if (!pin_visible(graph, node, true, i)) {
+            continue;
+        }
         const bool linked = graph.link_to(node.id, i) != nullptr;
-        ImVec2 at = to_screen(pin_place(node, true, i));
+        const bool used = material::input_used(graph, node, i);
+        const std::string_view label =
+            output ? material::output_pin(graph.settings, pin.key).name : pin.name;
+        ImVec2 at = to_screen(pin_place(graph, node, true, i));
         if (pin.linkable) {
-            at = dot(true, i, pin, linked);
+            at = dot(true, i, pin, linked, used);
         }
         float x = at.x + (pin.linkable ? 10.0F : -2.0F) * scale_;
         const float y = at.y - letters * 0.5F;
-        text({x, y}, pin.name, linked ? ui::colour::text : ui::colour::quiet);
-        if (linked || pin.edit == Pin::Edit::None) {
+        const ImVec4 off{0.30F, 0.32F, 0.37F, 1.0F};
+        text({x, y}, label, !used ? off : linked || output ? ui::colour::text : ui::colour::quiet);
+        if (linked || !used || pin.edit == Pin::Edit::None) {
             continue;
         }
-        x += width(pin.name) + 7.0F * scale_;
+        x += width(label) + 7.0F * scale_;
         if (pin.edit == Pin::Edit::Colour) {
             const float half = 6.5F * scale_;
             list.AddRectFilled({x, at.y - half}, {x + 3.4F * half, at.y + half},
@@ -358,13 +408,21 @@ void MaterialGraphView::draw_node(ImDrawList& list, const MaterialEditor& editor
         const Vec4 v = node.values[i];
         const std::array numbers{v.x, v.y, v.z, v.w};
         std::string shown;
-        for (int k = 0; k < std::max(pin.size, 1); ++k) {
+        // An index of refraction is one number, although its pin takes two.
+        const int count = pin.edit == Pin::Edit::Vector ? pin.size : 1;
+        if (pin.key == "offset" && v.x == 0.0F && v.y == 0.0F && v.z == 0.0F) {
+            continue;
+        }
+        for (int k = 0; k < count; ++k) {
             shown += (k > 0 ? ", " : "") + short_number(numbers.at(static_cast<std::size_t>(k)));
         }
         text({x, y}, shown, {0.66F, 0.80F, 1.0F, 1.0F});
     }
     for (std::size_t i = 0; i < type.outputs.size(); ++i) {
         const Pin& pin = type.outputs[i];
+        if (!pin_visible(graph, node, false, i)) {
+            continue;
+        }
         const bool linked = std::ranges::any_of(graph.links(), [&](const Link& link) {
             return link.from == node.id && link.output == i;
         });
@@ -372,14 +430,12 @@ void MaterialGraphView::draw_node(ImDrawList& list, const MaterialEditor& editor
         text({at.x - 10.0F * scale_ - width(pin.name), at.y - letters * 0.5F}, pin.name,
              ui::colour::quiet);
     }
-    if (is_picture(node)) {
-        const ImVec2 corner = to_screen(
-            {node.place.x + 12.0F, node.place.y + node_title_height + node_row_height + 6.0F});
-        const float side = 100.0F * scale_;
-        const ImVec2 end{corner.x + side, corner.y + side};
+    if (const auto place = thumbnail_of(graph, node)) {
+        const ImVec2 corner = to_screen(place->low);
+        const ImVec2 end = to_screen(place->high);
+        const float side = end.x - corner.x;
         list.AddRectFilled(corner, end, IM_COL32(38, 41, 49, 255), 3.0F * scale_);
-        if (const auto picture =
-                node.picture ? cache.picture(*node.picture, node.use) : std::nullopt) {
+        if (const auto picture = cache.picture(node)) {
             list.AddImage(ImTextureRef(ImGuiLayer::texture_id(*picture)), corner, end);
         } else {
             const float large = 30.0F * scale_;
@@ -459,7 +515,11 @@ void MaterialGraphView::handle_mouse(MaterialEditor& editor, bool hovered) {
         from_ = mouse;
         from_graph_ = to_graph(mouse);
         const NodeId under = node_under(editor, mouse);
-        if (hovered_pin_ && io.KeyAlt) { // As in Unreal: takes away all lines of a pin.
+        if (const NodeId arrow = hovered_pin_ ? 0 : arrow_under(editor, mouse); arrow != 0) {
+            editor.change("Show pins", [&](Graph& graph) {
+                graph.find(arrow)->collapsed = !graph.find(arrow)->collapsed;
+            });
+        } else if (hovered_pin_ && io.KeyAlt) { // As in Unreal: takes away all lines of a pin.
             editor.change("Disconnect", [&](Graph& graph) {
                 const std::vector<Link> links = graph.links();
                 for (const Link& link : links) {
@@ -484,7 +544,7 @@ void MaterialGraphView::handle_mouse(MaterialEditor& editor, bool hovered) {
             }
         } else {
             for (const Node& node : editor.graph().nodes()) {
-                const ImVec2 end = to_screen(rect_of(node).high);
+                const ImVec2 end = to_screen(rect_of(editor.graph(), node).high);
                 if (is_comment(node) && std::abs(mouse.x - end.x) < 14.0F * scale_ &&
                     std::abs(mouse.y - end.y) < 14.0F * scale_) {
                     doing_ = Doing::Resizing;
@@ -673,7 +733,8 @@ void MaterialGraphView::keys(MaterialEditor& editor) {
 }
 
 void MaterialGraphView::draw(MaterialEditor& editor, MaterialCache& cache,
-                             const MaterialCache::Material* material) {
+                             const MaterialCache::Material* material, const std::string& name) {
+    name_ = name;
     low_ = ImGui::GetCursorScreenPos();
     size_ = ImGui::GetContentRegionAvail();
     size_ = {std::max(size_.x, 1.0F), std::max(size_.y, 1.0F)};
@@ -704,6 +765,19 @@ void MaterialGraphView::draw(MaterialEditor& editor, MaterialCache& cache,
     ImDrawList& list = *ImGui::GetWindowDrawList();
     list.PushClipRect(low_, {low_.x + size_.x, low_.y + size_.y}, true);
     draw_background(list);
+    {
+        ImFont* font = ui::bold() != nullptr ? ui::bold() : ImGui::GetFont();
+        const float large = ui::px(46.0F);
+        const ImVec2 space = font->CalcTextSizeA(large, 1e9F, 0.0F, "MATERIAL");
+        list.AddText(
+            font, large,
+            {low_.x + size_.x - space.x - ui::px(16.0F), low_.y + size_.y - space.y - ui::px(6.0F)},
+            IM_COL32(150, 156, 170, 26), "MATERIAL");
+        const std::string zoom = std::format("Zoom {:.0f}%", static_cast<double>(zoom_) * 100.0);
+        const ImVec2 words = ImGui::CalcTextSize(zoom.c_str());
+        list.AddText({low_.x + size_.x - words.x - ui::px(14.0F), low_.y + ui::px(10.0F)},
+                     IM_COL32(150, 156, 170, 130), zoom.c_str());
+    }
     for (const Node& node : editor.graph().nodes()) {
         if (is_comment(node)) {
             draw_comment(list, editor, node);
@@ -740,13 +814,19 @@ void MaterialGraphView::draw(MaterialEditor& editor, MaterialCache& cache,
         const Node& node = *editor.graph().find(hovered_pin_->node);
         const Pin& pin = hovered_pin_->input ? node.type->inputs[hovered_pin_->pin]
                                              : node.type->outputs[hovered_pin_->pin];
-        const char* kind = pin.size == 0   ? "numbers of any length"
-                           : pin.size == 1 ? "one number"
-                           : pin.size == 2 ? "two numbers"
-                           : pin.size == 3 ? "three numbers, such as a colour"
-                                           : "four numbers";
+        const char* kind = pin.size == material::texture_size ? "a whole picture"
+                           : pin.size == 0                    ? "numbers of any length"
+                           : pin.size == 1                    ? "one number"
+                           : pin.size == 2                    ? "two numbers"
+                           : pin.size == 3                    ? "three numbers, such as a colour"
+                                                              : "four numbers";
         ImGui::SetTooltip("%s%s%s\nDrag a line from here. Alt + click takes lines away",
                           std::string(pin.name).c_str(), pin.name.empty() ? "" : ": ", kind);
+        if (hovered_pin_->input && !material::input_used(editor.graph(), node, hovered_pin_->pin)) {
+            ImGui::SetTooltip("%s does nothing with the present settings.\nSee Blend mode and "
+                              "Shading model in the details",
+                              std::string(pin.name).c_str());
+        }
     }
     draw_menu(editor);
 }

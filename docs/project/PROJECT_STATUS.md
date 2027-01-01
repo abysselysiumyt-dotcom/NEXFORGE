@@ -33,8 +33,8 @@ of step 12. The founder then put a new look and effects first.
 - The Nex Particle System, with nine templates such as fire, explosion and rain. Effects of one's own
   from any number of emitters, with pictures of one's own, kept as templates in the project. The
   tiles show what each effect looks like.
-- Materials made of connected nodes, for shapes and models: more than 50 kinds of nodes, pictures, patterns,
-  a live preview, templates, and files in the project that several objects share.
+- Materials made of connected nodes, for shapes and models: almost 90 kinds of nodes, six blend modes
+  from solid to glass, eight shading models, refraction, moving surfaces, pictures, patterns, a live preview, templates, and files in the project that several objects share.
 - Tabs for scene, modeling, materials, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
@@ -45,9 +45,13 @@ of step 12. The founder then put a new look and effects first.
 ## What does not exist yet
 
 Everything else. In particular: reflections of
-other objects, transparency, skeletons, scripting and plugins.
+other objects, skeletons, scripting and plugins.
 
 ## Sessions
+
+**2027-01-01, seventeenth.** The founder asked for everything that the last node of Unreal's materials
+has. Blend modes, shading models, refraction, world position offset and the other inputs now work,
+and each is tested. What would do nothing is not shown, see ADR-0046.
 
 **2027-01-01, sixteenth.** Materials made of nodes, after two pictures of Unreal that the founder sent.
 Using the real program found a crash that no test had: the interface still showed a picture that was

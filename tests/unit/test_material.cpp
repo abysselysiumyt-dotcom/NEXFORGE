@@ -33,7 +33,7 @@ TEST_CASE("Every kind of node has its own key, a name and pins that exist") {
             std::set<std::string_view> own;
             for (const Pin& pin : *pins) {
                 CHECK(own.insert(pin.key).second);
-                CHECK(pin.size >= 0);
+                CHECK(pin.size >= texture_size);
                 CHECK(pin.size <= 4);
             }
         }
@@ -178,9 +178,10 @@ TEST_CASE("Pictures are shared, counted, and missing ones are a problem") {
     CHECK(program.problems.size() == 2);
 }
 
-TEST_CASE("Opacity makes holes, and time makes it move") {
+TEST_CASE("Masked makes holes, and time makes it move") {
     Graph graph;
-    graph.find(graph.output().id)->values[input("output", "opacity")].x = 0.4F;
+    CHECK_FALSE(make_program(graph).holes);
+    graph.settings.blend = Blend::Masked;
     CHECK(make_program(graph).holes);
     const NodeId time = add(graph, "time");
     CHECK_FALSE(make_program(graph).moves);
@@ -192,10 +193,22 @@ TEST_CASE("A material file holds everything, and always the same text") {
     for (const Template& one : templates()) {
         CAPTURE(one.name);
         Graph graph = one.make();
-        graph.double_sided = true;
+        graph.settings.double_sided = true;
+        graph.settings.dither_mask = true;
+        graph.settings.mask_clip = 0.7F;
+        graph.settings.refraction = Refraction::Offset;
+        graph.settings.casts_shadow = false;
+        graph.settings.fully_rough = true;
+        graph.settings.tangent_normals = false;
+        graph.settings.depth_test = false;
+        graph.settings.fog = false;
+        graph.settings.wireframe = true;
         const NodeId picture = add(graph, "picture");
         graph.find(picture)->picture = AssetId::generate();
         graph.find(picture)->use = PictureUse::NormalsDirectX;
+        graph.find(picture)->wrap = Wrap::Mirror;
+        graph.find(picture)->mip = MipMode::Bias;
+        graph.find(picture)->collapsed = true;
         const NodeId note = add(graph, "comment");
         graph.find(note)->text = "Umlaute äöü, \"quotes\" and\nlines";
         const std::string text = write_material(graph);
@@ -204,9 +217,9 @@ TEST_CASE("A material file holds everything, and always the same text") {
             FAIL(read.error().message);
         }
         CHECK(write_material(read.value()) == text);
-        CHECK(read.value().nodes() == graph.nodes());
+        CHECK((read.value().nodes() == graph.nodes()));
         CHECK(read.value().links().size() == graph.links().size());
-        CHECK(read.value().double_sided);
+        CHECK(read.value().settings == graph.settings);
         const Program before = make_program(graph);
         const Program after = make_program(read.value());
         CHECK(before.code == after.code);
@@ -243,7 +256,7 @@ TEST_CASE("Damaged material files give an error that says where") {
     has(message(R"({"id":1,"type":"output","inputs":{"normal":[0,0,1]}})"), "only be connected");
     CHECK_FALSE(read_material("{}"));
     CHECK_FALSE(read_material(""));
-    CHECK_FALSE(read_material(R"({"format":"nexforge-material","version":2,"nodes":[]})"));
+    CHECK_FALSE(read_material(R"({"format":"nexforge-material","version":3,"nodes":[]})"));
 }
 
 TEST_CASE("Random damage never gives a graph that breaks the rules") {
@@ -275,4 +288,86 @@ TEST_CASE("The material file of every version can still be read") {
         }
         CHECK(make_program(read.value()).pictures.size() == 1);
     }
+}
+
+TEST_CASE("Older materials keep their holes") {
+    const auto read = [](std::string_view inputs) {
+        return read_material(
+                   R"({"format":"nexforge-material","version":1,"nodes":[{"id":1,"type":"output")" +
+                   std::string(inputs) + "}]}")
+            .value();
+    };
+    CHECK(read("").settings.blend == Blend::Opaque);
+    const Graph holes = read(R"(,"inputs":{"opacity":0.4})");
+    CHECK(holes.settings.blend == Blend::Masked);
+    CHECK(holes.settings.mask_clip == 0.5F);
+    CHECK(holes.output().values[input("output", "opacity_mask")].x == 0.4F);
+    CHECK(holes.output().values[input("output", "opacity")].x == 1.0F);
+}
+
+TEST_CASE("The settings say which inputs count, and the others make no code") {
+    const auto used = [](Settings settings, std::string_view key) {
+        return output_pin(settings, key).used;
+    };
+    for (const Pin& pin : output_type().inputs) { // Each has a use somewhere.
+        CAPTURE(pin.key);
+        bool anywhere = false;
+        for (int blend = 0; blend < 6; ++blend) {
+            for (int shading = 0; shading < 8; ++shading) {
+                anywhere |= used({.blend = static_cast<Blend>(blend),
+                                  .shading = static_cast<Shading>(shading),
+                                  .refraction = Refraction::Index},
+                                 pin.key);
+            }
+        }
+        CHECK(anywhere);
+    }
+    CHECK_FALSE(used({}, "opacity"));
+    CHECK_FALSE(used({}, "opacity_mask"));
+    CHECK_FALSE(used({}, "subsurface"));
+    CHECK(used({.blend = Blend::Masked}, "opacity_mask"));
+    CHECK(used({.blend = Blend::Translucent}, "opacity"));
+    CHECK_FALSE(used({.shading = Shading::Unlit}, "colour"));
+    CHECK(used({.shading = Shading::Unlit}, "glow"));
+    CHECK_FALSE(used({.fully_rough = true}, "roughness"));
+    CHECK(output_pin({.shading = Shading::ClearCoat}, "custom").name == "Clear coat");
+    CHECK(output_pin({.shading = Shading::Cloth}, "subsurface").name == "Fuzz colour");
+
+    Graph graph;
+    const std::string before = make_program(graph).code;
+    const NodeId noise = add(graph, "noise");
+    const std::size_t opacity = input("output", "opacity");
+    REQUIRE(graph.connect({noise, 0, graph.output().id, opacity}));
+    CHECK_FALSE(input_used(graph, graph.output(), opacity));
+    CHECK(make_program(graph).code == before);
+    graph.settings.blend = Blend::Translucent;
+    CHECK(input_used(graph, graph.output(), opacity));
+    CHECK(make_program(graph).code.find("nf_fractal") != std::string::npos);
+}
+
+TEST_CASE("A whole picture goes into several nodes, and only where one is wanted") {
+    Graph graph;
+    const NodeId object = add(graph, "texture_object");
+    const NodeId a = add(graph, "picture");
+    const NodeId b = add(graph, "aligned");
+    const NodeId sum = add(graph, "add");
+    const AssetId id = AssetId::generate();
+    graph.find(object)->picture = id;
+    CHECK_FALSE(graph.connect({object, 0, sum, 0}));
+    CHECK_FALSE(graph.connect({sum, 0, a, input("picture", "texture")}));
+    REQUIRE(graph.connect({object, 0, a, input("picture", "texture")}));
+    REQUIRE(graph.connect({object, 0, b, input("aligned", "texture")}));
+    REQUIRE(graph.connect({a, 0, sum, 0}));
+    REQUIRE(graph.connect({b, 0, sum, 1}));
+    REQUIRE(graph.connect({sum, 0, graph.output().id, 0}));
+    Program program = make_program(graph);
+    CHECK(program.problems.empty());
+    REQUIRE(program.pictures.size() == 1);
+    CHECK(program.pictures[0].id == id);
+    // Other edges need another sampler.
+    graph.disconnect(a, input("picture", "texture"));
+    graph.find(a)->picture = id;
+    graph.find(a)->wrap = Wrap::Clamp;
+    program = make_program(graph);
+    CHECK(program.pictures.size() == 2);
 }

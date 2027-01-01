@@ -55,23 +55,109 @@ class Writer {
     explicit Writer(const Graph& graph) : graph_(graph) {}
 
     Program write() {
-        for (const NodeId id : in_order()) {
-            add(*graph_.find(id));
+        const Node& output = graph_.output();
+        const Settings& settings = graph_.settings;
+        // What moves the surface is calculated for its points, and everything else for pixels.
+        std::vector<std::size_t> surface;
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < output.type->inputs.size(); ++i) {
+            if (output.type->inputs[i].key == "offset") {
+                offset = i;
+            } else if (input_used(graph_, output, i)) {
+                surface.push_back(i);
+            }
         }
-        program_.code = functions_ + "\nvoid material(inout Surface surface) {\n" + body_ + "}\n";
+        std::string functions;
+        const Vec4 still = output.values[offset];
+        program_.offset = graph_.link_to(output.id, offset) != nullptr || still.x != 0.0F ||
+                          still.y != 0.0F || still.z != 0.0F;
+        if (program_.offset) {
+            const std::string result = write_inputs({offset})[0];
+            functions += "\nvec3 material_offset() {\n" + body_ + "    return " + result + ";\n}\n";
+        }
+        const std::vector<std::string> inputs = write_inputs(surface);
+        for (std::size_t i = 0; i < surface.size(); ++i) {
+            set_surface(output.type->inputs[surface[i]].key, inputs[i]);
+        }
+        functions += "\nvoid material(inout Surface surface) {\n" + body_ + "}\n";
+
+        const auto define = [this](std::string_view name, int value = 1) {
+            defines_ += std::format("#define {} {}\n", name, value);
+        };
+        if (settings.shading != Shading::DefaultLit) {
+            define("SHADING_MODEL", static_cast<int>(settings.shading));
+        }
+        if (settings.blend != Blend::Opaque) {
+            define("BLEND_MODE", static_cast<int>(settings.blend));
+        }
+        const auto matters = [&](std::string_view key) {
+            const std::size_t i = *find_pin(output.type->inputs, key);
+            return input_used(graph_, output, i) &&
+                   (graph_.link_to(output.id, i) != nullptr || output.values[i].x != 0.0F);
+        };
+        if (matters("anisotropy")) {
+            define("ANISOTROPY");
+        }
+        if (matters("depth_offset")) {
+            define("DEPTH_OFFSET");
+        }
+        if (!settings.tangent_normals &&
+            graph_.link_to(output.id, *find_pin(output.type->inputs, "normal")) != nullptr) {
+            define("WORLD_NORMALS");
+        }
+        if (settings.transparent() && !settings.fog) {
+            define("NO_FOG");
+        }
+        program_.holes = settings.blend == Blend::Masked;
+        if (program_.holes && settings.dither_mask) {
+            define("DITHER_MASK");
+        }
+        if (settings.transparent() && settings.blend != Blend::Modulate &&
+            (settings.refraction != Refraction::None || settings.shading == Shading::Thin)) {
+            program_.behind = true;
+            define("BEHIND", settings.refraction == Refraction::None
+                                 ? 1
+                                 : static_cast<int>(settings.refraction) + 1);
+        }
+        program_.settings = settings;
+        program_.code = defines_ + functions_ + functions;
         return std::move(program_);
     }
 
   private:
-    /// What the output needs, each after everything that it uses itself.
-    [[nodiscard]] std::vector<NodeId> in_order() const {
+    /// Begins a function that calculates these inputs of the output node. Returns their GLSL.
+    std::vector<std::string> write_inputs(const std::vector<std::size_t>& wanted) {
+        body_.clear();
+        outputs_.clear();
+        for (const NodeId id : in_order(wanted)) {
+            add(*graph_.find(id));
+        }
+        const Node& output = graph_.output();
+        std::vector<std::string> results;
+        for (const std::size_t i : wanted) {
+            const Link* link = graph_.link_to(output.id, i);
+            const Pin& pin = output.type->inputs[i];
+            results.push_back(converted(link != nullptr ? outputs_.at({link->from, link->output})
+                                                        : number(output, pin, i),
+                                        pin.size));
+        }
+        return results;
+    }
+
+    /// What these inputs need, each after everything that it uses itself.
+    [[nodiscard]] std::vector<NodeId> in_order(const std::vector<std::size_t>& wanted) const {
         struct Step {
             NodeId node;
             bool inputs_done;
         };
         std::vector<NodeId> order;
         std::set<NodeId> seen;
-        std::vector<Step> open{{graph_.output().id, false}};
+        std::vector<Step> open;
+        for (std::size_t i = wanted.size(); i-- > 0;) {
+            if (const Link* link = graph_.link_to(graph_.output().id, wanted[i])) {
+                open.push_back({link->from, false});
+            }
+        }
         while (!open.empty()) {
             const Step step = open.back();
             open.pop_back();
@@ -85,7 +171,8 @@ class Writer {
             open.push_back({step.node, true});
             const Node& node = *graph_.find(step.node);
             for (std::size_t i = node.type->inputs.size(); i-- > 0;) {
-                if (const Link* link = graph_.link_to(node.id, i)) {
+                const Link* link = graph_.link_to(node.id, i);
+                if (link != nullptr && input_used(graph_, node, i)) {
                     open.push_back({link->from, false});
                 }
             }
@@ -94,7 +181,10 @@ class Writer {
     }
 
     void problem(const Node& node, std::string text) {
-        program_.problems.push_back({node.id, std::move(text)});
+        const Program::Problem found{node.id, std::move(text)};
+        if (std::ranges::find(program_.problems, found) == program_.problems.end()) {
+            program_.problems.push_back(found);
+        }
     }
 
     Expression number(const Node& node, const Pin& pin, std::size_t input) {
@@ -102,12 +192,16 @@ class Writer {
         if (pin.edit == Pin::Edit::None) {
             return {std::string(pin.code), size};
         }
-        const std::size_t place = program_.values.size();
+        // The same number can be needed in both functions.
+        const auto [known, is_new] = slots_.try_emplace({node.id, input}, program_.values.size());
+        const std::size_t place = known->second;
         if (place >= max_values) {
             problem(node, "This material has too many numbers");
             return {size == 1 ? "0.0" : std::format("{}(0.0)", glsl_type(size)), size};
         }
-        program_.values.push_back(node.values[input]);
+        if (is_new) {
+            program_.values.push_back(node.values[input]);
+        }
         const std::string_view part =
             std::string_view("xyzw").substr(0, static_cast<std::size_t>(size));
         return {size == 4 ? std::format("value({})", place)
@@ -125,38 +219,73 @@ class Writer {
         }
     }
 
-    void add_picture(const Node& node, std::string_view uv) {
-        const std::string name = std::format("n{}", node.id);
-        std::size_t slot = 0;
+    /// Where the picture of a node is, or nothing if it has none.
+    std::optional<std::size_t> slot_of(const Node& node) {
         if (!node.picture) {
             problem(node, "Choose a picture");
-        } else {
-            const Program::Picture wanted{*node.picture, node.use};
-            const auto known = std::ranges::find(program_.pictures, wanted);
-            slot = static_cast<std::size_t>(known - program_.pictures.begin());
-            if (known == program_.pictures.end()) {
-                if (slot == max_pictures) {
-                    problem(node,
-                            std::format("A material can have {} pictures at most", max_pictures));
-                } else {
-                    program_.pictures.push_back(wanted);
-                }
-            }
+            return std::nullopt;
         }
-        if (!node.picture || slot == max_pictures) {
-            const bool normals =
-                node.use == PictureUse::Normals || node.use == PictureUse::NormalsDirectX;
+        const Program::Picture wanted{*node.picture, node.use, node.wrap};
+        const auto known = std::ranges::find(program_.pictures, wanted);
+        const auto slot = static_cast<std::size_t>(known - program_.pictures.begin());
+        if (known == program_.pictures.end()) {
+            if (slot == max_pictures) {
+                problem(node, std::format("A material can have {} pictures at most", max_pictures));
+                return std::nullopt;
+            }
+            program_.pictures.push_back(wanted);
+        }
+        return slot;
+    }
+
+    /// Declares a vec4 with what a picture has in one place. `own` says how it is read, and
+    /// `source` which picture it is.
+    void sample(const std::string& name, const Node& own, const Node& source,
+                std::string_view place, std::string_view mip) {
+        const bool normals =
+            source.use == PictureUse::Normals || source.use == PictureUse::NormalsDirectX;
+        const auto slot = slot_of(source);
+        if (!slot) {
             body_ += std::format("    vec4 {} = vec4({});\n", name,
                                  normals ? "0.0, 0.0, 1.0, 1.0" : "1.0");
             return;
         }
-        body_ += std::format("    vec4 {} = texture(picture_{}, {});\n", name, slot, uv);
-        if (node.use == PictureUse::Normals || node.use == PictureUse::NormalsDirectX) {
+        body_ += own.mip == MipMode::Level
+                     ? std::format("    vec4 {} = textureLod(picture_{}, {}, {});\n", name, *slot,
+                                   place, mip)
+                 : own.mip == MipMode::Bias
+                     ? std::format("    vec4 {} = texture_biased(picture_{}, {}, {});\n", name,
+                                   *slot, place, mip)
+                     : std::format("    vec4 {} = texture(picture_{}, {});\n", name, *slot, place);
+        if (normals) {
             body_ += std::format("    {0}.xyz = {0}.xyz * 2.0 - 1.0;\n", name);
         }
-        if (node.use == PictureUse::NormalsDirectX) {
+        if (source.use == PictureUse::NormalsDirectX) {
             body_ += std::format("    {0}.y = -{0}.y;\n", name);
         }
+    }
+
+    /// For nodes that read a picture, their own or the one at "Tex".
+    void add_picture(const Node& node, const std::vector<std::string>& inputs) {
+        const auto input = [&](std::string_view key) -> const std::string& {
+            return inputs.at(*find_pin(node.type->inputs, key));
+        };
+        const Link* link = graph_.link_to(node.id, *find_pin(node.type->inputs, "texture"));
+        const Node& source = link != nullptr ? *graph_.find(link->from) : node;
+        const std::string name = std::format("n{}", node.id);
+        if (node.type != &aligned_type()) {
+            sample(name, node, source, input("uv"), input("mip"));
+            return;
+        }
+        // From three sides, and the more one faces a side the more it counts.
+        body_ += std::format("    vec3 {0}_p = {1} / max({2}, 1e-4);\n"
+                             "    vec3 {0}_w = nf_sides({3});\n",
+                             name, input("place"), input("size"), input("sharp"));
+        sample(name + "_x", node, source, std::format("{0}_p.zy * vec2(1.0, -1.0)", name), "0.0");
+        sample(name + "_y", node, source, std::format("{0}_p.xz", name), "0.0");
+        sample(name + "_z", node, source, std::format("{0}_p.xy * vec2(1.0, -1.0)", name), "0.0");
+        body_ += std::format(
+            "    vec4 {0} = {0}_x * {0}_w.x + {0}_y * {0}_w.y + {0}_z * {0}_w.z;\n", name);
     }
 
     void add(const Node& node) {
@@ -166,8 +295,13 @@ class Writer {
         int longest = 1;
         for (std::size_t i = 0; i < type.inputs.size(); ++i) {
             const Link* link = graph_.link_to(node.id, i);
-            inputs.push_back(link != nullptr ? outputs_.at({link->from, link->output})
-                                             : number(node, type.inputs[i], i));
+            if (type.inputs[i].size == texture_size) {
+                inputs.push_back({"", texture_size});
+                continue;
+            }
+            inputs.push_back(link != nullptr && input_used(graph_, node, i)
+                                 ? outputs_.at({link->from, link->output})
+                                 : number(node, type.inputs[i], i));
             if (type.inputs[i].size != 0 || inputs.back().size == 1) {
                 continue;
             }
@@ -194,14 +328,13 @@ class Writer {
             return result;
         };
 
-        if (&type == &output_type()) {
-            add_surface(node, ready);
-            return;
+        if (&type == &texture_object_type()) {
+            return; // Whoever uses it looks it up.
         }
         program_.moves |= type.moves;
         add_library(type.library);
-        if (&type == &picture_type()) {
-            add_picture(node, ready[0]);
+        if (has_picture(type)) {
+            add_picture(node, ready);
         } else if (!type.body.empty()) {
             body_ += "    " + filled_in(type.body) + "\n";
         }
@@ -215,29 +348,48 @@ class Writer {
         }
     }
 
-    void add_surface(const Node& node, const std::vector<std::string>& inputs) {
-        const auto input = [&](std::string_view key) -> const std::string& {
-            return inputs.at(*find_pin(node.type->inputs, key));
+    void set_surface(std::string_view key, const std::string& value) {
+        struct Target {
+            std::string_view key;
+            std::string_view field;
+            std::string_view code; ///< {} is the value.
         };
         // Strange numbers would spread over the whole picture, so they end here.
-        body_ += std::format("    surface.colour = max({}, vec3(0.0));\n", input("colour"));
-        body_ += std::format("    surface.metallic = {};\n", input("metallic"));
-        body_ += std::format("    surface.roughness = {};\n", input("roughness"));
-        body_ += std::format("    surface.emission = max({}, vec3(0.0));\n", input("glow"));
-        body_ += std::format("    surface.normal = {};\n", input("normal"));
-        body_ += std::format("    surface.occlusion = clamp({}, 0.0, 1.0);\n", input("occlusion"));
-        body_ += std::format("    surface.opacity = {};\n", input("opacity"));
-        const std::size_t opacity = *find_pin(node.type->inputs, "opacity");
-        program_.holes =
-            graph_.link_to(node.id, opacity) != nullptr || node.values[opacity].x < 1.0F;
+        static constexpr std::array targets{
+            Target{"colour", "colour", "max({}, vec3(0.0))"},
+            Target{"metallic", "metallic", "{}"},
+            Target{"specular", "specular", "clamp({}, 0.0, 1.0)"},
+            Target{"roughness", "roughness", "{}"},
+            Target{"anisotropy", "anisotropy", "{}"},
+            Target{"glow", "emission", "max({}, vec3(0.0))"},
+            Target{"opacity", "opacity", "clamp({}, 0.0, 1.0)"},
+            Target{"opacity_mask", "mask", "{}"},
+            Target{"normal", "normal", "{}"},
+            Target{"tangent", "tangent", "{}"},
+            Target{"subsurface", "subsurface", "max({}, vec3(0.0))"},
+            Target{"custom", "custom", "{}"},
+            Target{"custom2", "custom2", "{}"},
+            Target{"occlusion", "occlusion", "clamp({}, 0.0, 1.0)"},
+            Target{"refraction", "refraction", "{}"},
+            Target{"depth_offset", "depth_offset", "{}"},
+        };
+        const auto target = std::ranges::find(targets, key, &Target::key);
+        NF_VERIFY(target != targets.end(), "every input of the output has a place");
+        body_ += std::format("    surface.{} = {};\n", target->field,
+                             replaced(target->code, "{}", value));
+        if (key == "colour" && graph_.settings.fully_rough) {
+            body_ += "    surface.roughness = 1.0;\n";
+        }
     }
 
     const Graph& graph_;
     Program program_;
+    std::string defines_;
     std::string functions_;
     std::string body_;
     std::string_view first_long_;
     std::set<std::string_view> library_;
+    std::map<std::pair<NodeId, std::size_t>, std::size_t> slots_; ///< Of numbers.
     std::map<std::pair<NodeId, std::size_t>, Expression> outputs_;
 };
 

@@ -370,3 +370,21 @@ A scene is saved when the user says so. A material is used by many scenes and sh
 once, so a version that is seen but not saved would be confusing, and a second kind of unsaved
 changes would need its own questions when closing. So changes go into the file after a moment of
 rest. Undo brings everything back, also after another material was open. Git keeps older versions.
+
+## ADR-0045: Glass sees a copy of the solid things
+
+The founder asked for the blend modes, shading models and inputs of Unreal. Glass that bends what
+is behind it needs to read the picture while it is being made. So everything solid is drawn first and
+copied once, and all glass reads that copy. This costs one copy and its smaller versions, and only
+in pictures that have such a material. The price: glass does not see other see-through things behind
+it. A copy before each piece of glass would solve that, but takes far longer with many of them.
+
+See-through objects are sorted by their centre. Large ones that go through each other can be in the
+wrong order. Sorting single pixels needs much more memory and is not worth it yet.
+
+## ADR-0046: Only inputs and settings that do something
+
+Unreal has more entries than are offered here. An entry that does nothing would be a lie, so these
+are missing until what they need exists: tessellation, hair, eyes, water as a shading model,
+subsurface profiles, decals, materials for the whole picture, and material instances. Inputs that
+the present settings do not use are grey, keep their connection, and make no code.

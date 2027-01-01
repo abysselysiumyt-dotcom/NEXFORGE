@@ -52,8 +52,9 @@ void use(const MaterialCache::Material& material, ray::DrawItem& item) {
     item.material = material.handle;
     item.lit = true;
     item.surface = {};
-    item.surface.alpha_cutoff = material.holes ? 0.5F : 0.0F;
+    item.surface.alpha_cutoff = material.holes ? material.mask_clip : 0.0F;
     item.surface.double_sided = material.double_sided;
+    item.casts_shadow = material.casts_shadow;
 }
 
 } // namespace

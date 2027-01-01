@@ -43,6 +43,7 @@ nexforge_embed_shaders(nexforge_ray
   shaders/material_shadow.vert shaders/shadow.vert shaders/shadow.frag shaders/sky.frag
   shaders/grid.vert shaders/grid.frag shaders/particle.vert shaders/particle.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)
 # Materials made of nodes are compiled while the program runs, and need these then.
-foreach(shader cloud_shape environment lighting material mesh_inputs scene)
+foreach(shader cloud_shape environment lighting material material_inputs material_vertex mesh_inputs
+        scene surface)
   nexforge_embed_file(nexforge_ray ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader}.glsl ${shader}_glsl)
 endforeach()

@@ -99,7 +99,8 @@ start from. Imported models cannot be modeled yet.
 
 The tab "Materials" has the preview at the top left, the details of what is selected below it, and the
 nodes in the large area. Without an open material, it shows all that there are, and templates to
-begin with: Bricks, Tech tiles, Brushed gold, Rusty metal, Marble, Car paint and Lava.
+begin with: Bricks, Tech tiles, Brushed gold, Rusty metal, Marble, Car paint, Glass, Frosted glass,
+Jade, Velvet, Waving cloth and Lava.
 
 From your own pictures:
 
@@ -126,10 +127,41 @@ From your own pictures:
 | Put the nodes in order | The button beside the one for comments |
 | Undo | Ctrl+Z. In this tab it only concerns the material |
 
-The colour of a dot says how many numbers it has: green one, blue two, yellow three, purple four,
-white any. A node with a red frame has a problem, which is written below it. The rest keeps working.
+The arrow at the right of a title hides what is not connected.
+
+The colour of a dot says how many numbers it has: green one, light blue two, yellow three, purple four,
+white any. Dots for single colours are red, green and blue, and a dark blue one is a whole picture. A node with a red frame has a problem, which is written below it. The rest keeps working.
 
 Changes are seen at once, also in the scene, and are saved by themselves after a moment.
+
+Click into the empty space to see the settings of the whole material. They decide which inputs of
+the last node count; the others are grey.
+
+| Blend mode | For |
+| --- | --- |
+| Opaque | Solid things |
+| Masked | Leaves, fences and nets: holes where Opacity mask is below the clip value |
+| Translucent | Glass, water and smoke. Opacity says how solid it is |
+| Additive | Fire, holograms and light rays: only adds light |
+| Modulate | Coloured filters: multiplies what is behind |
+| Alpha composite | Pictures whose colours were already multiplied with their alpha |
+
+| Shading model | For |
+| --- | --- |
+| Default lit | Most things |
+| Unlit | Screens and signs: shows its emissive colour in any light |
+| Subsurface | Wax, jade and ice. Opacity says how dense it is |
+| Skin | Skin: red light goes farthest |
+| Clear coat | Car paint and varnish, with a strength and roughness of the coat |
+| Two sided foliage | Leaves and paper: light shines through |
+| Cloth | Velvet and wool, with a colour for the fuzz |
+| Thin translucent | Coloured glass. Needs a see-through blend mode |
+
+See-through materials can bend what is behind them: by an index of refraction (1.33 for water, 1.5
+for glass), only where a normal map has details, or by a part of the picture. A rough one blurs it.
+
+World position offset moves the surface in metres, and its shadow with it. Connect Time and Sine to
+let it wave. Picking and physics still use the shape as it was.
 
 "Object colour" gives the colour from the inspector, so that one material fits objects of many colours.
 "Object position" and "World position" let patterns go around corners without a seam. What uses Time

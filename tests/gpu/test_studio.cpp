@@ -1120,6 +1120,7 @@ TEST_CASE("A material is made from a template, changed, and used on an object") 
     const TemporaryFolder folder("nexforge_material_tab");
     REQUIRE(project::Project::create(folder.path / "Game", "Game").ok());
     Session session;
+    session.extent = {1440, 860};
     REQUIRE(session.studio->open(folder.path / "Game").ok());
     const auto click = [&](float x, float y) {
         session.studio->on_event(platform::MouseMoved{x, y});
@@ -1154,6 +1155,19 @@ TEST_CASE("A material is made from a template, changed, and used on an object") 
     CHECK_FALSE(session.studio->animating()); // It rests, although it shows a preview.
     click(900.0F, 79.0F);                     // Use on selected object.
     REQUIRE(material().has_value());
+
+    // The blend mode is chosen from a list, and the arrow hides what is not connected.
+    click(240.0F, 578.0F);
+    click(180.0F, 640.0F);
+    click(1382.0F, 268.0F);
+    session.frames(40);
+    CHECK(material::load_material(file).value().settings.blend == material::Blend::Masked);
+    CHECK(material::load_material(file).value().output().collapsed);
+    session.press({Key::LeftControl, Key::Z});
+    session.press({Key::LeftControl, Key::Z});
+    session.frames(40);
+    CHECK(material::load_material(file).value().settings == material::Settings{});
+    CHECK_FALSE(material::load_material(file).value().output().collapsed);
 
     // Keys change the material and not the scene, and it saves itself.
     session.press({Key::LeftControl, Key::A});

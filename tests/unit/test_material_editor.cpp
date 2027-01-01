@@ -48,7 +48,7 @@ TEST_CASE("A line pulled into the empty space is connected to the new node") {
     REQUIRE(editor.graph().link_to(out, 2) != nullptr);
     CHECK(editor.graph().link_to(out, 2)->from == noise);
     // Its dot is where the line ended.
-    CHECK(pin_place(*editor.graph().find(noise), false, 0) == Vec2{-300.0F, 50.0F});
+    CHECK(pin_place(editor.graph(), *editor.graph().find(noise), false, 0) == Vec2{-300.0F, 50.0F});
     const NodeId bump =
         editor.add(*find_type("bump"), {0.0F, 300.0F}, MaterialEditor::OpenEnd{noise, 0, false});
     CHECK(editor.graph().link_to(bump, 0)->from == noise);
@@ -74,30 +74,65 @@ TEST_CASE("Pictures know what they are for from their name or from where they go
     REQUIRE(editor.connect({picture, 0, out, 0}));
     CHECK(editor.graph().find(picture)->use == PictureUse::Colour);
     const NodeId other = editor.add_picture(AssetId::generate(), "b.png", {});
-    REQUIRE(editor.connect({other, 0, out, 4}));
+    REQUIRE(editor.connect(
+        {other, 0, out, *material::find_pin(material::output_type().inputs, "normal")}));
     CHECK(editor.graph().find(other)->use == PictureUse::Normals);
     editor.undo(); // Together with the connection.
     CHECK(editor.graph().find(other)->use == PictureUse::Colour);
-    CHECK(editor.graph().link_to(out, 4) == nullptr);
+    CHECK(editor.graph().link_to(
+              out, *material::find_pin(material::output_type().inputs, "normal")) == nullptr);
 }
 
 TEST_CASE("A comment goes around what is selected, and takes it along") {
     MaterialEditor editor{material::Graph()};
-    const NodeId a = editor.add(*find_type("noise"), {0.0F, 400.0F});
-    const NodeId b = editor.add(*find_type("add"), {300.0F, 400.0F});
-    const NodeId outside = editor.add(*find_type("add"), {900.0F, 400.0F});
+    const NodeId a = editor.add(*find_type("noise"), {0.0F, 4000.0F});
+    const NodeId b = editor.add(*find_type("add"), {300.0F, 4000.0F});
+    const NodeId outside = editor.add(*find_type("add"), {900.0F, 4000.0F});
     editor.select({a, b});
     const NodeId comment = editor.add_comment({});
-    const NodeRect frame = rect_of(*editor.graph().find(comment));
-    CHECK(frame.contains(rect_of(*editor.graph().find(a)).low));
-    CHECK(frame.contains(rect_of(*editor.graph().find(b)).high));
+    const NodeRect frame = rect_of(editor.graph(), *editor.graph().find(comment));
+    CHECK(frame.contains(rect_of(editor.graph(), *editor.graph().find(a)).low));
+    CHECK(frame.contains(rect_of(editor.graph(), *editor.graph().find(b)).high));
     editor.move_selected({10.0F, 0.0F});
     CHECK(editor.graph().find(a)->place.x == 10.0F);
     CHECK(editor.graph().find(b)->place.x == 310.0F);
     CHECK(editor.graph().find(outside)->place.x == 900.0F);
 
-    CHECK(editor.nodes_in({{-50.0F, 390.0F}, {5.0F, 420.0F}}).empty());
-    CHECK(editor.nodes_in({{-5.0F, 390.0F}, {15.0F, 420.0F}}) == std::set{a});
+    CHECK(editor.nodes_in({{-50.0F, 3990.0F}, {5.0F, 4020.0F}}).empty());
+    CHECK(editor.nodes_in({{-5.0F, 3990.0F}, {15.0F, 4020.0F}}) == std::set{a});
+}
+
+TEST_CASE("A collapsed node only shows what is connected") {
+    MaterialEditor editor{material::Graph()};
+    const NodeId noise = editor.add(*find_type("noise"), {});
+    const NodeId sum = editor.add(*find_type("add"), {400.0F, 0.0F});
+    REQUIRE(editor.connect({noise, 0, sum, 1}));
+    const auto height = [&](NodeId id) {
+        const NodeRect rect = rect_of(editor.graph(), *editor.graph().find(id));
+        return rect.high.y - rect.low.y;
+    };
+    const float whole = height(noise);
+    editor.change("Show pins", [&](material::Graph& graph) {
+        graph.find(noise)->collapsed = true;
+        graph.find(sum)->collapsed = true;
+    });
+    const material::Graph& graph = editor.graph();
+    CHECK(height(noise) < whole);
+    CHECK_FALSE(pin_visible(graph, *graph.find(sum), true, 0));
+    CHECK(pin_visible(graph, *graph.find(sum), true, 1));
+    // The connected one moves up to where the first one was.
+    const float first = pin_place(graph, *graph.find(sum), true, 1).y;
+    editor.change("Show pins", [&](material::Graph& g) { g.find(sum)->collapsed = false; });
+    CHECK(pin_place(graph, *graph.find(sum), true, 0).y == first);
+
+    const NodeId number = editor.add(*find_type("number"), {});
+    CHECK(is_compact(*graph.find(number)));
+    CHECK_FALSE(pin_visible(graph, *graph.find(number), true, 0));
+    CHECK_FALSE(thumbnail_of(graph, *graph.find(number)));
+    const NodeId picture = editor.add(material::picture_type(), {});
+    const auto shown = thumbnail_of(graph, *graph.find(picture));
+    REQUIRE(shown);
+    CHECK(rect_of(graph, *graph.find(picture)).contains(shown->high));
 }
 
 TEST_CASE("Arranged nodes do not overlap, and lines go from left to right") {
@@ -110,12 +145,13 @@ TEST_CASE("Arranged nodes do not overlap, and lines go from left to right") {
         CHECK(editor.graph().output().place == before);
         for (std::size_t a = 0; a < nodes.size(); ++a) {
             for (std::size_t b = a + 1; b < nodes.size(); ++b) {
-                CHECK_FALSE(rect_of(nodes[a]).touches(rect_of(nodes[b])));
+                CHECK_FALSE(
+                    rect_of(editor.graph(), nodes[a]).touches(rect_of(editor.graph(), nodes[b])));
             }
         }
         for (const material::Link& link : editor.graph().links()) {
-            CHECK(rect_of(*editor.graph().find(link.from)).high.x <
-                  rect_of(*editor.graph().find(link.to)).low.x);
+            CHECK(rect_of(editor.graph(), *editor.graph().find(link.from)).high.x <
+                  rect_of(editor.graph(), *editor.graph().find(link.to)).low.x);
         }
         const auto revision = editor.revision();
         editor.arrange(); // Nothing is left to do.

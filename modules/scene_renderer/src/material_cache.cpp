@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <set>
 #include <system_error>
 
@@ -16,7 +17,29 @@ namespace {
 
 constexpr std::uintmax_t max_picture_size = 256ULL * 1024 * 1024;
 
-bool is_colour(material::PictureUse use) { return use == material::PictureUse::Colour; }
+/// What Ray has to know besides the code.
+ray::ShaderOptions options_of(const material::Program& program) {
+    ray::ShaderOptions options;
+    using material::Blend;
+    options.blend = program.behind                              ? ray::Blend::Opaque
+                    : program.settings.blend == Blend::Modulate ? ray::Blend::Multiply
+                    : program.settings.transparent()            ? ray::Blend::Layer
+                                                                : ray::Blend::Opaque;
+    options.holes = program.holes;
+    options.offset = program.offset;
+    options.behind = program.behind;
+    options.depth_test = program.settings.depth_test || !program.settings.transparent();
+    options.wireframe = program.settings.wireframe;
+    return options;
+}
+
+/// Materials with the same key can share a shader. The code says the rest.
+std::string key_of(const material::Program& program) {
+    const ray::ShaderOptions options = options_of(program);
+    return std::format("{}{}{}\n", static_cast<int>(options.blend), options.depth_test ? "" : "d",
+                       options.wireframe ? "w" : "") +
+           program.code;
+}
 
 } // namespace
 
@@ -31,6 +54,10 @@ MaterialCache::File MaterialCache::file_of(AssetId id) const {
         }
     }
     return file;
+}
+
+MaterialCache::PictureKey MaterialCache::key_for(const material::Program::Picture& picture) {
+    return {picture.id, picture.use == material::PictureUse::Colour, picture.wrap};
 }
 
 void MaterialCache::set_finder(Finder finder) {
@@ -99,11 +126,11 @@ void MaterialCache::settle(AssetId id) {
 std::set<MaterialCache::PictureKey> MaterialCache::pictures_of(const Entry& entry) {
     std::set<PictureKey> keys;
     for (const material::Program::Picture& picture : entry.pictures) {
-        keys.insert({picture.id, is_colour(picture.use)});
+        keys.insert(key_for(picture));
     }
     for (std::size_t i = 0; entry.whole && entry.graph && i < entry.graph->nodes().size(); ++i) {
         if (const material::Node& node = entry.graph->nodes()[i]; node.picture) {
-            keys.insert({*node.picture, is_colour(node.use)});
+            keys.insert(key_for({*node.picture, node.use, node.wrap}));
         }
     }
     return keys;
@@ -116,19 +143,22 @@ void MaterialCache::apply(Entry& entry) {
     const material::Program program = material::make_program(*entry.graph);
     entry.material.holes = program.holes;
     entry.material.moves = program.moves;
-    entry.material.double_sided = entry.graph->double_sided;
+    entry.material.double_sided = program.settings.double_sided;
+    entry.material.mask_clip = program.settings.mask_clip;
+    entry.material.casts_shadow = program.settings.casts_shadow;
     entry.material.problems = program.problems;
     const auto add_picture_problems = [&] {
         for (const material::Program::Picture& picture : program.pictures) {
-            const std::string& problem = pictures_.at({picture.id, is_colour(picture.use)}).problem;
+            const std::string& problem = pictures_.at(key_for(picture)).problem;
             for (const material::Node& node : entry.graph->nodes()) {
-                if (!problem.empty() && node.picture == picture.id && node.use == picture.use) {
+                if (!problem.empty() && node.picture == picture.id && node.use == picture.use &&
+                    node.wrap == picture.wrap) {
                     entry.material.problems.push_back({node.id, problem});
                 }
             }
         }
     };
-    const std::string key = (program.holes ? "holes\n" : "") + program.code;
+    const std::string key = key_of(program);
     if (key == entry.code && program.pictures == entry.pictures) {
         add_picture_problems();
         if (const Status given = renderer_.set_values(entry.material.handle, program.values);
@@ -142,7 +172,7 @@ void MaterialCache::apply(Entry& entry) {
     auto shader = shaders_.find(key);
     if (shader == shaders_.end()) {
         shader = shaders_.try_emplace(key).first;
-        const auto made = renderer_.create_shader(program.code, program.holes);
+        const auto made = renderer_.create_shader(program.code, options_of(program));
         if (made) {
             shader->second.handle = made.value();
         } else {
@@ -155,7 +185,7 @@ void MaterialCache::apply(Entry& entry) {
     }
     std::vector<ray::TextureHandle> textures;
     for (const material::Program::Picture& picture : program.pictures) {
-        textures.push_back(picture_for({picture.id, is_colour(picture.use)}).texture);
+        textures.push_back(picture_for(key_for(picture)).texture);
     }
     add_picture_problems();
     const auto made = renderer_.create_material({shader->second.handle, textures, program.values});
@@ -184,7 +214,7 @@ const MaterialCache::Picture& MaterialCache::picture_for(PictureKey key) {
     if (!is_new) {
         return picture;
     }
-    picture.file = file_of(key.first);
+    picture.file = file_of(key.id);
     const auto load = [&]() -> Result<ray::TextureHandle> {
         if (!picture.file.path) {
             return make_error(ErrorCode::NotFound, "This picture is not in the project any more");
@@ -200,7 +230,7 @@ const MaterialCache::Picture& MaterialCache::picture_for(PictureKey key) {
         }
         return renderer_.create_texture(
             image.value(),
-            {.srgb = key.second, .mipmaps = true, .wrap_u = Wrap::Repeat, .wrap_v = Wrap::Repeat});
+            {.srgb = key.colour, .mipmaps = true, .wrap_u = key.wrap, .wrap_v = key.wrap});
     };
     if (const auto texture = load()) {
         picture.texture = texture.value();
@@ -218,8 +248,11 @@ const MaterialCache::Picture& MaterialCache::picture_for(PictureKey key) {
     return picture;
 }
 
-std::optional<ray::TextureHandle> MaterialCache::picture(AssetId id, material::PictureUse use) {
-    const auto found = pictures_.find({id, is_colour(use)});
+std::optional<ray::TextureHandle> MaterialCache::picture(const material::Node& node) {
+    if (!node.picture) {
+        return std::nullopt;
+    }
+    const auto found = pictures_.find(key_for({*node.picture, node.use, node.wrap}));
     return found != pictures_.end() && found->second.problem.empty()
                ? std::optional(found->second.texture)
                : std::nullopt;
@@ -253,7 +286,7 @@ void MaterialCache::sweep() {
 void MaterialCache::refresh() {
     std::set<PictureKey> changed;
     for (const auto& [key, picture] : pictures_) {
-        if (file_of(key.first) != picture.file) {
+        if (file_of(key.id) != picture.file) {
             changed.insert(key);
         }
     }

@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <format>
 #include <system_error>
@@ -37,6 +38,70 @@ constexpr std::array<const char*, 4> use_helps{
     "What one sees, such as base colour or glow", "Roughness, metallic, height and masks",
     "With Y up, as from Blender and most websites (\"GL\")",
     "With Y down, as from Unreal (\"DX\"). Choose this if dents look like bumps"};
+
+constexpr std::array<const char*, 6> blend_names{"Opaque",   "Masked",   "Translucent",
+                                                 "Additive", "Modulate", "Alpha composite"};
+constexpr std::array<const char*, 6> blend_helps{
+    "Solid. The usual one, and the fastest",
+    "With holes, where the opacity mask is below its limit. For leaves, fences and nets",
+    "See-through, as far as the opacity says. For glass, water and smoke",
+    "Only adds light to what is behind it. For fire, holograms and light rays",
+    "Multiplies what is behind it, like a coloured filter. Light does not matter to it",
+    "See-through, for pictures whose colours were already multiplied with their alpha"};
+constexpr std::array<const char*, 8> shading_names{
+    "Default lit",       "Unlit", "Subsurface",      "Skin", "Clear coat",
+    "Two sided foliage", "Cloth", "Thin translucent"};
+constexpr std::array<const char*, 8> shading_helps{
+    "Metal, plastic, wood, stone and most other things",
+    "Only its emissive colour, whatever the light is. For screens and signs",
+    "Light goes into it and comes out again. For wax, jade, ice and milk",
+    "Like Subsurface, but red light goes farther, which makes skin look soft",
+    "A thin layer of lacquer over something else. For cars, varnish and carbon fibre",
+    "Light shines through from behind. For leaves, paper and lamp shades",
+    "With soft fuzz around its rim. For velvet, wool and peaches",
+    "Coloured glass: it tints what is behind it, and keeps its highlights. Needs a see-through "
+    "blend mode"};
+constexpr std::array<const char*, 4> refraction_names{"None", "Index of refraction",
+                                                      "Pixel normal offset", "2D offset"};
+constexpr std::array<const char*, 4> refraction_helps{
+    "What is behind it stays where it is",
+    "Bends it like a solid piece. 1 is air, 1.33 is water and 1.5 is glass",
+    "Bends it only where the normal map does, so flat glass stays clear",
+    "Moves it by a part of the picture, from left to right and from top to bottom"};
+constexpr std::array<const char*, 3> wrap_names{"Clamp", "Wrap", "Mirror"}; // As in nf::Wrap.
+constexpr std::array<const char*, 3> wrap_helps{"Goes on with the colour of its edge",
+                                                "Begins again", "Begins again the other way round"};
+constexpr std::array<const char*, 3> mip_names{"Automatic", "Level", "Bias"};
+constexpr std::array<const char*, 3> mip_helps{
+    "As sharp as it can be without flickering",
+    "Always uses one of its smaller copies, 0 being the largest. Blurs it",
+    "So many copies smaller than usual. Below 0 it is sharper, and may flicker"};
+
+/// What is connected to the input "Tex".
+const material::Link* graph_link_to_texture(const Graph& graph, const Node& node) {
+    const auto pin = material::find_pin(node.type->inputs, "texture");
+    return pin ? graph.link_to(node.id, *pin) : nullptr;
+}
+
+/// A list to choose from, with an explanation for each. Nothing if nothing else was chosen.
+template <std::size_t Count>
+std::optional<std::size_t> choose_from(const char* id, const std::array<const char*, Count>& names,
+                                       const std::array<const char*, Count>& helps,
+                                       std::size_t current) {
+    std::optional<std::size_t> chosen;
+    if (ImGui::BeginCombo(id, names.at(current), ImGuiComboFlags_HeightLargest)) {
+        for (std::size_t i = 0; i < Count; ++i) {
+            if (ImGui::Selectable(names.at(i), i == current) && i != current) {
+                chosen = i;
+            }
+            ImGui::SetItemTooltip("%s", helps.at(i));
+        }
+        ImGui::EndCombo();
+    } else {
+        ImGui::SetItemTooltip("%s", helps.at(current));
+    }
+    return chosen;
+}
 
 scene::Scene ball_with(AssetId material) {
     scene::Scene scene;
@@ -72,7 +137,7 @@ Vec2 free_place(const Graph& graph) {
     const auto taken = [&] {
         const NodeRect wanted{place, {place.x + node_width, place.y + 166.0F}};
         return std::ranges::any_of(graph.nodes(), [&](const Node& node) {
-            return node.type != &material::comment_type() && wanted.touches(rect_of(node));
+            return node.type != &material::comment_type() && wanted.touches(rect_of(graph, node));
         });
     };
     while (taken()) {
@@ -271,7 +336,7 @@ void MaterialsPanel::give_picture(AssetId picture, const std::string& file_name)
     open_->editor.change("Choose picture", [&](Graph& graph) {
         for (const NodeId id : open_->editor.selection()) {
             Node* node = graph.find(id);
-            if (node != nullptr && node->type == &material::picture_type()) {
+            if (node != nullptr && material::has_picture(*node->type)) {
                 node->picture = picture;
                 if (const PictureUse guess = guess_use(file_name); guess != PictureUse::Colour) {
                     node->use = guess;
@@ -378,7 +443,8 @@ void MaterialsPanel::draw_graph(const Context& context, std::optional<Request>& 
     ImGui::EndDisabled();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ui::px(2.0F));
 
-    graph_.draw(editor, context.cache, context.cache.get(open_->id));
+    graph_.draw(editor, context.cache, context.cache.get(open_->id),
+                display_path(open_->file.stem()));
     if (const auto drop = graph_.take_drop(); drop && context.library != nullptr) {
         if (const auto id = context.library->id_of(drop->file)) {
             (void)editor.add_picture(id.value(), display_path(drop->file.filename()), drop->place);
@@ -487,12 +553,18 @@ void MaterialsPanel::draw_gallery(const Context& context, std::optional<Request>
 void MaterialsPanel::draw_input(const Node& node, std::size_t input) {
     MaterialEditor& editor = open_->editor;
     const Pin& pin = node.type->inputs[input];
-    const std::string label(pin.name);
+    const bool end = node.type == &material::output_type();
+    const std::string label(end ? material::output_pin(editor.graph().settings, pin.key).name
+                                : pin.name);
+    if (!matches(label)) {
+        return;
+    }
     ImGui::PushID(static_cast<int>(input));
     if (editor.graph().link_to(node.id, input) != nullptr) {
         ui::row(label.c_str(), ui::px(30.0F));
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Connected");
+        const bool used = material::input_used(editor.graph(), node, input);
+        ImGui::TextDisabled("%s", used ? "Connected" : "Connected, but not used");
         ImGui::SameLine(ImGui::GetWindowWidth() - ui::px(46.0F));
         if (ui::icon_button({.icon = icon::close,
                              .id = "disconnect",
@@ -512,12 +584,14 @@ void MaterialsPanel::draw_input(const Node& node, std::size_t input) {
     }
     Vec4 value = node.values[input];
     bool changed = false;
+    const bool offset = pin.key == "refraction" &&
+                        editor.graph().settings.refraction == material::Refraction::Offset;
     const auto drag = [&](float speed, float low, float high, const char* format) {
         changed |= ImGui::DragFloat("##value", &value.x, speed, low, high, format,
                                     low < high ? ImGuiSliderFlags_AlwaysClamp : 0);
     };
     ui::row(label.c_str());
-    switch (pin.edit) {
+    switch (offset ? Pin::Edit::Vector : pin.edit) {
     case Pin::Edit::Number:
         drag(0.01F, 0.0F, 0.0F, "%.3f");
         break;
@@ -560,7 +634,7 @@ void MaterialsPanel::draw_input(const Node& node, std::size_t input) {
         break;
     }
     if (changed) {
-        if (pin.size <= 1) {
+        if (pin.size <= 1 || (pin.edit == Pin::Edit::Number && !offset)) {
             value = {value.x, value.x, value.x, value.x};
         }
         editor.change(std::format("{} {}", label, node.id),
@@ -597,19 +671,18 @@ void MaterialsPanel::draw_picture(const Context& context, const Node& node,
         ImGui::EndCombo();
     }
     ui::row("Meaning");
-    const auto use = static_cast<std::size_t>(node.use);
-    if (ImGui::BeginCombo("##use", use_names.at(use))) {
-        for (std::size_t i = 0; i < use_names.size(); ++i) {
-            if (ImGui::Selectable(use_names.at(i), i == use)) {
-                editor.change("Picture meaning", [&](Graph& graph) {
-                    graph.find(node.id)->use = static_cast<PictureUse>(i);
-                });
-            }
-            ImGui::SetItemTooltip("%s", use_helps.at(i));
-        }
-        ImGui::EndCombo();
+    if (const auto use =
+            choose_from("##use", use_names, use_helps, static_cast<std::size_t>(node.use))) {
+        editor.change("Picture meaning", [&](Graph& graph) {
+            graph.find(node.id)->use = static_cast<PictureUse>(*use);
+        });
     }
-    ImGui::SetItemTooltip("%s", use_helps.at(use));
+    ui::row("Edges");
+    if (const auto wrap =
+            choose_from("##wrap", wrap_names, wrap_helps, static_cast<std::size_t>(node.wrap))) {
+        editor.change("Picture edges",
+                      [&](Graph& graph) { graph.find(node.id)->wrap = static_cast<Wrap>(*wrap); });
+    }
 }
 
 void MaterialsPanel::draw_node(const Context& context, const Node& shown,
@@ -627,7 +700,8 @@ void MaterialsPanel::draw_node(const Context& context, const Node& shown,
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
     }
-    if (&type == &material::picture_type()) {
+    if (material::has_picture(type) &&
+        graph_link_to_texture(open_->editor.graph(), node) == nullptr) {
         draw_picture(context, node, request);
     }
     if (&type == &material::comment_type()) {
@@ -638,10 +712,110 @@ void MaterialsPanel::draw_node(const Context& context, const Node& shown,
                                  [&](Graph& graph) { graph.find(node.id)->text = text; });
         }
     }
+    if (&type == &material::picture_type()) {
+        ui::row("Mip mode");
+        if (const auto mip =
+                choose_from("##mip", mip_names, mip_helps, static_cast<std::size_t>(node.mip))) {
+            open_->editor.change("Mip mode", [&](Graph& graph) {
+                graph.find(node.id)->mip = static_cast<material::MipMode>(*mip);
+            });
+        }
+    }
     for (std::size_t i = 0; i < type.inputs.size(); ++i) {
-        draw_input(node, i);
+        // What does nothing would only be in the way here. The node still shows it.
+        if (material::input_used(open_->editor.graph(), node, i) ||
+            open_->editor.graph().link_to(node.id, i) != nullptr) {
+            draw_input(node, i);
+        }
     }
     ui::end_card();
+}
+
+bool MaterialsPanel::matches(std::string_view label) const {
+    const auto same = [](char a, char b) {
+        return std::tolower(static_cast<unsigned char>(a)) ==
+               std::tolower(static_cast<unsigned char>(b));
+    };
+    return std::ranges::search(label, search_, same).begin() != label.end() || search_.empty();
+}
+
+void MaterialsPanel::draw_settings() {
+    MaterialEditor& editor = open_->editor;
+    material::Settings settings = editor.graph().settings;
+    bool changed = false;
+    const auto choice = [&](const char* label, const auto& names, const auto& helps, auto& value) {
+        if (!matches(label)) {
+            return;
+        }
+        ui::row(label);
+        ImGui::PushID(label);
+        if (const auto chosen =
+                choose_from("##choice", names, helps, static_cast<std::size_t>(value))) {
+            value = static_cast<std::remove_reference_t<decltype(value)>>(*chosen);
+            changed = true;
+        }
+        ImGui::PopID();
+    };
+    const auto flag = [&](const char* label, bool& value, const char* help, bool inverted = false) {
+        if (!matches(label)) {
+            return;
+        }
+        ui::row(label);
+        ImGui::PushID(label);
+        bool shown = value != inverted;
+        if (ImGui::Checkbox("##flag", &shown)) {
+            value = shown != inverted;
+            changed = true;
+        }
+        ImGui::PopID();
+        ImGui::SetItemTooltip("%s", help);
+    };
+    const bool masked = settings.blend == material::Blend::Masked;
+    if (ui::begin_card(icon::inspector, "Settings")) {
+        choice("Blend mode", blend_names, blend_helps, settings.blend);
+        choice("Shading model", shading_names, shading_helps, settings.shading);
+        flag("Two sided", settings.double_sided,
+             "Surfaces are also seen from behind. For leaves, cloth and paper");
+        if (masked && matches("Mask clip value")) {
+            ui::row("Mask clip value");
+            changed |= ImGui::SliderFloat("##clip", &settings.mask_clip, 0.0F, 1.0F, "%.3f",
+                                          ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SetItemTooltip("Where the opacity mask is below this, there is a hole");
+        }
+        if (masked) {
+            flag("Dither mask", settings.dither_mask,
+                 "Leaves out more or fewer single points, which looks half see-through");
+        }
+        flag("Cast shadow", settings.casts_shadow,
+             settings.transparent() ? "See-through materials never throw a shadow"
+                                    : "Throws a shadow on other things");
+        flag("Fully rough", settings.fully_rough, "Ignores the roughness, and is faster");
+        flag("World normals", settings.tangent_normals,
+             "Off: normals are seen from the surface, as in normal maps. On: they are directions "
+             "in the world",
+             true);
+        flag("Wireframe", settings.wireframe, "Only shows the edges of its triangles");
+        ui::end_card();
+    }
+    if (settings.transparent() && ui::begin_card(icon::see_through, "Translucency")) {
+        const material::Refraction before = settings.refraction;
+        choice("Refraction", refraction_names, refraction_helps, settings.refraction);
+        flag("Apply fog", settings.fog, "It gets fog, as everything else");
+        flag("Always on top", settings.depth_test, "Is seen through everything in front of it",
+             true);
+        ui::end_card();
+        if (settings.refraction != before) { // Begins with something that makes sense.
+            const std::size_t pin =
+                *material::find_pin(material::output_type().inputs, "refraction");
+            const float start = settings.refraction == material::Refraction::Offset ? 0.0F : 1.3F;
+            editor.change("Settings", [&](Graph& graph) {
+                graph.find(graph.output().id)->values[pin] = {start, start, 0.0F, 0.0F};
+            });
+        }
+    }
+    if (changed) {
+        editor.change("Settings", [&](Graph& graph) { graph.settings = settings; });
+    }
 }
 
 void MaterialsPanel::draw_details(const Context& context, std::optional<Request>& request) {
@@ -655,6 +829,8 @@ void MaterialsPanel::draw_details(const Context& context, std::optional<Request>
         return;
     }
     MaterialEditor& editor = open_->editor;
+    const ui::LabelWidth labels(138.0F); // "World position offset" is long.
+    ui::search_field("##details", search_, "Search details", -0.001F);
     ImGui::PushID(static_cast<int>(editor.selection().empty() ? 0U : *editor.selection().begin()));
     const std::set<NodeId> selection = editor.selection();
     const bool whole = selection.empty() || selection.contains(editor.graph().output().id);
@@ -669,13 +845,10 @@ void MaterialsPanel::draw_details(const Context& context, std::optional<Request>
             name_ != display_path(open_->file.stem())) {
             request = Request{Request::Kind::Rename, 0, {}, name_};
         }
-        ui::row("Two sided");
-        bool both = editor.graph().double_sided;
-        if (ImGui::Checkbox("##both", &both)) {
-            editor.change("Two sided", [both](Graph& graph) { graph.double_sided = both; });
-        }
-        ImGui::SetItemTooltip("Surfaces are also seen from behind. For leaves, cloth and paper");
         ui::end_card();
+    }
+    if (whole) {
+        draw_settings();
     }
     if (whole) {
         draw_node(context, editor.graph().output(), request);
@@ -729,11 +902,12 @@ void MaterialsPanel::draw_preview() {
     constexpr float button = 26.0F;
     ImGui::SetCursorScreenPos(
         {low.x + ui::px(8.0F), low.y + size.y - ui::px(button) - ui::px(12.0F)});
-    ui::begin_group({ui::group_width(4, button), ui::px(button)});
+    ui::begin_group({ui::group_width(5, button), ui::px(button)});
     const std::array forms{std::tuple{Ball::Sphere, icon::sphere, "Ball"},
                            std::tuple{Ball::Cube, icon::cube, "Cube"},
                            std::tuple{Ball::Plane, icon::plane, "Plane"},
-                           std::tuple{Ball::Cylinder, icon::cylinder, "Cylinder"}};
+                           std::tuple{Ball::Cylinder, icon::cylinder, "Cylinder"},
+                           std::tuple{Ball::Ring, icon::ring, "Ring"}};
     for (const auto& [form, symbol, help] : forms) {
         if (form != Ball::Sphere) {
             ImGui::SameLine(0.0F, ui::px(2.0F));
@@ -781,6 +955,7 @@ std::optional<ray::OffscreenView> MaterialsPanel::view(SceneRenderer& scenes, do
         actor_ = stage_.create("Preview");
     }
     static const scene::MeshRef cylinder(geometry::poly_cylinder());
+    static const scene::MeshRef ring(geometry::poly_ring());
     scene::Components components;
     components.shape = scene::ShapeComponent{scene::Shape::Sphere, {0.55F, 0.02F, 0.02F}};
     components.shape->material = open_->id;
@@ -797,6 +972,12 @@ std::optional<ray::OffscreenView> MaterialsPanel::view(SceneRenderer& scenes, do
         components.shape->shape = scene::Shape::Custom;
         components.shape->mesh = cylinder;
         components.shape->smooth = true;
+        break;
+    case Ball::Ring:
+        components.shape->shape = scene::Shape::Custom;
+        components.shape->mesh = ring;
+        components.shape->smooth = true;
+        components.shape->rounding = 1;
         break;
     }
     if (const Status set = stage_.set_components(actor_, components); !set) {

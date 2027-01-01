@@ -39,7 +39,8 @@ class MeshPass {
   private:
     MeshPass(const Device& device, VkFormat colour_format, VkSampleCountFlagBits samples)
         : device_(device), colour_format_(colour_format), samples_(samples) {}
-    [[nodiscard]] Result<VkPipeline> make_pipeline(const ShaderModule& fragment) const;
+    [[nodiscard]] Result<VkPipeline> make_pipeline(const ShaderModule& fragment,
+                                                   const GpuShader* program) const;
 
     const Device& device_;
     VkFormat colour_format_;

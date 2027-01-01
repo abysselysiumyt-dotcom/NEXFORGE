@@ -83,7 +83,8 @@ struct Picture {
     DrawLists lists;
     std::span<const ParticleEmitter> particles;
     std::vector<ParticleDraw> particle_draws;
-    float time = 0.0F; ///< For materials.
+    float time = 0.0F;   ///< For materials.
+    bool behind = false; ///< One of them looks at what is behind it.
     std::optional<Vec3> grid_eye;
     float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
@@ -199,8 +200,9 @@ class Renderer::Impl {
     [[nodiscard]] Status set_values(MaterialHandle material, std::span<const Vec4> values) {
         return materials_->set_values(material, values);
     }
-    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code, bool holes) {
-        return shaders_->add(code, holes);
+    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code,
+                                                     const ShaderOptions& options) {
+        return shaders_->add(code, options);
     }
     [[nodiscard]] Status destroy_shader(ShaderHandle shader) {
         return shaders_->remove(shader, submitted_frames_);
@@ -661,6 +663,13 @@ void Renderer::Impl::prepare_sky(Picture& picture, const Lighting& lighting,
 Status Renderer::Impl::prepare_environment(std::span<Picture* const> pictures) {
     Environment::Needs needs;
     for (Picture* picture : pictures) {
+        picture->behind = std::ranges::any_of(picture->draws, [](const ResolvedDraw& draw) {
+            return draw.material->program != nullptr && draw.material->program->options.behind;
+        });
+        if (picture->behind) {
+            needs.behind = {std::max(needs.behind.width, picture->extent.width),
+                            std::max(needs.behind.height, picture->extent.height)};
+        }
         const Lighting* lighting = *picture->lighting ? &**picture->lighting : nullptr;
         if (lighting == nullptr) {
             continue;
@@ -722,6 +731,9 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
             view.shadow_texels = {cascades[0].texel, cascades[1].texel, cascades[2].texel,
                                   cascades[3].texel};
         }
+        if (picture->behind) {
+            view.behind = environment_->behind_part(picture->extent);
+        }
         views.push_back(view);
         add_particles(*picture, emitters, *textures_, materials_->white());
         picture->lists = builder.add(picture->draws, *picture->view_projection,
@@ -754,6 +766,7 @@ Status Renderer::Impl::prepare_materials(std::span<Picture* const> pictures) {
         for (const Passes& passes : passes_) {
             if (passes.format == picture->target.format && passes.samples == samples) {
                 NF_RETURN_IF_ERROR(passes.meshes->prepare(picture->lists.visible));
+                NF_RETURN_IF_ERROR(passes.meshes->prepare(picture->lists.transparent));
             }
         }
         for (const std::vector<Batch>& shadows : picture->lists.shadows) {
@@ -825,7 +838,8 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
                                     use::drawing.access};
         transition(vk, commands, picture.samples->handle(), previous, use::drawing);
         attachment.imageView = picture.samples->view();
-        attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachment.storeOp =
+            picture.behind ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachment.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
         attachment.resolveImageView = picture.target.view;
         attachment.resolveImageLayout = use::drawing.layout;
@@ -838,7 +852,8 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     depth_attachment.imageView = picture.depth_view;
     depth_attachment.imageLayout = testing.layout;
     depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth_attachment.storeOp =
+        picture.behind ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth_attachment.clearValue.depthStencil = {0.0F, 0}; // Infinitely far away.
     VkRenderingInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -863,6 +878,25 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     if (picture.grid_eye) {
         passes->grid->record(commands, *picture.view_projection, *picture.grid_eye,
                              picture.grid_line_width);
+    }
+    if (!picture.lists.transparent.empty()) {
+        profiler_->mark(commands, GpuPart::Background);
+        // An image of a window that cannot be read keeps glass empty. We know of no such computer.
+        if (picture.behind && (!swapchain_ || picture.ui == nullptr || swapchain_->can_capture())) {
+            vk.vkCmdEndRendering(commands);
+            environment_->copy_behind(commands, picture.target.image, picture.target.extent);
+            if (picture.samples != nullptr) {
+                transition(vk, commands, picture.samples->handle(), use::drawing, use::redrawing);
+            }
+            transition(vk, commands, picture.depth, testing, testing, VK_IMAGE_ASPECT_DEPTH_BIT);
+            attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+            vk.vkCmdBeginRendering(commands, &rendering);
+        }
+        passes->meshes->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
+                               environment_->descriptor(), picture.view_index,
+                               picture.lists.transparent, *profiler_);
+        profiler_->mark(commands, GpuPart::Objects);
     }
     if (!picture.particle_draws.empty()) {
         profiler_->mark(commands, GpuPart::Background);
@@ -1166,8 +1200,8 @@ Result<MaterialHandle> Renderer::create_material(const MaterialTextures& texture
     return impl_->create_material(textures);
 }
 
-Result<ShaderHandle> Renderer::create_shader(std::string_view code, bool holes) {
-    return impl_->create_shader(code, holes);
+Result<ShaderHandle> Renderer::create_shader(std::string_view code, const ShaderOptions& options) {
+    return impl_->create_shader(code, options);
 }
 
 Status Renderer::destroy_shader(ShaderHandle shader) { return impl_->destroy_shader(shader); }

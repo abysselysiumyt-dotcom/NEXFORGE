@@ -29,9 +29,18 @@ struct NodeRect {
                other.low.y <= high.y;
     }
 };
-[[nodiscard]] NodeRect rect_of(const material::Node& node);
-/// The middle of the dot of a pin.
-[[nodiscard]] Vec2 pin_place(const material::Node& node, bool input, std::size_t pin);
+[[nodiscard]] NodeRect rect_of(const material::Graph& graph, const material::Node& node);
+/// A collapsed node only shows what is connected, and a single number shows it in its title.
+[[nodiscard]] bool pin_visible(const material::Graph& graph, const material::Node& node, bool input,
+                               std::size_t pin);
+/// The middle of the dot of a pin. In the title if it is not visible.
+[[nodiscard]] Vec2 pin_place(const material::Graph& graph, const material::Node& node, bool input,
+                             std::size_t pin);
+/// Where the picture of a node is shown. Nothing if it has none.
+[[nodiscard]] std::optional<NodeRect> thumbnail_of(const material::Graph& graph,
+                                                   const material::Node& node);
+/// Whether it is shown as one small number.
+[[nodiscard]] bool is_compact(const material::Node& node);
 
 /// A material that somebody is working on: the graph with undo, and what is selected.
 class MaterialEditor {

@@ -28,6 +28,8 @@ class MaterialCache {
         bool holes = false;
         bool moves = false;
         bool double_sided = false;
+        float mask_clip = 0.5F;
+        bool casts_shadow = true;
         /// What is wrong with its nodes, also pictures that cannot be read.
         std::vector<material::Program::Problem> problems;
     };
@@ -44,8 +46,8 @@ class MaterialCache {
     [[nodiscard]] const Material* get(AssetId id);
     /// Why get() gave nothing. Empty if it did not fail.
     [[nodiscard]] std::string problem(AssetId id) const;
-    /// The picture as it was loaded for materials, for showing it. Nothing if there is none.
-    [[nodiscard]] std::optional<ray::TextureHandle> picture(AssetId id, material::PictureUse use);
+    /// The picture of a node as it was loaded, for showing it. Nothing if there is none.
+    [[nodiscard]] std::optional<ray::TextureHandle> picture(const material::Node& node);
 
     /// Uses this graph from now on, whatever is in the file. Also loads the pictures of nodes
     /// that are not connected. Quick when only numbers changed.
@@ -84,7 +86,14 @@ class MaterialCache {
         ray::ShaderHandle handle;
         std::string problem; ///< Of compiling it.
     };
-    using PictureKey = std::pair<AssetId, bool>; ///< The second says whether it is a colour.
+    /// The same file can be needed in several ways.
+    struct PictureKey {
+        AssetId id;
+        bool colour = true;
+        Wrap wrap = Wrap::Repeat;
+        friend auto operator<=>(const PictureKey&, const PictureKey&) = default;
+    };
+    [[nodiscard]] static PictureKey key_for(const material::Program::Picture& picture);
 
     [[nodiscard]] File file_of(AssetId id) const;
     void load(AssetId id, Entry& entry);

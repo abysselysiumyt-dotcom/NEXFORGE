@@ -15,6 +15,9 @@ enum class Category { Output, Pictures, Values, Surface, Patterns, Maths, Vector
 [[nodiscard]] std::string_view name_of(Category category);
 inline constexpr int category_count = 9;
 
+/// The size of a pin that stands for a whole picture.
+inline constexpr int texture_size = -1;
+
 /// One input or output of a node.
 struct Pin {
     /// How the number of an input is edited while nothing is connected to it.
@@ -31,7 +34,8 @@ struct Pin {
 
     std::string_view key; ///< In files. Never change one.
     std::string_view name;
-    /// How many numbers it has, from 1 to 4. For 0, it has as many as the longest input with 0.
+    /// How many numbers it has, from 1 to 4, or texture_size. For 0, it has as many as the
+    /// longest input with 0.
     int size = 0;
     Edit edit = Edit::Number;
     Vec4 start = {};
@@ -66,6 +70,10 @@ struct NodeType {
 // Types that need special treatment.
 [[nodiscard]] const NodeType& output_type();
 [[nodiscard]] const NodeType& picture_type();
+[[nodiscard]] const NodeType& texture_object_type();
+[[nodiscard]] const NodeType& aligned_type();
+/// Whether nodes of a type can have a picture of their own.
+[[nodiscard]] bool has_picture(const NodeType& type);
 [[nodiscard]] const NodeType& comment_type();
 
 /// The GLSL function library.

@@ -16,7 +16,8 @@ namespace nf::ray::vulkan {
 /// The shader of a material that was made from nodes, and the pipelines that use it. Passes
 /// add theirs when they first need them.
 struct GpuShader {
-    explicit GpuShader(const Device& owner) : device(owner), colour(owner) {}
+    GpuShader(const Device& owner, const ShaderOptions& wanted)
+        : device(owner), options(wanted), colour(owner) {}
     GpuShader(const GpuShader&) = delete;
     GpuShader& operator=(const GpuShader&) = delete;
     /// The GPU must not use it any more.
@@ -42,8 +43,11 @@ struct GpuShader {
     }
 
     const Device& device;
+    ShaderOptions options;
     ShaderModule colour;
     std::optional<ShaderModule> shadow; ///< Only if it can leave holes.
+    std::optional<ShaderModule> vertex; ///< Only if it moves the surface. Otherwise the usual one.
+    std::optional<ShaderModule> shadow_vertex;
     std::vector<Made> pipelines;
     VkPipeline shadow_pipeline = VK_NULL_HANDLE;
     std::uint32_t users = 0; ///< Materials that need it.
@@ -56,7 +60,7 @@ class ShaderStore {
     ShaderStore(const ShaderStore&) = delete;
     ShaderStore& operator=(const ShaderStore&) = delete;
 
-    [[nodiscard]] Result<ShaderHandle> add(std::string_view code, bool holes);
+    [[nodiscard]] Result<ShaderHandle> add(std::string_view code, const ShaderOptions& options);
     /// It stays where it is until it is removed.
     [[nodiscard]] GpuShader* find(ShaderHandle handle) const {
         const auto* shader = shaders_.find(handle);

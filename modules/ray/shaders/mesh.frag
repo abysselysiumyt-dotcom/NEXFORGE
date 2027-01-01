@@ -5,6 +5,7 @@
 #define ENVIRONMENT_SET 2
 #include "environment.glsl"
 #include "mesh_inputs.glsl"
+#include "surface.glsl"
 #include "lighting.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D colour_map;
@@ -25,7 +26,7 @@ void main() {
     const vec3 normal_texel = texture(normal_map, in_uv).xyz;
     const float occlusion_texel = texture(occlusion_map, in_uv).r;
 
-    Surface surface;
+    Surface surface = plain_surface();
     surface.colour = in_colour * colour_texel.rgb;
     surface.metallic = object.surface.x * metallic_roughness.b;
     surface.roughness = object.surface.y * metallic_roughness.g;
@@ -42,6 +43,7 @@ void main() {
         out_colour = vec4(surface.colour, 1.0);
         return;
     }
+    const View view = views[constants.view_index];
     // Linear light. The sRGB render target encodes it for display.
-    out_colour = vec4(lit(views[constants.view_index], surface, d), 1.0);
+    out_colour = vec4(fit_to_screen(add_fog(view, lit(view, surface, d)) * view.sky.w), 1.0);
 }

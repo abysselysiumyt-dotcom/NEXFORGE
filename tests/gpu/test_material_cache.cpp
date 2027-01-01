@@ -74,6 +74,8 @@ struct Stage {
     }
 };
 
+std::size_t output_input(std::string_view key) { return *find_pin(output_type().inputs, key); }
+
 /// So that a file counts as changed, however fast this computer is.
 std::filesystem::file_time_type later(int seconds) {
     static const auto start = std::filesystem::file_time_type::clock::now();
@@ -100,11 +102,16 @@ TEST_CASE("Every output of every kind of node can be drawn") {
             }
             const NodeId node = graph.add(type, {});
             for (std::size_t i = 0; i < type.inputs.size() && *source != '\0'; ++i) {
-                if (type.inputs[i].linkable) {
+                if (type.inputs[i].size == texture_size) {
+                    REQUIRE(graph.connect({graph.add(texture_object_type(), {}), 0, node, i}));
+                } else if (type.inputs[i].linkable) {
                     REQUIRE(graph.connect({graph.add(*find_type(source), {}), 0, node, i}));
                 }
             }
             for (std::size_t output = 0; output < type.outputs.size(); ++output) {
+                if (type.outputs[output].size == texture_size) {
+                    continue; // Is used for the inputs above.
+                }
                 const NodeId split = graph.add(*find_type("split"), {});
                 const NodeId next = graph.add(*find_type("add"), {});
                 REQUIRE(graph.connect({node, output, split, 0}));
@@ -225,8 +232,9 @@ TEST_CASE("Changed files of materials and pictures are noticed, and lost ones do
 TEST_CASE("An opacity mask leaves holes, and both sides can be seen") {
     Stage stage;
     Graph graph;
+    graph.settings.blend = Blend::Masked;
     const NodeId checker = graph.add(*find_type("checker"), {});
-    REQUIRE(graph.connect({checker, 0, graph.output().id, 6}));
+    REQUIRE(graph.connect({checker, 0, graph.output().id, output_input("opacity_mask")}));
     const AssetId id = AssetId::generate();
     stage.show(id);
     const auto covered = [&] {
@@ -243,7 +251,7 @@ TEST_CASE("An opacity mask leaves holes, and both sides can be seen") {
     const int whole = covered();
     stage.scenes->materials().edit(id, graph);
     const int front = covered();
-    graph.double_sided = true;
+    graph.settings.double_sided = true;
     stage.scenes->materials().edit(id, graph);
     CHECK(front < whole * 7 / 10);
     CHECK(front > whole * 3 / 10);

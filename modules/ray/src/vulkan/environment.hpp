@@ -34,6 +34,8 @@ class Environment {
         bool shadows = false;
         /// The size of the largest clouds, from cloud_size(). Zero without any.
         VkExtent2D clouds{};
+        /// The largest picture with a material that looks at what is behind it.
+        VkExtent2D behind{};
     };
     /// Makes the images that are still missing. Waits for the GPU if it has to.
     [[nodiscard]] Status prepare(const Needs& needs);
@@ -69,6 +71,12 @@ class Environment {
         painted_clouds_.reset();
     }
 
+    /// Keeps a copy of a picture, with blurred ones of smaller sizes, for materials that look at
+    /// it. It must be readable. It is in the state for drawing before and afterwards.
+    void copy_behind(VkCommandBuffer commands, VkImage picture, VkExtent2D extent) const;
+    /// For ViewData::behind.
+    [[nodiscard]] Vec4 behind_part(VkExtent2D extent) const;
+
     [[nodiscard]] VkDescriptorSetLayout descriptor_layout() const { return set_layout_; }
     [[nodiscard]] VkDescriptorSet descriptor() const { return set_; }
 
@@ -86,11 +94,12 @@ class Environment {
     [[nodiscard]] Status create_layouts(const SceneBuffers& scene, const MaterialStore& materials);
     [[nodiscard]] Status create_samplers();
     [[nodiscard]] Status create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
-                                       VkExtent2D clouds);
+                                       VkExtent2D clouds, VkExtent2D behind);
     [[nodiscard]] Status create_shadow_pipelines();
     /// Without a fragment shader, it leaves no holes.
-    [[nodiscard]] Result<VkPipeline> shadow_pipeline(std::span<const std::uint32_t> vertex,
-                                                     const ShaderModule* fragment) const;
+    [[nodiscard]] Result<VkPipeline>
+    shadow_pipeline(std::span<const std::uint32_t> vertex, const ShaderModule* fragment,
+                    const ShaderModule* own_vertex = nullptr) const;
     [[nodiscard]] Status paint_noise();
     void write_descriptors() const;
     [[nodiscard]] Result<VkPipeline>
@@ -111,6 +120,7 @@ class Environment {
     VkDescriptorSet set_ = VK_NULL_HANDLE;
     VkSampler sky_sampler_ = VK_NULL_HANDLE;
     VkSampler repeat_sampler_ = VK_NULL_HANDLE;
+    VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler shadow_sampler_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;        ///< Scene and environment.
     VkPipelineLayout shadow_layout_ = VK_NULL_HANDLE; ///< Scene and material.
@@ -128,6 +138,8 @@ class Environment {
     std::optional<GpuImage> shadow_;
     std::uint32_t shadow_size_ = 1;
     std::optional<GpuImage> clouds_;
+    std::optional<GpuImage> behind_;
+    std::uint32_t behind_levels_ = 1;
 
     /// What the images show now. The clouds are painted more often than the sky.
     std::optional<ViewData> painted_sky_;

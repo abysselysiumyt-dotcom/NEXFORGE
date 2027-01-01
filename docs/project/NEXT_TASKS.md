@@ -18,7 +18,8 @@ One after the other, each finished and tested before the next. A tab appears in 
 work can really be done.
 
 Done: tabs, the new look, Nex particles, and effects of one's own with templates, and
-materials made of nodes.
+materials made of nodes, also with
+the blend modes, shading models and inputs of Unreal.
 
 1. **Skeletons and rigging.** Bones as entities, skinning on the GPU, skeletons and animations from
    glTF. Done when an animated Khronos sample model matches a reference.
@@ -45,8 +46,8 @@ materials made of nodes.
   models into shapes.
 - Animate colours, lights and glow. Copy and paste keys. Import animations from glTF.
 - Animate clouds and fog.
-- Materials: settings of a material that each object can change (instances), glass and other transparent
-  surfaces, moving the surface itself, and nodes that somebody puts together from others.
+- Materials: settings of a material that each object can change (instances), and nodes that somebody
+  puts together from others.
 - Particles: curves for size, colour and speed over their life, trails, shapes other than a box to
   begin in, and three-dimensional shapes as particles.
 - Show colliders in the viewport.

@@ -5,8 +5,11 @@
 #include "embedded/environment_glsl.hpp"
 #include "embedded/lighting_glsl.hpp"
 #include "embedded/material_glsl.hpp"
+#include "embedded/material_inputs_glsl.hpp"
+#include "embedded/material_vertex_glsl.hpp"
 #include "embedded/mesh_inputs_glsl.hpp"
 #include "embedded/scene_glsl.hpp"
+#include "embedded/surface_glsl.hpp"
 
 #include <SPIRV/GlslangToSpv.h>
 #include <glslang/Public/ResourceLimits.h>
@@ -37,6 +40,8 @@ class Includer : public glslang::TShader::Includer {
                   {"environment.glsl", text_of(environment_glsl)},
                   {"cloud_shape.glsl", text_of(cloud_shape_glsl)},
                   {"lighting.glsl", text_of(lighting_glsl)},
+                  {"surface.glsl", text_of(surface_glsl)},
+                  {"material_inputs.glsl", text_of(material_inputs_glsl)},
                   {"MATERIAL_CODE", code}}} {}
 
     IncludeResult* includeLocal(const char* name, const char* /*includer*/,
@@ -51,7 +56,7 @@ class Includer : public glslang::TShader::Includer {
     void releaseInclude(IncludeResult* result) override { delete result; }
 
   private:
-    std::array<File, 6> files_;
+    std::array<File, 8> files_;
 };
 
 /// glslang needs to be set up once per program.
@@ -74,14 +79,17 @@ Result<std::vector<std::uint32_t>> compile_material(std::string_view code, Mater
     if (!library.ready) {
         return make_error(ErrorCode::Unsupported, "The shader compiler cannot be started");
     }
-    const std::string_view source = text_of(material_glsl);
+    const bool moves = stage == MaterialStage::Vertex || stage == MaterialStage::ShadowVertex;
+    const bool shadow = stage == MaterialStage::Shadow || stage == MaterialStage::ShadowVertex;
+    const EShLanguage language = moves ? EShLangVertex : EShLangFragment;
+    const std::string_view source = moves ? text_of(material_vertex_glsl) : text_of(material_glsl);
     const char* const text = source.data();
     const auto size = static_cast<int>(source.size());
 
-    glslang::TShader shader(EShLangFragment);
+    glslang::TShader shader(language);
     shader.setStringsWithLengths(&text, &size, 1);
-    shader.setPreamble(stage == MaterialStage::Shadow ? "#define MATERIAL_SHADOW\n" : "");
-    shader.setEnvInput(glslang::EShSourceGlsl, EShLangFragment, glslang::EShClientVulkan, 100);
+    shader.setPreamble(shadow ? "#define MATERIAL_SHADOW\n" : "");
+    shader.setEnvInput(glslang::EShSourceGlsl, language, glslang::EShClientVulkan, 100);
     shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
     // In newer ones, "discard" needs a feature that not every GPU has.
     shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_5);
@@ -98,7 +106,7 @@ Result<std::vector<std::uint32_t>> compile_material(std::string_view code, Mater
                           program.getInfoLog());
     }
     std::vector<std::uint32_t> words;
-    glslang::GlslangToSpv(*program.getIntermediate(EShLangFragment), words);
+    glslang::GlslangToSpv(*program.getIntermediate(language), words);
     if (words.empty()) {
         return make_error(ErrorCode::Unsupported, "The shader compiler gave no result");
     }

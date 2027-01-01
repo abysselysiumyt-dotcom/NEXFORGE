@@ -22,6 +22,14 @@ Node make_node(const NodeType& type, Vec2 place) {
     return node;
 }
 
+bool input_used(const Graph& graph, const Node& node, std::size_t input) {
+    const std::string_view key = node.type->inputs[input].key;
+    if (node.type == &output_type()) {
+        return output_pin(graph.settings, key).used;
+    }
+    return key != "mip" || node.mip != MipMode::Automatic;
+}
+
 Graph::Graph() {
     Node output = make_node(output_type(), {});
     output.id = next_++;
@@ -97,6 +105,11 @@ Status Graph::connect(Link link) {
     if (from == nullptr || to == nullptr || link.output >= from->type->outputs.size() ||
         link.input >= to->type->inputs.size() || !to->type->inputs[link.input].linkable) {
         return make_error(ErrorCode::NotFound, "There is nothing to connect here");
+    }
+    if ((from->type->outputs[link.output].size == texture_size) !=
+        (to->type->inputs[link.input].size == texture_size)) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "\"Tex\" takes a whole picture, from a node such as Texture object");
     }
     if (depends_on(link.from, link.to)) {
         return make_error(ErrorCode::InvalidArgument, "This would go around in a circle");

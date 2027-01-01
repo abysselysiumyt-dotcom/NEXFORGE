@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Materials: the blend modes Opaque, Masked, Translucent, Additive, Modulate and Alpha composite; the
+  shading models Default lit, Unlit, Subsurface, Skin, Clear coat, Two sided foliage, Cloth and Thin
+  translucent; refraction; 17 inputs of the last node, which are grey while they do nothing; whole
+  pictures as inputs; edges and mip modes of pictures; about 35 more nodes; five templates; nodes
+  that can be folded; a search field for the details. Material format 2.
 - Studio: a tab for materials made of connected nodes, with a live preview, more than 50 kinds of nodes,
   pictures from the project, eight templates, comments, automatic arranging and undo. Materials are
   files that objects share, and are dragged onto shapes and models. Scene format 10.

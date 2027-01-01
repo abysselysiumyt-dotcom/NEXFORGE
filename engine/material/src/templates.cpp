@@ -40,6 +40,7 @@ class Builder {
     void tint(Vec4 colour, Vec2 place, NodeId to, std::string_view input) {
         link(add("colour", place, {{"value", colour}}), "rgb", to, input);
     }
+    [[nodiscard]] Settings& settings() { return graph_.settings; }
     [[nodiscard]] NodeId output() const { return graph_.output().id; }
     Graph finish() { return std::move(graph_); }
 
@@ -208,6 +209,7 @@ Graph lava() {
 
 Graph car_paint() {
     Builder b;
+    b.settings().shading = Shading::ClearCoat;
     const auto own = b.add("object_colour", {-620, -60});
     const auto dark = b.add("multiply", {-420, 40}, {{"b", all(0.25F)}});
     const auto rim = b.add("fresnel", {-620, 200}, {{"power", all(2)}});
@@ -217,7 +219,106 @@ Graph car_paint() {
     b.link(dark, "out", tint, "b");
     b.link(rim, "out", tint, "amount");
     b.link(tint, "out", b.output(), "colour");
-    b.set(b.output(), {{"metallic", all(0.55F)}, {"roughness", all(0.22F)}});
+    b.set(b.output(), {{"metallic", all(0.7F)},
+                       {"roughness", all(0.45F)},
+                       {"custom", all(1.0F)},
+                       {"custom2", all(0.06F)}});
+    return b.finish();
+}
+
+Graph glass() {
+    Builder b;
+    b.settings().blend = Blend::Translucent;
+    b.settings().shading = Shading::Thin;
+    b.settings().refraction = Refraction::Index;
+    const auto rim = b.add("fresnel", {-420, 120}, {{"power", all(3)}});
+    const auto cover = b.add("multiply", {-200, 120}, {{"b", all(0.35F)}});
+    b.link(rim, "out", cover, "a");
+    b.link(cover, "out", b.output(), "opacity");
+    b.set(b.output(), {{"colour", rgb(0.65F, 0.80F, 0.85F)},
+                       {"roughness", all(0.04F)},
+                       {"subsurface", rgb(0.90F, 0.97F, 0.95F)},
+                       {"refraction", {1.35F, 1.35F, 0.0F, 0.0F}}});
+    return b.finish();
+}
+
+Graph frosted_glass() {
+    Builder b;
+    b.settings().blend = Blend::Translucent;
+    b.settings().shading = Shading::Thin;
+    b.settings().refraction = Refraction::Index;
+    const auto grain = b.add("noise", {-620, 120}, {{"scale", all(60)}, {"detail", all(2)}});
+    const auto bump = b.add("bump", {-400, 120}, {{"strength", all(0.15F)}});
+    b.link(grain, "out", bump, "height");
+    b.link(bump, "out", b.output(), "normal");
+    b.set(b.output(), {{"colour", rgb(0.75F, 0.85F, 0.90F)},
+                       {"roughness", all(0.45F)},
+                       {"opacity", all(0.12F)},
+                       {"subsurface", rgb(0.80F, 0.93F, 0.95F)},
+                       {"refraction", {1.15F, 1.15F, 0.0F, 0.0F}}});
+    return b.finish();
+}
+
+Graph jade() {
+    Builder b;
+    b.settings().shading = Shading::Subsurface;
+    const auto place = b.add("object_position", {-880, 0});
+    const auto cloud = b.add("noise", {-660, 0}, {{"scale", all(3)}, {"detail", all(5)}});
+    const auto tint = b.add("mix", {-420, 0});
+    b.tint(rgb(0.01F, 0.08F, 0.03F), {-660, -260}, tint, "a");
+    b.tint(rgb(0.06F, 0.26F, 0.11F), {-660, -130}, tint, "b");
+    b.link(place, "out", cloud, "place");
+    b.link(cloud, "out", tint, "amount");
+    b.link(tint, "out", b.output(), "colour");
+    b.link(tint, "out", b.output(), "subsurface");
+    b.set(b.output(), {{"roughness", all(0.18F)}, {"opacity", all(0.35F)}});
+    return b.finish();
+}
+
+Graph velvet() {
+    Builder b;
+    b.settings().shading = Shading::Cloth;
+    const auto own = b.add("object_colour", {-640, 0});
+    const auto deep = b.add("multiply", {-420, 0}, {{"b", all(0.35F)}});
+    const auto fuzz = b.add("mix", {-420, 160}, {{"b", all(1.0F)}, {"amount", all(0.35F)}});
+    b.link(own, "out", deep, "a");
+    b.link(own, "out", fuzz, "a");
+    b.link(deep, "out", b.output(), "colour");
+    b.link(fuzz, "out", b.output(), "subsurface");
+    b.set(b.output(), {{"roughness", all(0.55F)}, {"custom", all(1.0F)}});
+    return b.finish();
+}
+
+Graph waving() {
+    Builder b;
+    b.settings().shading = Shading::Foliage;
+    b.settings().double_sided = true;
+    const auto place = b.add("object_position", {-1100, 200});
+    const auto parts = b.add("split", {-900, 200});
+    const auto time = b.add("time", {-900, 400}, {{"speed", all(0.6F)}});
+    const auto along = b.add("multiply", {-700, 200}, {{"b", all(0.9F)}});
+    const auto moved = b.add("subtract", {-520, 260});
+    const auto swing = b.add("sine", {-360, 260});
+    const auto high = b.add("multiply", {-200, 260}, {{"b", all(0.08F)}});
+    const auto up = b.add("normal", {-360, 420});
+    const auto way = b.add("multiply", {-60, 320});
+    const auto check = b.add("checker", {-420, -100}, {{"scale", all(6)}});
+    const auto tint = b.add("mix", {-200, -100});
+    b.tint(rgb(0.85F, 0.30F, 0.05F), {-420, -360}, tint, "a");
+    b.tint(rgb(0.90F, 0.85F, 0.75F), {-420, -230}, tint, "b");
+    b.link(check, "out", tint, "amount");
+    b.link(tint, "out", b.output(), "colour");
+    b.link(tint, "out", b.output(), "subsurface");
+    b.link(place, "out", parts, "v");
+    b.link(parts, "x", along, "a");
+    b.link(along, "out", moved, "a");
+    b.link(time, "out", moved, "b");
+    b.link(moved, "out", swing, "a");
+    b.link(swing, "out", high, "a");
+    b.link(high, "out", way, "a");
+    b.link(up, "out", way, "b");
+    b.link(way, "out", b.output(), "offset");
+    b.set(b.output(), {{"roughness", all(0.8F)}});
     return b.finish();
 }
 
@@ -228,7 +329,12 @@ constexpr std::array list{
     Template{"Brushed gold", "Metal with fine lines", brushed_metal},
     Template{"Rusty metal", "Bare metal and rust", rusty_metal},
     Template{"Marble", "Polished stone with veins", marble},
-    Template{"Car paint", "Takes the colour of each shape", car_paint},
+    Template{"Car paint", "Clear coat over the colour of each shape", car_paint},
+    Template{"Glass", "Clear, and bends what is behind it", glass},
+    Template{"Frosted glass", "Blurs what is behind it", frosted_glass},
+    Template{"Jade", "Light goes into the stone", jade},
+    Template{"Velvet", "Cloth in the colour of each shape", velvet},
+    Template{"Waving cloth", "Moves, and light comes through", waving},
     Template{"Lava", "Glows and flows", lava},
 };
 

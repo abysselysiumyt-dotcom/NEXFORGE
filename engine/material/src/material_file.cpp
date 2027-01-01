@@ -30,6 +30,49 @@ constexpr std::array use_names{UseName{PictureUse::Colour, "colour"},
                                UseName{PictureUse::Normals, "normals"},
                                UseName{PictureUse::NormalsDirectX, "normals_directx"}};
 
+template <typename T>
+struct Name {
+    T value;
+    std::string_view name;
+};
+constexpr std::array blend_names{
+    Name{Blend::Opaque, "opaque"},           Name{Blend::Masked, "masked"},
+    Name{Blend::Translucent, "translucent"}, Name{Blend::Additive, "additive"},
+    Name{Blend::Modulate, "modulate"},       Name{Blend::AlphaComposite, "alpha_composite"}};
+constexpr std::array shading_names{Name{Shading::DefaultLit, "default_lit"},
+                                   Name{Shading::Unlit, "unlit"},
+                                   Name{Shading::Subsurface, "subsurface"},
+                                   Name{Shading::Skin, "skin"},
+                                   Name{Shading::ClearCoat, "clear_coat"},
+                                   Name{Shading::Foliage, "foliage"},
+                                   Name{Shading::Cloth, "cloth"},
+                                   Name{Shading::Thin, "thin"}};
+constexpr std::array refraction_names{
+    Name{Refraction::None, "none"}, Name{Refraction::Index, "index"},
+    Name{Refraction::Normal, "normal"}, Name{Refraction::Offset, "offset"}};
+constexpr std::array wrap_names{Name{Wrap::Repeat, "repeat"}, Name{Wrap::Clamp, "clamp"},
+                                Name{Wrap::Mirror, "mirror"}};
+constexpr std::array mip_names{Name{MipMode::Automatic, "automatic"}, Name{MipMode::Level, "level"},
+                               Name{MipMode::Bias, "bias"}};
+
+template <typename Names, typename T>
+std::string_view name_in(const Names& names, T value) {
+    return std::ranges::find(names, value, &Name<T>::value)->name;
+}
+
+struct Flag {
+    std::string_view name;
+    bool Settings::*value;
+};
+constexpr std::array flags{Flag{"double_sided", &Settings::double_sided},
+                           Flag{"dither_mask", &Settings::dither_mask},
+                           Flag{"casts_shadow", &Settings::casts_shadow},
+                           Flag{"fully_rough", &Settings::fully_rough},
+                           Flag{"tangent_normals", &Settings::tangent_normals},
+                           Flag{"depth_test", &Settings::depth_test},
+                           Flag{"fog", &Settings::fog},
+                           Flag{"wireframe", &Settings::wireframe}};
+
 // --- Writing. Done by hand, because each node should stay on few lines, which makes changes
 // --- easy to compare and merge.
 
@@ -55,11 +98,18 @@ std::string node_text(const Graph& graph, const Node& node) {
     std::string text = std::format("    {{\n      \"id\": {},\n      \"type\": \"{}\",\n"
                                    "      \"place\": {}",
                                    node.id, node.type->key, text_of(node.place));
-    if (node.type == &picture_type()) {
+    if (node.collapsed) {
+        text += ",\n      \"collapsed\": true";
+    }
+    if (has_picture(*node.type)) {
         for (const UseName& entry : use_names) {
             if (entry.use == node.use) {
                 text += std::format(",\n      \"use\": \"{}\"", entry.name);
             }
+        }
+        text += std::format(",\n      \"wrap\": \"{}\"", name_in(wrap_names, node.wrap));
+        if (node.type == &picture_type()) {
+            text += std::format(",\n      \"mip_mode\": \"{}\"", name_in(mip_names, node.mip));
         }
         if (node.picture) {
             text += std::format(",\n      \"picture\": \"{}\"", node.picture->to_string());
@@ -157,7 +207,52 @@ std::string text_at(const Json& object, const char* field) {
     return found != object.end() && found->is_string() ? found->get<std::string>() : std::string();
 }
 
+/// A missing field leaves the value.
+template <typename Names, typename T>
+Status read_name(const Json& object, const char* field, const std::string& where,
+                 const Names& names, T& out) {
+    if (!object.contains(field)) {
+        return {};
+    }
+    const std::string text = text_at(object, field);
+    const auto known = std::ranges::find(names, std::string_view(text), &Name<T>::name);
+    if (known == names.end()) {
+        std::string all;
+        for (const auto& entry : names) {
+            all += (all.empty() ? "" : ", ") + std::string(entry.name);
+        }
+        return problem(where + "." + field, "should be one of: " + all);
+    }
+    out = known->value;
+    return {};
+}
+
+Status read_settings(const Json& object, Settings& out) {
+    NF_RETURN_IF_ERROR(check_fields(object, "settings",
+                                    {"blend", "shading", "refraction", "mask_clip", "double_sided",
+                                     "dither_mask", "casts_shadow", "fully_rough",
+                                     "tangent_normals", "depth_test", "fog", "wireframe"}));
+    NF_RETURN_IF_ERROR(read_name(object, "blend", "settings", blend_names, out.blend));
+    NF_RETURN_IF_ERROR(read_name(object, "shading", "settings", shading_names, out.shading));
+    NF_RETURN_IF_ERROR(
+        read_name(object, "refraction", "settings", refraction_names, out.refraction));
+    if (object.contains("mask_clip") && !read_float(object["mask_clip"], out.mask_clip)) {
+        return problem("settings.mask_clip", "should be a number");
+    }
+    for (const Flag& flag : flags) {
+        if (const auto found = object.find(flag.name); found != object.end()) {
+            if (!found->is_boolean()) {
+                return problem("settings." + std::string(flag.name), "should be true or false");
+            }
+            out.*flag.value = found->get<bool>();
+        }
+    }
+    return {};
+}
+
 Status read_picture(const Json& object, const std::string& where, Node& node) {
+    NF_RETURN_IF_ERROR(read_name(object, "wrap", where, wrap_names, node.wrap));
+    NF_RETURN_IF_ERROR(read_name(object, "mip_mode", where, mip_names, node.mip));
     const std::string use = text_at(object, "use");
     const auto known = std::ranges::find(use_names, use, &UseName::name);
     if (known == use_names.end()) {
@@ -175,8 +270,9 @@ Status read_picture(const Json& object, const std::string& where, Node& node) {
 }
 
 Result<Node> read_node(const Json& object, const std::string& where) {
-    NF_RETURN_IF_ERROR(check_fields(
-        object, where, {"id", "type", "place", "inputs", "use", "picture", "text", "size"}));
+    NF_RETURN_IF_ERROR(check_fields(object, where,
+                                    {"id", "type", "place", "inputs", "use", "picture", "text",
+                                     "size", "wrap", "mip_mode", "collapsed"}));
     const auto id = read_node_id(object, "id");
     if (!id) {
         return problem(where + ".id", "should be a whole number from 1");
@@ -191,10 +287,17 @@ Result<Node> read_node(const Json& object, const std::string& where) {
         NF_RETURN_IF_ERROR(
             read_numbers(object["place"], where + ".place", {&node.place.x, &node.place.y}));
     }
-    if (type == &picture_type()) {
+    if (const auto collapsed = object.find("collapsed"); collapsed != object.end()) {
+        if (!collapsed->is_boolean()) {
+            return problem(where + ".collapsed", "should be true or false");
+        }
+        node.collapsed = collapsed->get<bool>();
+    }
+    if (has_picture(*type)) {
         NF_RETURN_IF_ERROR(read_picture(object, where, node));
-    } else if (object.contains("use") || object.contains("picture")) {
-        return problem(where, "only a node of type \"picture\" can have a picture");
+    } else if (object.contains("use") || object.contains("picture") || object.contains("wrap") ||
+               object.contains("mip_mode")) {
+        return problem(where, "this type of node cannot have a picture");
     }
     if (type == &comment_type()) {
         node.text = text_at(object, "text");
@@ -209,7 +312,8 @@ Result<Node> read_node(const Json& object, const std::string& where) {
 }
 
 /// Everything that is connected or has a number. All nodes must be there already.
-Status read_inputs(const Json& object, const std::string& where, Graph& graph, NodeId id) {
+Status read_inputs(const Json& object, const std::string& where, Graph& graph, NodeId id,
+                   int version) {
     const auto inputs = object.find("inputs");
     if (inputs == object.end()) {
         return {};
@@ -220,7 +324,9 @@ Status read_inputs(const Json& object, const std::string& where, Graph& graph, N
     for (const auto& [key, value] : inputs->items()) {
         const std::string at = std::format("{}.inputs.{}", where, key);
         const NodeType& type = *graph.find(id)->type;
-        const auto pin = find_pin(type.inputs, key);
+        // In version 1, this was the name of the mask.
+        const bool renamed = version == 1 && &type == &output_type() && key == "opacity";
+        const auto pin = find_pin(type.inputs, renamed ? "opacity_mask" : std::string_view(key));
         if (!pin) {
             return problem(at, std::format("A node of type \"{}\" has no such input", type.key));
         }
@@ -252,10 +358,18 @@ Status read_inputs(const Json& object, const std::string& where, Graph& graph, N
 } // namespace
 
 std::string write_material(const Graph& graph) {
-    std::string text =
-        std::format("{{\n  \"format\": \"{}\",\n  \"version\": {},\n  \"double_sided\": {},\n"
-                    "  \"nodes\": [",
-                    format_name, material_format_version, graph.double_sided);
+    const Settings& settings = graph.settings;
+    std::string text = std::format(
+        "{{\n  \"format\": \"{}\",\n  \"version\": {},\n  \"settings\": {{\n"
+        "    \"blend\": \"{}\",\n    \"shading\": \"{}\",\n    \"refraction\": \"{}\",\n"
+        "    \"mask_clip\": {}",
+        format_name, material_format_version, name_in(blend_names, settings.blend),
+        name_in(shading_names, settings.shading), name_in(refraction_names, settings.refraction),
+        text_of(settings.mask_clip));
+    for (const Flag& flag : flags) {
+        text += std::format(",\n    \"{}\": {}", flag.name, settings.*flag.value);
+    }
+    text += "\n  },\n  \"nodes\": [";
     bool first = true;
     for (const Node& node : graph.nodes()) {
         text += (first ? "\n" : ",\n") + node_text(graph, node);
@@ -278,13 +392,17 @@ Result<Graph> read_material(std::string_view text) {
         return problem("version", "It was made with a newer version of NEXFORGE");
     }
     NF_RETURN_IF_ERROR(
-        check_fields(root, "material", {"format", "version", "double_sided", "nodes"}));
+        check_fields(root, "material", {"format", "version", "double_sided", "settings", "nodes"}));
+    const int age = version->get<int>();
     Graph graph;
+    if (const auto settings = root.find("settings"); settings != root.end()) {
+        NF_RETURN_IF_ERROR(read_settings(*settings, graph.settings));
+    }
     if (const auto both = root.find("double_sided"); both != root.end()) {
         if (!both->is_boolean()) {
             return problem("double_sided", "should be true or false");
         }
-        graph.double_sided = both->get<bool>();
+        graph.settings.double_sided = both->get<bool>();
     }
     const auto nodes = root.find("nodes");
     if (nodes == root.end() || !nodes->is_array() || nodes->empty()) {
@@ -310,7 +428,16 @@ Result<Graph> read_material(std::string_view text) {
         }
     }
     for (std::size_t i = 0; i < nodes->size(); ++i) {
-        NF_RETURN_IF_ERROR(read_inputs((*nodes)[i], std::format("nodes[{}]", i), graph, ids[i]));
+        NF_RETURN_IF_ERROR(
+            read_inputs((*nodes)[i], std::format("nodes[{}]", i), graph, ids[i], age));
+    }
+    if (age == 1) { // It had holes wherever its opacity was below a half.
+        const std::size_t mask = *find_pin(output_type().inputs, "opacity_mask");
+        graph.settings.mask_clip = 0.5F;
+        if (graph.link_to(graph.output().id, mask) != nullptr ||
+            graph.output().values[mask].x < 1.0F) {
+            graph.settings.blend = Blend::Masked;
+        }
     }
     return graph;
 }

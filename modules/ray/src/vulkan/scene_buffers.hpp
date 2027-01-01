@@ -35,10 +35,11 @@ struct ViewData {
     Vec4 fog_colour;
     std::array<Mat4, 4> shadow_from_world;
     Vec4 shadow_texels;
+    Vec4 behind;
 
     friend bool operator==(const ViewData&, const ViewData&) = default;
 };
-static_assert(sizeof(ViewData) == 624);
+static_assert(sizeof(ViewData) == 640);
 
 struct ObjectData {
     Mat4 world_from_object;

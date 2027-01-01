@@ -28,9 +28,12 @@ Pin vector(std::string_view key, std::string_view name, Vec3 v = {}) {
 Pin colour(std::string_view key, std::string_view name, Vec3 v) {
     return {key, name, 3, Edit::Colour, {v.x, v.y, v.z, 0.0F}};
 }
-Pin coordinates() { return {"uv", "UV", 2, Edit::None, {}, true, "surface_uv()"}; }
+Pin coordinates() { return {"uv", "UVs", 2, Edit::None, {}, true, "surface_uv()"}; }
 /// For patterns that fill space. Flat coordinates work, too.
 Pin place() { return {"place", "Coordinates", 3, Edit::None, {}, true, "vec3(surface_uv(), 0.0)"}; }
+Pin texture(std::string_view key, std::string_view name) {
+    return {key, name, texture_size, Edit::None, {}, true, "-"};
+}
 Pin setting(Pin pin) {
     pin.linkable = false;
     return pin;
@@ -57,20 +60,48 @@ std::vector<NodeType> make_types() {
          Output,
          {colour("colour", "Base colour", {0.8F, 0.8F, 0.8F}),
           number("metallic", "Metallic", 0.0F, Edit::Fraction),
+          number("specular", "Specular", 0.5F, Edit::Fraction),
           number("roughness", "Roughness", 0.6F, Edit::Fraction),
-          colour("glow", "Glow", {}),
+          number("anisotropy", "Anisotropy", 0.0F),
+          colour("glow", "Emissive colour", {}),
+          number("opacity", "Opacity", 1.0F, Edit::Fraction),
+          number("opacity_mask", "Opacity mask", 1.0F, Edit::Fraction),
           {"normal", "Normal", 3, Edit::None, {}, true, "vec3(0.0, 0.0, 1.0)"},
-          number("occlusion", "Occlusion", 1.0F, Edit::Fraction),
-          number("opacity", "Opacity", 1.0F, Edit::Fraction)},
+          vector("tangent", "Tangent", {1.0F, 0.0F, 0.0F}),
+          vector("offset", "World position offset"),
+          colour("subsurface", "Subsurface colour", {0.5F, 0.5F, 0.5F}),
+          number("custom", "Custom data 0", 1.0F, Edit::Fraction),
+          number("custom2", "Custom data 1", 0.1F, Edit::Fraction),
+          number("occlusion", "Ambient occlusion", 1.0F, Edit::Fraction),
+          {"refraction", "Refraction", 2, Edit::Number, {1.0F, 1.0F, 0.0F, 0.0F}},
+          number("depth_offset", "Pixel depth offset", 0.0F, Edit::Positive)},
          {}});
 
     add({"picture",
          "Texture sample",
          "A picture from the project",
          Pictures,
-         {coordinates()},
+         {coordinates(), texture("texture", "Tex"), number("mip", "Mip")},
          {out("rgb", "RGB", 3, "$.rgb"), out("r", "R", 1, "$.r"), out("g", "G", 1, "$.g"),
           out("b", "B", 1, "$.b"), out("a", "A", 1, "$.a"), out("rgba", "RGBA", 4, "$")}});
+    add({"texture_object",
+         "Texture object",
+         "A whole picture, for the input Tex of several nodes",
+         Pictures,
+         {},
+         {out("texture", "Tex", texture_size, "")}});
+    add({"aligned",
+         "World aligned texture",
+         "Places a picture from three sides, in metres. It needs no UVs and has no seams",
+         Pictures,
+         {{"place", "Position", 3, Edit::None, {}, true, "surface_position()"},
+          texture("texture", "Tex"),
+          number("size", "Size in metres", 1.0F, Edit::Positive),
+          number("sharp", "Sharpness", 4.0F, Edit::Positive)},
+         {out("rgb", "RGB", 3, "$.rgb"), out("r", "R", 1, "$.r"), out("g", "G", 1, "$.g"),
+          out("b", "B", 1, "$.b"), out("a", "A", 1, "$.a"), out("rgba", "RGBA", 4, "$")},
+         {},
+         "sides"});
     add({"coordinates",
          "TexCoord",
          "Where a point of the surface is in a texture. More tiles make the texture smaller",
@@ -132,6 +163,33 @@ std::vector<NodeType> make_types() {
          {result("nf_bump({height}, {strength})", 3)},
          {},
          "bump"});
+
+    add({"flipbook",
+         "Flipbook",
+         "Shows the drawings of a picture one after the other",
+         Pictures,
+         {coordinates(), number("columns", "Columns", 4.0F, Edit::Count),
+          number("rows", "Rows", 4.0F, Edit::Count), number("frame", "Frame")},
+         {result("nf_flipbook({uv}, {columns}, {rows}, {frame})", 2)},
+         {},
+         "flipbook"});
+    add({"bump_offset",
+         "Bump offset",
+         "Makes flat textures look deep when one moves past them",
+         Pictures,
+         {coordinates(), number("height", "Height", 0.5F), number("ratio", "Ratio", 0.05F),
+          number("middle", "Reference", 0.5F)},
+         {result("({uv} + nf_slant() * (({height} - {middle}) * {ratio}))", 2)},
+         {},
+         "slant"});
+    add({"radial",
+         "Radial coordinates",
+         "Around a middle: how far around, and how far away",
+         Pictures,
+         {coordinates(), pair("middle", "Middle", 0.5F, 0.5F)},
+         {out("angle", "Angle", 1, "(atan($.y, $.x) / 6.28318531 + 0.5)"),
+          out("distance", "Distance", 1, "length($)")},
+         "vec2 $ = {uv} - {middle};"});
 
     add({"number",
          "Number",
@@ -200,6 +258,50 @@ std::vector<NodeType> make_types() {
          {result("pow(1.0 - clamp(dot(surface_normal(), to_viewer()), 0.0, 1.0), "
                  "max({power}, 0.01))",
                  1)}});
+    add({"camera",
+         "Camera position",
+         "Where the camera is, in metres",
+         Surface,
+         {},
+         {result("camera_position()", 3)}});
+    add({"depth",
+         "Pixel depth",
+         "How far the camera is away, in metres",
+         Surface,
+         {},
+         {result("camera_distance()", 1)}});
+    add({"screen",
+         "Screen position",
+         "Where a point is in the picture, from 0 to 1",
+         Surface,
+         {},
+         {result("screen_position()", 2)}});
+    add({"object_centre",
+         "Object centre",
+         "Where the middle of the object is in the world. Gives each object something of its own",
+         Surface,
+         {},
+         {result("object_centre()", 3)}});
+    add({"object_size",
+         "Object scale",
+         "The scale of the object along its own axes",
+         Surface,
+         {},
+         {result("object_size()", 3)}});
+    add({"reflection",
+         "Reflection vector",
+         "Where one would look in a mirror",
+         Surface,
+         {{"normal", "World normal", 3, Edit::None, {}, true, "surface_normal()"}},
+         {result("reflect(-to_viewer(), normalize({normal}))", 3)}});
+    add({"to_world",
+         "Tangent to world",
+         "Turns a normal from a normal map into a direction in the world",
+         Surface,
+         {{"normal", "Normal", 3, Edit::None, {}, true, "vec3(0.0, 0.0, 1.0)"}},
+         {result("nf_to_world({normal})", 3)},
+         {},
+         "to_world"});
     add({"object_colour",
          "Object colour",
          "The colour of the shape in the inspector, so that one material fits many",
@@ -256,6 +358,23 @@ std::vector<NodeType> make_types() {
          {result("nf_checker({uv} * {scale})", 1)},
          {},
          "checker"});
+
+    add({"radial_gradient",
+         "Radial gradient",
+         "1 in the middle, and 0 outside of a circle",
+         Patterns,
+         {coordinates(), pair("middle", "Middle", 0.5F, 0.5F),
+          number("radius", "Radius", 0.5F, Edit::Positive),
+          number("hardness", "Hardness", 0.0F, Edit::Fraction)},
+         {result("(1.0 - smoothstep({radius} * min({hardness}, 0.999), max({radius}, 1e-5), "
+                 "distance({uv}, {middle})))",
+                 1)}});
+    add({"waves",
+         "Waves",
+         "Stripes that go softly up and down",
+         Patterns,
+         {coordinates(), number("count", "Count", 8.0F), number("bend", "Bend")},
+         {result("(0.5 + 0.5 * sin(({uv}.x * {count} + {bend}) * 6.28318531))", 1)}});
 
     add(maths("add", "Add", "A + B", {any("a", "A"), any("b", "B")}, "({a} + {b})"));
     add(maths("subtract", "Subtract", "A - B", {any("a", "A"), any("b", "B")}, "({a} - {b})"));
@@ -315,6 +434,44 @@ std::vector<NodeType> make_types() {
     add(maths("cosine", "Cosine", "Like Sine, but begins with 1", {any("a", "A")},
               "cos({a} * 6.28318531)"));
 
+    add(maths("tangent", "Tangent of", "", {any("a", "A")}, "tan({a} * 6.28318531)"));
+    add(maths("arcsine", "Arcsine", "The angle for a sine. Once around is 1", {any("a", "A")},
+              "(asin(clamp({a}, @(-1.0), @(1.0))) / 6.28318531)"));
+    add(maths("arccosine", "Arccosine", "The angle for a cosine. Once around is 1", {any("a", "A")},
+              "(acos(clamp({a}, @(-1.0), @(1.0))) / 6.28318531)"));
+    add({"arctangent2",
+         "Arctangent2",
+         "The angle of a direction. Once around is 1",
+         Maths,
+         {number("y", "Y"), number("x", "X", 1.0F)},
+         {result("(({x} == 0.0 && {y} == 0.0) ? 0.0 : atan({y}, {x}) / 6.28318531)", 1)}});
+    add(maths("saturate", "Saturate", "Keeps A between 0 and 1", {any("a", "A")},
+              "clamp({a}, @(0.0), @(1.0))"));
+    add(maths("ceiling", "Ceil", "The whole number above", {any("a", "A")}, "ceil({a})"));
+    add(maths("round", "Round", "The nearest whole number", {any("a", "A")}, "round({a})"));
+    add(maths("truncate", "Truncate", "Without what is behind the point", {any("a", "A")},
+              "trunc({a})"));
+    add(maths("sign", "Sign", "-1, 0 or 1", {any("a", "A")}, "sign({a})"));
+    add(maths("modulo", "Fmod", "What is left after dividing A by B",
+              {any("a", "A"), any("b", "B", 1.0F)}, "({a} - {b} * floor(nf_divide({a}, {b})))",
+              "divide"));
+    add({"if",
+         "If",
+         "Chooses by comparing A with B",
+         Maths,
+         {number("a", "A"), number("b", "B", 0.5F), any("greater", "A > B", 1.0F),
+          any("equal", "A = B", 1.0F), any("less", "A < B")},
+         {result("(abs({a} - {b}) < 1e-5 ? {equal} : {a} > {b} ? {greater} : {less})")}});
+    add({"posterize",
+         "Posterize",
+         "Only leaves so many steps",
+         Maths,
+         {any("a", "A"), number("steps", "Steps", 4.0F, Edit::Count)},
+         {result("(floor({a} * {steps} + 0.5) / {steps})")}});
+    add(maths("logarithm", "Logarithm2", "", {any("a", "A", 1.0F)}, "log2(max({a}, @(1e-10)))"));
+    add(maths("exponential", "Exponential2", "2 to the power of A", {any("a", "A")},
+              "exp2(min({a}, @(60.0)))"));
+
     add({"combine",
          "Combine",
          "Puts single numbers together",
@@ -356,6 +513,22 @@ std::vector<NodeType> make_types() {
          {vector("a", "A"), vector("b", "B")},
          {result("distance({a}, {b})", 1)}});
 
+    add({"reflect",
+         "Reflect",
+         "Throws a direction back from a surface",
+         Vectors,
+         {vector("v", "Vector", {0, -1, 0}), vector("normal", "Normal", {0, 1, 0})},
+         {result("reflect({v}, normalize({normal} + vec3(0.0, 1e-9, 0.0)))", 3)}});
+    add({"rotate_axis",
+         "Rotate about axis",
+         "Turns a direction or a place around an axis. Once around is 1",
+         Vectors,
+         {vector("v", "Vector"), vector("axis", "Axis", {0, 1, 0}), number("angle", "Angle"),
+          vector("pivot", "Pivot")},
+         {result("nf_turn({v}, {axis}, {angle}, {pivot})", 3)},
+         {},
+         "turn"});
+
     add({"adjust",
          "Hue and saturation",
          "Shifts the hue, and makes colours stronger or brighter",
@@ -379,6 +552,35 @@ std::vector<NodeType> make_types() {
          {colour("colour", "Colour", {0.5F, 0.5F, 0.5F})},
          {result("dot({colour}, vec3(0.2126, 0.7152, 0.0722))", 1)}});
 
+    add({"overlay",
+         "Overlay",
+         "Makes dark parts darker and bright ones brighter",
+         Colours,
+         {colour("base", "Base", {0.5F, 0.5F, 0.5F}), colour("blend", "Blend", {0.5F, 0.5F, 0.5F})},
+         {result("mix(2.0 * {base} * {blend}, 1.0 - 2.0 * (1.0 - {base}) * (1.0 - {blend}), "
+                 "step(0.5, {base}))",
+                 3)}});
+    add({"screen_blend",
+         "Screen",
+         "Brightens, like two projectors on one wall",
+         Colours,
+         {colour("base", "Base", {0.5F, 0.5F, 0.5F}), colour("blend", "Blend", {0.5F, 0.5F, 0.5F})},
+         {result("(1.0 - (1.0 - {base}) * (1.0 - {blend}))", 3)}});
+    add({"soft_light",
+         "Soft light",
+         "A softer Overlay",
+         Colours,
+         {colour("base", "Base", {0.5F, 0.5F, 0.5F}), colour("blend", "Blend", {0.5F, 0.5F, 0.5F})},
+         {result("((1.0 - 2.0 * {blend}) * {base} * {base} + 2.0 * {blend} * {base})", 3)}});
+    add({"black_body",
+         "Black body",
+         "The colour of something that glows with heat: 1,900 is a candle, 6,500 is daylight",
+         Colours,
+         {number("kelvin", "Kelvin", 1900.0F, Edit::Positive)},
+         {result("nf_black_body({kelvin})", 3)},
+         {},
+         "black_body"});
+
     add({"comment",
          "Comment",
          "A frame with a title. Nodes inside of it move along",
@@ -395,7 +597,7 @@ const std::vector<NodeType>& all() {
 
 const NodeType& known(std::string_view key) { return *find_type(key); }
 
-constexpr std::array<std::pair<std::string_view, std::string_view>, 11> library{{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 17> library{{
     {"random", R"(
 // After Jarzynski and Olano, "Hash Functions for GPU Rendering", 2020.
 vec3 nf_random(vec3 cell) {
@@ -524,6 +726,82 @@ vec3 nf_bump(float height, float strength) {
     return normalize(vec3(-slope.x, slope.y, 1.0));
 }
 )"},
+    {"sides", R"(
+vec3 nf_sides(float sharp) {
+    const vec3 weights = pow(abs(surface_normal()), vec3(max(sharp, 0.01)));
+    return weights / max(weights.x + weights.y + weights.z, 1e-5);
+}
+)"},
+    {"flipbook", R"(
+vec2 nf_flipbook(vec2 uv, float columns, float rows, float frame) {
+    const vec2 many = max(vec2(floor(columns), floor(rows)), 1.0);
+    const float number = mod(floor(frame), many.x * many.y);
+    return (fract(uv) + vec2(mod(number, many.x), floor(number / many.x))) / many;
+}
+)"},
+    {"slant", R"(
+// The way to the viewer, as the texture sees it.
+vec2 nf_slant() {
+    const vec3 n = surface_normal();
+    const vec3 dx = dFdx(surface_position());
+    const vec3 dy = dFdy(surface_position());
+    const vec2 across = dFdx(surface_uv());
+    const vec2 down = dFdy(surface_uv());
+    const float size = across.x * down.y - down.x * across.y;
+    if (abs(size) < 1e-20) {
+        return vec2(0.0);
+    }
+    vec3 right = (dx * down.y - dy * across.y) / size;
+    vec3 low = (dy * across.x - dx * down.x) / size;
+    const vec3 v = to_viewer();
+    const vec2 slant = vec2(dot(v, right) / max(dot(right, right), 1e-10),
+                            dot(v, low) / max(dot(low, low), 1e-10));
+    return slant * length(right) / max(dot(n, v), 0.2);
+}
+)"},
+    {"to_world", R"(
+vec3 nf_to_world(vec3 detail) {
+    const vec3 n = surface_normal();
+    const vec3 dx = dFdx(surface_position());
+    const vec3 dy = dFdy(surface_position());
+    const vec2 across = dFdx(surface_uv());
+    const vec2 down = dFdy(surface_uv());
+    const float size = across.x * down.y - down.x * across.y;
+    if (abs(size) < 1e-20) {
+        return n;
+    }
+    vec3 right = (dx * down.y - dy * across.y) * sign(size);
+    vec3 up = (dx * down.x - dy * across.x) * sign(size);
+    right = normalize(right - n * dot(n, right) + 1e-20);
+    up = normalize(up - n * dot(n, up) + 1e-20);
+    return normalize(right * detail.x + up * detail.y + n * detail.z);
+}
+)"},
+    {"turn", R"(
+vec3 nf_turn(vec3 v, vec3 axis, float angle, vec3 pivot) {
+    const vec3 a = axis / max(length(axis), 1e-6);
+    const float turned = angle * 6.28318531;
+    const vec3 p = v - pivot;
+    return pivot + p * cos(turned) + cross(a, p) * sin(turned) +
+           a * dot(a, p) * (1.0 - cos(turned));
+}
+)"},
+    {"black_body", R"(
+// After Krystek, "An algorithm to calculate correlated colour temperature", 1985.
+vec3 nf_black_body(float kelvin) {
+    const float t = clamp(kelvin, 1000.0, 15000.0);
+    const float u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t) /
+                    (1.0 + 8.42420235e-4 * t + 7.08145163e-7 * t * t);
+    const float v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t) /
+                    (1.0 - 2.89741816e-5 * t + 1.61456053e-7 * t * t);
+    const float x = 3.0 * u / (2.0 * u - 8.0 * v + 4.0);
+    const float y = 2.0 * v / (2.0 * u - 8.0 * v + 4.0);
+    const vec3 xyz = vec3(x / y, 1.0, (1.0 - x - y) / y);
+    const vec3 rgb = mat3(3.2404542, -0.9692660, 0.0556434, -1.5371385, 1.8760108, -0.2040259,
+                          -0.4985314, 0.0415560, 1.0572252) * xyz;
+    return max(rgb, vec3(0.0)) / max(max(rgb.r, rgb.g), max(rgb.b, 1e-5));
+}
+)"},
     {"divide", R"(
 float nf_divide(float a, float b) { return b == 0.0 ? 0.0 : a / b; }
 vec2 nf_divide(vec2 a, vec2 b) { return vec2(nf_divide(a.x, b.x), nf_divide(a.y, b.y)); }
@@ -589,6 +867,17 @@ const NodeType& output_type() {
 const NodeType& picture_type() {
     static const NodeType& type = known("picture");
     return type;
+}
+const NodeType& texture_object_type() {
+    static const NodeType& type = known("texture_object");
+    return type;
+}
+const NodeType& aligned_type() {
+    static const NodeType& type = known("aligned");
+    return type;
+}
+bool has_picture(const NodeType& type) {
+    return &type == &picture_type() || &type == &texture_object_type() || &type == &aligned_type();
 }
 const NodeType& comment_type() {
     static const NodeType& type = known("comment");

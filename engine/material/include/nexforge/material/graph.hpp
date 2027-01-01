@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "nexforge/core/image.hpp"
 #include "nexforge/core/result.hpp"
 #include "nexforge/core/unique_id.hpp"
 #include "nexforge/material/node_types.hpp"
+#include "nexforge/material/settings.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -21,6 +23,13 @@ enum class PictureUse {
     NormalsDirectX ///< A normal map with Y down, as from Unreal.
 };
 
+/// Which of its smaller copies a picture is read from.
+enum class MipMode {
+    Automatic,
+    Level, ///< This one. 0 is the largest.
+    Bias   ///< So many smaller than usual. Below 0 it is sharper.
+};
+
 using NodeId = std::uint32_t;
 
 struct Node {
@@ -28,9 +37,12 @@ struct Node {
     const NodeType* type = nullptr;
     Vec2 place;               ///< Its top left corner in the editor.
     std::vector<Vec4> values; ///< For each input. Used while nothing is connected.
-    // --- Only for the type "picture".
+    bool collapsed = false;   ///< Shows only what is connected.
+    // --- Only for types that have a picture.
     std::optional<AssetId> picture = {};
     PictureUse use = PictureUse::Colour;
+    Wrap wrap = Wrap::Repeat; ///< What is beyond its edges.
+    MipMode mip = MipMode::Automatic;
     // --- Only for the type "comment".
     std::string text = {};
     Vec2 size = {};
@@ -79,7 +91,7 @@ class Graph {
     /// Whether `node` uses `other`, directly or through others.
     [[nodiscard]] bool depends_on(NodeId node, NodeId other) const;
 
-    bool double_sided = false; ///< Surfaces are also seen from behind.
+    Settings settings;
 
     friend bool operator==(const Graph&, const Graph&) = default;
 
@@ -88,6 +100,9 @@ class Graph {
     std::vector<Link> links_;
     NodeId next_ = 1;
 };
+
+/// Whether an input does anything right now. Others are ignored, also when they are connected.
+[[nodiscard]] bool input_used(const Graph& graph, const Node& node, std::size_t input);
 
 /// A node with the numbers it starts with.
 [[nodiscard]] Node make_node(const NodeType& type, Vec2 place);

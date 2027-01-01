@@ -89,13 +89,24 @@ These block a public launch, not development.
   it did not happen again. Ask whoever sees it on a real PC for the log file.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
   they move along instead of leaving a trail. They throw no shadows.
-- Materials made of nodes: no transparency like glass, only holes. They cannot move the surface. All
-  objects with a material have the same settings; only "Object colour" can differ.
+- Materials made of nodes: all objects with a material have the same settings; only "Object colour"
+  can differ.
+- Glass shows only solid things behind it, and not other glass or particles. Its refraction is an
+  estimate: nothing from outside of the picture can appear in it. See-through things are sorted by
+  their centre, and large ones that go through each other can be in the wrong order.
+- See-through materials throw no shadow.
+- World position offset does not change what is hit by a click, the outline or physics. The normals
+  stay as they were, so light on large waves is not right.
+- Subsurface and Skin guess how thick an object is. Light from the other side of a thin part, such
+  as an ear, only comes through as an estimate.
+- Not there from Unreal: tessellation, hair, eyes, water as a shading model, subsurface profiles,
+  AlphaHoldout, materials for decals, light or the whole picture, material instances and physical
+  materials.
 - "Normal from height" compares neighbouring pixels. Its edges look jagged from far away or with the
   quality Fast. A normal map is smoother.
 - A normal map that was turned with the node Rotate is lit from the wrong side.
 - The first time that a material is used, it is compiled, which can stop the picture for a moment.
-- A material can have 12 pictures at most.
+- A material can have 11 pictures at most.
 - After somebody deletes a material, its file is gone. There is no undo for that.
 - Size and opacity of particles change evenly over their life, and there are three colours. There are
   no curves, no trails, no shapes of particles other than flat pictures, and they begin in a box.

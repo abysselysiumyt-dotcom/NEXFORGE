@@ -124,10 +124,17 @@ void end_card() {
     ImGui::PopID();
 }
 
+namespace {
+float label_width = 84.0F; // The interface has one thread.
+}
+
+LabelWidth::LabelWidth(float pixels) : before_(label_width) { label_width = pixels; }
+LabelWidth::~LabelWidth() { label_width = before_; }
+
 void row(const char* label, float reserved) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s", label);
-    ImGui::SameLine(px(84.0F));
+    ImGui::SameLine(px(label_width));
     ImGui::SetNextItemWidth(-std::max(reserved, 0.001F));
 }
 
