@@ -5,6 +5,7 @@
 add_executable(nexforge_unit_tests
   unit/main.cpp
   unit/test_culling.cpp
+  unit/test_file_actions.cpp
   unit/test_geometry.cpp
   unit/test_gpu_selection.cpp
   unit/test_handle_pool.cpp
@@ -16,6 +17,7 @@ add_executable(nexforge_unit_tests
   unit/test_material.cpp
   unit/test_model.cpp
   unit/test_modeling.cpp
+  unit/test_modules.cpp
   unit/test_orbit_camera.cpp
   unit/test_particles.cpp
   unit/test_physics.cpp
@@ -57,7 +59,7 @@ if(NEXFORGE_BUILD_EDITOR)
   target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::studio)
 endif()
 
-set_tests_properties(gpu window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+set_tests_properties(gpu window PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 2400)
 # Window tests move and resize real windows, so nothing else should run then.
 set_tests_properties(window PROPERTIES RUN_SERIAL ON)
 

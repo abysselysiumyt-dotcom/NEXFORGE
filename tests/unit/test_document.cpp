@@ -377,3 +377,62 @@ TEST_CASE("An effect can be taken out of a scene and put into another, as a copy
     CHECK(text(document) == before);
     CHECK_FALSE(document.extract({}).ok());
 }
+
+TEST_CASE("In a file with an effect, everything stays below its one entity") {
+    Document document;
+    const EntityId fireworks = document.create_effect(scene::Effect::Fireworks, {2, 0, 0});
+    const auto alone = document.extract(fireworks);
+    REQUIRE(alone.ok());
+    const auto path = std::filesystem::temp_directory_path() / "nexforge_together.nfeffect";
+    REQUIRE(scene::save_scene(alone.value(), path).ok());
+    auto opened = Document::open(path);
+    REQUIRE(opened.ok());
+    Document& effect = opened.value();
+    const scene::Scene& scene = effect.scene();
+    const auto top = [&] { return scene.children({}); };
+    const EntityId root = scene.id(top().front());
+    effect.keep_together(root);
+
+    const auto lamp = effect.create("Lamp", scene::Components{});
+    REQUIRE(lamp.ok());
+    CHECK(scene.parent(scene.find(lamp.value())) == top().front());
+    REQUIRE(effect.set_transform(root, {{5, 0, 0}, {}, {1, 1, 1}}).ok());
+    const EntityId smoke = effect.create_effect(scene::Effect::Smoke, {1, 2, 3});
+    CHECK(scene.world_matrix(scene.find(smoke)).at(0, 3) == doctest::Approx(1.0F));
+    const EntityId inner = scene.id(scene.children(scene.find(smoke)).front());
+    REQUIRE(effect.reparent(inner, {}).ok()); // To the top level.
+    CHECK(scene.parent(scene.find(inner)) == top().front());
+    CHECK(top().size() == 1);
+
+    CHECK_FALSE(effect.destroy(root).ok());
+    CHECK_FALSE(effect.duplicate(root).ok());
+    effect.select(root);
+    CHECK_FALSE(effect.destroy_selected().ok());
+    CHECK_FALSE(effect.duplicate_selected().ok());
+    CHECK(top().size() == 1);
+    while (effect.can_undo()) {
+        effect.undo();
+    }
+    CHECK(top().size() == 1);
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("An emitter that is renamed is still found by those that follow it") {
+    Document document;
+    const EntityId fireworks = document.create_effect(scene::Effect::Fireworks, {});
+    const scene::Scene& scene = document.scene();
+    const auto parts = scene::emitters_in(scene, scene.find(fireworks));
+    REQUIRE(parts.size() == 2);
+    const auto source = [&] {
+        return scene.components(parts[1])
+            .particles->find(scene::ModuleType::SpawnFromOther)
+            ->source;
+    };
+    CHECK(source() == "Rockets");
+    REQUIRE(document.rename(scene.id(parts[0]), "Shells").ok());
+    CHECK(source() == "Shells");
+    CHECK(document.undo_label() == "Rename Rockets");
+    document.undo();
+    CHECK(source() == "Rockets");
+    CHECK(scene.name(parts[0]) == "Rockets");
+}

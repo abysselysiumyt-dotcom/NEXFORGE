@@ -238,32 +238,67 @@ material made of nodes can replace them, for the whole model.
 
 ## Effects
 
-The Nex Particle System makes everything out of many small pictures. In the tab "Effects", click a
-template: Fire, Explosion, Smoke, Sparks, Fountain, Rain, Snow, Magic or Fireflies. It appears in the
-middle of the viewport. Or drag the template to where the effect should be. The tiles show what the
-effects look like, and move while the mouse is over them. To make an effect larger, scale the group.
+The Nex Particle System makes fire, explosions, rain and more. In the tab "Effects", click a template:
+Fire, Explosion, Smoke, Sparks, Fountain, Rain, Snow, Magic, Fireflies, Fireworks, Tornado or Portal. It appears in
+the middle of the viewport. Or drag the template to where the effect should be. The tiles show what
+the effects look like, and move while the mouse is over them. To make an effect larger, scale the group.
 
 ### Effects of your own
 
-1. Click "New effect", or begin with a template that is close to what you want.
-2. The panel "Emitters" shows the parts of the effect that is selected, each with its own picture.
-   "Add emitter" adds one, also a single part of a template, such as the smoke of a fire. The eye
-   switches one off, so that you can see the others alone. The three dots duplicate or delete it.
-3. Click an emitter. The inspector has how many particles appear, how they move and what they look
-   like. Hold the mouse over a name to see what it does.
-4. "Save as template" keeps the effect in the project, under "My effects". Use it as often as you
-   like. Saving under the same name replaces the template; effects already in scenes stay as they are.
+It works like Niagara in Unreal Engine: an effect has emitters, and an emitter is a stack of modules.
 
-For particles from a picture, set Look to Picture and import a PNG or JPEG file. Transparent parts of
-the picture stay transparent. If it has several drawings in a grid, set Columns and Rows: each
-particle then shows them one after the other during its life, blending from each to the next.
+1. Right-click a template and choose "New effect from this", or click "New effect". It becomes a file
+   in the folder `effects` of the project and opens. The viewport, hierarchy and undo now belong to the
+   effect. The arrow at the top left of the panel "System" leads back to the scene.
+2. "System" shows the emitters side by side, each with its picture and its modules. "Add emitter" adds one, also
+   a single part of a template, such as the smoke of a fire. The eye switches one off, so that you
+   can see the others alone. Double-click the name to change it.
+3. The plus beside a group adds a module. Click a module to see its settings in the inspector. The box
+   switches it off. Drag it to change the order. Right-click it to duplicate or delete it, or for its
+   usual values.
+4. The button behind a setting says where its value comes from:
 
-A template is a file in the folder `effects` of the project, and can be dragged into the viewport from
-the Project panel as well. To use one in another project, copy the file, and pictures it uses together
-with their `.nfasset` files.
+| Button | Value |
+| --- | --- |
+| = | The same for each particle |
+| ? | Random, between two values |
+| ~ | A curve over the life of the particle. Drag its points. Double-click adds one, right-click removes one. Colours have a gradient instead |
+| fx | A formula, such as `1 + sin(age * 6) * 0.5`. "What can I use?" lists all names |
 
-The button with the flame above the viewport stops effects while you work. "Restart" in the panel
-lets them begin again. In a game, they begin when it starts.
+[docs/nex-particles.md](../docs/nex-particles.md) describes every module.
+
+The file is saved by itself. Drag it from the Project panel or from "My effects" into the scene, as often as you
+like. All of them follow when you change the file. "Unpack" in the inspector turns one into a copy
+that does not. "Save as effect" makes a file out of an effect in the scene.
+
+For fireworks, one emitter begins where the particles of another die: add the module "Spawn from
+other" and choose the other emitter. The template Fireworks shows how. Lines behind particles come from
+the module "Trail renderer".
+
+For particles from a picture, set the look of "Sprite renderer" to Picture and import a PNG or JPEG file.
+Transparent parts of the picture stay transparent. If it has several drawings in a grid, set Columns
+and Rows: each particle then shows them one after the other during its life.
+
+The button with the flame above the viewport stops effects while you work. "Restart" lets them begin
+again. In a game, they begin when it starts.
+
+## Files of the project
+
+The Project panel works like the Content Browser of Unreal. With enough space, all folders are at its left.
+
+| Action | How |
+| --- | --- |
+| Make a folder, material, effect or scene | "New", or right-click between the files. Then type its name |
+| Open | Double-click. Effects and materials open in their tabs |
+| Use in the scene | Drag it into the viewport |
+| Rename | F2, or right-click |
+| Duplicate | Ctrl+D, or right-click |
+| Move | Drag onto a folder, also in the path above or in the list at the left |
+| Select several | Ctrl + click |
+| Delete | Del, or right-click. Studio says what still uses it |
+
+Scenes still find everything after it was moved or renamed. Deleted files are in the hidden folder
+`.trash` of the project. Move one back with its `.nfasset` file, and everything finds it again.
 
 ## When it is slow
 

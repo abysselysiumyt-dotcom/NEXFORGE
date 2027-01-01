@@ -191,6 +191,9 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
                                     document.selected().size());
                 ImGui::PopTextWrapPos();
             }
+            if (stack_elsewhere) {
+                draw_module(document, files); // First, since this is what one works on there.
+            }
             draw_transform(document, entity);
             // Each asks again what is there, since the one before may have changed it.
             draw_model(document, entity, files);
@@ -198,6 +201,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_light(document, entity);
             draw_sky(document, entity);
             draw_particles(document, entity, files);
+            draw_effect(document, entity, files);
             draw_water(document, entity);
             draw_body(document, entity);
             draw_bones(document, entity);
@@ -582,23 +586,21 @@ void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFi
     }
 }
 
-bool InspectorPanel::draw_picture_choice(const scene::ParticlesComponent& particles,
+bool InspectorPanel::draw_picture_choice(const std::optional<AssetId>& chosen,
                                          const ModelFiles& files) {
     row("Picture");
     if (files.library == nullptr) {
         ImGui::TextDisabled("Needs a project");
         return false;
     }
-    const auto path = particles.picture ? files.library->find(*particles.picture) : std::nullopt;
-    const std::string name = path                ? display_path(path->filename())
-                             : particles.picture ? "Missing"
-                                                 : "None";
+    const auto path = chosen ? files.library->find(*chosen) : std::nullopt;
+    const std::string name = path ? display_path(path->filename()) : chosen ? "Missing" : "None";
     bool removed = false;
     if (ImGui::BeginCombo("##picture", name.c_str())) {
         if (ImGui::Selectable("Import...")) {
             picture_wish_ = PictureWish{edited_, {}};
         }
-        ImGui::BeginDisabled(!particles.picture);
+        ImGui::BeginDisabled(!chosen);
         removed = ImGui::Selectable("None");
         ImGui::EndDisabled();
         ImGui::Separator();
@@ -609,8 +611,8 @@ bool InspectorPanel::draw_picture_choice(const scene::ParticlesComponent& partic
         }
         ImGui::EndCombo();
     }
-    if (particles.picture) {
-        if (const PictureCache::Picture* picture = files.pictures.get(*particles.picture)) {
+    if (chosen) {
+        if (const PictureCache::Picture* picture = files.pictures.get(*chosen)) {
             const float height = ui::px(72.0F);
             const float shape =
                 static_cast<float>(picture->size.width) / static_cast<float>(picture->size.height);
@@ -624,113 +626,31 @@ bool InspectorPanel::draw_picture_choice(const scene::ParticlesComponent& partic
                          {width, width / shape});
         } else {
             ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::error);
-            ImGui::TextWrapped("%s", files.pictures.problem(*particles.picture).c_str());
+            ImGui::TextWrapped("%s", files.pictures.problem(*chosen).c_str());
             ImGui::PopStyleColor();
         }
     }
     return removed;
 }
 
+void InspectorPanel::draw_module(Document& document, const ModelFiles& files) {
+    stack_.draw_details(document, edited_, [&](const scene::ParticleModule& module) {
+        return draw_picture_choice(module.picture, files);
+    });
+}
+
 void InspectorPanel::draw_particles(Document& document, Entity entity, const ModelFiles& files) {
-    using P = scene::ParticlesComponent;
     scene::Components components = document.scene().components(entity);
-    if (!components.particles) {
+    if (!components.particles || stack_elsewhere) {
         return;
     }
-    P& particles = *components.particles;
     bool removed = false;
     bool changed = false;
-    const auto number = [&](const char* label, float P::*value, float speed, const char* format,
-                            const char* help) {
-        const auto known =
-            std::ranges::find(scene::particle_numbers(), value, &scene::ParticleNumber::value);
-        row(label);
-        ImGui::PushID(known->name);
-        // Small numbers change slowly and large ones quickly.
-        const float step = std::max(speed, std::abs(particles.*value) * 0.01F);
-        changed |= ImGui::DragFloat("##number", &(particles.*value), step, known->low, known->high,
-                                    format, ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SetItemTooltip("%s", help);
-        ImGui::PopID();
-    };
-    const auto part = [&](const char* label, float P::*value, const char* help) {
-        ImGui::PushID(label);
-        changed |= edit_fraction(label, "##part", particles.*value, help);
-        ImGui::PopID();
-    };
-    const auto colour = [&](const char* label, Vec3& linear) {
-        row(label);
-        Vec3 shown = srgb_from_linear(linear);
-        ImGui::PushID(label);
-        if (ImGui::ColorEdit3("##colour", &shown.x,
-                              ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB)) {
-            linear = linear_from_srgb(shown);
-            changed = true;
-        }
-        ImGui::PopID();
-    };
-    const auto flag = [&](const char* label, bool& value, const char* help) {
-        row(label);
-        ImGui::PushID(label);
-        changed |= ImGui::Checkbox("##flag", &value);
-        ImGui::SetItemTooltip("%s", help);
-        ImGui::PopID();
-    };
     if (ui::begin_card(icon::fire, "Particles", &removed)) {
-        row("Look");
-        constexpr std::array looks{"Glow", "Smoke", "Flame", "Spark", "Drop", "Picture"};
-        int look = static_cast<int>(particles.look);
-        if (ImGui::Combo("##look", &look, looks.data(), static_cast<int>(looks.size()))) {
-            particles.look = static_cast<P::Look>(look);
-            changed = true;
-        }
-        if (particles.look == P::Look::Picture) {
-            if (draw_picture_choice(particles, files)) {
-                particles.picture.reset();
-                changed = true;
-            }
-            number("Columns", &P::columns, 0.05F, "%.0f",
-                   "For a picture with several in it, shown one after the other");
-            number("Rows", &P::rows, 0.05F, "%.0f", "The same from top to bottom");
-            particles.columns = std::round(particles.columns);
-            particles.rows = std::round(particles.rows);
-        }
-        flag("Enabled", particles.enabled, "Off hides it without losing its settings");
-        number("Per second", &P::rate, 0.5F, "%.0f", "How many new ones appear in each second");
-        number("At once", &P::burst, 0.5F, "%.0f", "How many appear together, as in an explosion");
-        particles.burst = std::round(particles.burst);
-        number("Life", &P::lifetime, 0.01F, "%.2f s", "How long each one lasts");
-        part("Differ", &P::lifetime_spread, "How much their lives differ");
-        flag("Repeat", particles.repeat, "Begins again after its duration");
-        number("Duration", &P::duration, 0.01F, "%.2f s", "Until it ends or begins again");
-        number("Delay", &P::delay, 0.01F, "%.2f s", "Before it begins");
-        ui::end_card();
-    }
-    if (ui::begin_card(icon::move, "Particle motion")) {
-        row("Area");
-        changed |= ui::edit_vector("area", particles.area, 0.02F, "%.2f", 0.0F);
-        number("Speed", &P::speed, 0.02F, "%.2f m/s", "Along the green Y axis of the object");
-        part("Differ", &P::speed_spread, "How much their speeds differ");
-        number("Cone", &P::angle, 0.5F, "%.0f\xC2\xB0", "0 is a beam, 180 is to all sides");
-        number("Gravity", &P::gravity, 0.05F, "%.2f", "9.8 falls like a stone. Below 0 it rises");
-        number("Drag", &P::drag, 0.01F, "%.2f", "How strongly the air slows them down");
-        number("Turbulence", &P::turbulence, 0.01F, "%.2f m/s", "How much they wobble");
-        number("Orbit", &P::orbit, 1.0F, "%.0f\xC2\xB0/s", "How fast they circle");
-        flag("Ground", particles.ground, "They land at a height of 0");
-        ui::end_card();
-    }
-    if (ui::begin_card(icon::image, "Particle look")) {
-        number("First size", &P::size_start, 0.005F, "%.3f m", "When they appear");
-        number("Last size", &P::size_end, 0.005F, "%.3f m", "When they vanish");
-        part("Differ", &P::size_spread, "How much their sizes differ");
-        number("Spin", &P::spin, 1.0F, "%.0f\xC2\xB0/s", "How fast they turn, at most");
-        number("Stretch", &P::stretch, 0.002F, "%.3f s", "Makes fast ones long");
-        colour("First", particles.colour_start);
-        colour("Middle", particles.colour_middle);
-        colour("Last", particles.colour_end);
-        part("Opacity", &P::opacity, "How much of what is behind they hide");
-        number("Glow", &P::glow, 0.02F, "%.2f", "How much light of their colour they give off");
-        part("Add light", &P::additive, "0 covers like smoke, 1 only adds light like fire");
+        row("Enabled");
+        changed = ImGui::Checkbox("##enabled", &components.particles->enabled);
+        ImGui::SetItemTooltip("Off hides it without losing its settings");
+        stack_.draw_rows(document, edited_);
         ui::end_card();
     }
     if (removed) {
@@ -738,6 +658,38 @@ void InspectorPanel::draw_particles(Document& document, Entity entity, const Mod
         changed = true;
     }
     if (changed) {
+        report(document.set_components(edited_, components));
+        return;
+    }
+    draw_module(document, files);
+}
+
+void InspectorPanel::draw_effect(Document& document, Entity entity, const ModelFiles& files) {
+    scene::Components components = document.scene().components(entity);
+    if (!components.effect) {
+        return;
+    }
+    bool removed = false;
+    if (ui::begin_card(icon::fire, "Effect", &removed)) {
+        const auto path = files.library != nullptr ? files.library->find(components.effect->effect)
+                                                   : std::nullopt;
+        row("File");
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(path ? display_path(path->stem()).c_str() : "Missing");
+        ImGui::BeginDisabled(!path);
+        if (ui::text_button(icon::rename, "Edit", "Opens it in the tab Effects")) {
+            effect_wish_ = EffectWish{false, edited_, *path};
+        }
+        ImGui::SameLine();
+        if (ui::text_button(icon::group, "Unpack",
+                            "Puts a copy into this scene that no longer follows the file")) {
+            effect_wish_ = EffectWish{true, edited_, *path};
+        }
+        ImGui::EndDisabled();
+        ui::end_card();
+    }
+    if (removed) {
+        components.effect.reset();
         report(document.set_components(edited_, components));
     }
 }

@@ -43,6 +43,7 @@ line, so that Git can show and merge changes.
 | `clouds` | `coverage` from 0 to 1; `density`, usually 1; `height` and `thickness` in metres; `wind` in metres per second; `wind_direction` in degrees, where 0 is -Z and 90 is +X; `shadows` on the ground from 0 to 1. Needs a `sky` in the scene | No clouds |
 | `fog` | `colour`; `density` per metre at a height of 0; `height` in metres at which about a third is left | No fog |
 | `particles` | A particle emitter, see below | No particles |
+| `effect` | ID of an effect that is a file, see below | No effect |
 | `water` | A pool, a lake or the sea, see below. Its `scale` is the size in metres, and Y the depth | No water |
 | `bone` | `length` in metres. Part of a skeleton, along the entity's +Y axis | No bone |
 | `skin` | Which bones bend the shape or model, see below | Not bent |
@@ -93,7 +94,38 @@ missing stays with the entity itself. With another number of points, all are ign
 
 ## Particles
 
-`type` is `glow`, `smoke`, `flame`, `spark`, `drop` or `picture`, and is the only field that is needed.
+An emitter is a list of modules. [nex-particles.md](nex-particles.md) lists them with their inputs.
+
+```json
+"particles": {
+  "modules": [
+    { "type": "spawn_rate", "rate": 40 },
+    { "type": "initialize", "lifetime": { "random": [1, 2] }, "colour": [1, 0.4, 0.1] },
+    { "type": "size_over_life", "scale": { "curve": [[0, 1], [1, 0]], "smooth": true } },
+    { "type": "set", "choice": "move_by", "value": { "formula": "sin(age * 5), 0, 0" } },
+    { "type": "sprite", "choice": "picture", "picture": "d3b2e655ae588e56f1fd5f8fd04215c1" }
+  ]
+}
+```
+
+| Field | Meaning | If left out |
+| --- | --- | --- |
+| `enabled` | Of the emitter, or of a module | `true` |
+| `type` | The kind of module | It is needed |
+| `choice` | What the module is set to, in small letters with `_` instead of spaces | The first one |
+| `picture` | Of `sprite`: ID of the picture. See [project-format.md](project-format.md) | Drawn like `glow` |
+| `source` | Of `spawn_from_other`: name of the other emitter | Nothing appears |
+| All others | Inputs | Their usual value |
+
+An input is a number, or a list of three for places and colours. Or it is an object with one of
+`random` (two values), `curve` (points of a time from 0 to 1 and a value, and `smooth`) or `formula`.
+
+`effect` is the ID of an `.nfeffect` file that is shown there.
+
+### Before version 13
+
+An emitter had a fixed set of settings. They are turned into modules when a file is read.
+`type` was `glow`, `smoke`, `flame`, `spark`, `drop` or `picture`, and the only field that was needed.
 
 | Field | Meaning | If left out |
 | --- | --- | --- |
@@ -146,11 +178,13 @@ No field is needed.
 | 10 | Foundation 0.1, step 12 | `material` of shapes and models |
 | 11 | Foundation 0.1, step 12 | `bone`, `skin` |
 | 12 | Foundation 0.1, step 12 | `water` |
+| 13 | Foundation 0.1, step 12 | `modules` of `particles`, `effect` |
 
 ## Effects
 
 An `.nfeffect` file is a scene in the same format with exactly one entity at the top and at least one
-with `particles`. It is copied into the scene when it is used, with new IDs.
+with `particles`. A scene refers to it with `effect`, so that all scenes follow when it changes. A
+file can use other effects itself.
 
 ## Changing the format
 

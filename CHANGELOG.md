@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Nex particles are made of modules, as in Niagara of Unreal Engine: 35 kinds in four groups, which can be
+  added, switched off, sorted and duplicated. Values are constant, random, curves, gradients or formulas. New are
+  vortices, swirls, wind, attraction, bouncing, trails, shapes to begin in, and emitters that begin at the
+  particles of others. Templates for fireworks, a tornado and a portal. Scene format 13.
+- Effects are files that open in their own tab, are saved by themselves, and are used by any number of
+  scenes, which follow when they change.
+- Studio: the Project panel makes folders, materials, effects and scenes, and renames, duplicates, moves and
+  deletes files. Scenes still find them. Deleted files go to a folder from which they can be taken back.
+- Smoke that begins on the ground rises at once.
 - Water: pools, lakes and an endless sea in the Create menu, with settings for waves, colour, clarity and
   foam. It bends and colours what is in it, mirrors the sky and what is in the picture, and can be seen
   from below. Scene format 12.

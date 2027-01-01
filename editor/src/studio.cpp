@@ -11,9 +11,11 @@
 #include "nexforge/material/material_file.hpp"
 #include "nexforge/material/templates.hpp"
 #include "nexforge/platform/system.hpp"
+#include "nexforge/project/file_actions.hpp"
 #include "nexforge/scene/scene_file.hpp"
 #include "nexforge/scene_physics/scene_player.hpp"
 #include "panels/effects_panel.hpp"
+#include "panels/files_panel.hpp"
 #include "panels/materials_panel.hpp"
 #include "panels/panels.hpp"
 #include "panels/performance_panel.hpp"
@@ -48,6 +50,9 @@ using Clock = std::chrono::steady_clock;
 float milliseconds_since(Clock::time_point start) {
     return std::chrono::duration<float, std::milli>(Clock::now() - start).count();
 }
+
+/// How one first looks at an effect that is opened.
+const scene::OrbitCamera effect_view{{0.0F, 0.9F, 0.0F}, 5.0F, radians(25.0F), radians(8.0F)};
 
 /// Also brings the console to the front, which may be hidden behind the Files panel.
 void report_visibly(const Status& status) {
@@ -123,6 +128,7 @@ class Studio::Impl {
     [[nodiscard]] std::string title() const;
 
     [[nodiscard]] Document& document() { return document_; }
+    [[nodiscard]] Document& edited_document() { return doc(); }
     [[nodiscard]] bool should_close() const { return should_close_; }
     [[nodiscard]] bool animating() const {
         return viewport_.flying() || (player_ && !paused_) || timeline_.previewing() ||
@@ -131,7 +137,7 @@ class Studio::Impl {
     }
     [[nodiscard]] bool playing() const { return player_ != nullptr; }
     [[nodiscard]] const scene::Scene& shown_scene() const {
-        return player_ ? player_->scene() : document_.scene();
+        return player_ ? player_->scene() : doc().scene();
     }
     [[nodiscard]] const project::Project* project() const {
         return project_ ? &*project_ : nullptr;
@@ -204,6 +210,13 @@ class Studio::Impl {
     /// Copies a model into the project, and puts it into the scene.
     [[nodiscard]] Status import_model(const std::filesystem::path& file);
     void show_import_dialog(FileBrowser::Mode mode = FileBrowser::Mode::Model);
+    /// The folder that is shown, unless that is the whole project.
+    [[nodiscard]] std::filesystem::path import_folder() const {
+        return project_ && files_.folder() != project_->folder() &&
+                       project::is_within(files_.folder(), project_->folder())
+                   ? files_.folder()
+                   : std::filesystem::path{};
+    }
     /// Gives a picture of the project to the particles of an entity.
     [[nodiscard]] Status use_picture(scene::EntityId entity, const std::filesystem::path& file);
     /// Copies it into the project first.
@@ -214,6 +227,47 @@ class Studio::Impl {
     }
     [[nodiscard]] Status add_effect(const EffectSource& source, Vec3 place);
     [[nodiscard]] Status save_effect(const std::string& name);
+
+    /// An effect that is a file and open in its tab. It is saved by itself, like a material.
+    struct EffectFile {
+        Document document;
+        std::filesystem::path path;
+        AssetId id;
+        std::uint64_t version = 0; ///< Of the file, to notice when something else changes it.
+        std::uint64_t seen = 0;    ///< The revision in the last frame.
+        float rest = 0.0F;         ///< For how long nothing has changed, in seconds.
+    };
+    [[nodiscard]] bool editing_effect() const {
+        return effect_ && workspace_ == Workspace::Effects && !player_;
+    }
+    /// What the panels work on: the scene, or the open effect in its tab.
+    [[nodiscard]] Document& doc() { return editing_effect() ? effect_->document : document_; }
+    [[nodiscard]] const Document& doc() const {
+        return editing_effect() ? effect_->document : document_;
+    }
+    /// Makes a file, from a template or plain. Returns its path.
+    [[nodiscard]] Result<std::filesystem::path> new_effect_file(const std::filesystem::path& folder,
+                                                                const EffectSource& from);
+    /// Shows it in its tab.
+    [[nodiscard]] Status open_effect(const std::filesystem::path& file);
+    [[nodiscard]] Status save_effect_file();
+    /// Saves it first.
+    void close_effect();
+    void update_effect(float seconds);
+    /// Each document has a place of its own for the camera.
+    void follow_document();
+    [[nodiscard]] Status unpack_effect(scene::EntityId entity, const std::filesystem::path& file);
+
+    /// Files were made, moved or deleted.
+    void files_changed();
+    [[nodiscard]] Status move_files(const std::vector<std::filesystem::path>& files,
+                                    const std::filesystem::path& folder);
+    [[nodiscard]] Status move_file(const std::filesystem::path& from,
+                                   const std::filesystem::path& to);
+    [[nodiscard]] Status delete_files(const std::vector<std::filesystem::path>& files);
+    [[nodiscard]] Result<std::filesystem::path>
+    new_material_file(const std::filesystem::path& folder, std::size_t number);
+    [[nodiscard]] Status do_with_files(const FilesPanel::Request& wanted);
     void draw_effects();
     /// Makes a material from a template and opens it. Gives it to an entity, if there is one.
     [[nodiscard]] Status new_material(std::size_t number, scene::EntityId entity);
@@ -223,7 +277,6 @@ class Studio::Impl {
     [[nodiscard]] Status use_material(scene::EntityId entity, std::optional<AssetId> material);
     [[nodiscard]] Status use_material(scene::EntityId entity, const std::filesystem::path& file);
     [[nodiscard]] Status rename_material(const std::string& name);
-    [[nodiscard]] Status delete_material(const std::filesystem::path& file);
     void draw_materials();
     void handle_wishes();
     void update_recovery(float seconds);
@@ -242,15 +295,16 @@ class Studio::Impl {
     void draw_layout();
     void draw_unsaved_dialog();
     void draw_file_browser();
-    void delete_selected() { report(document_.destroy_selected()); }
-    void duplicate_selected() { report(document_.duplicate_selected()); }
+    void delete_selected() { report(doc().destroy_selected()); }
+    void duplicate_selected() { report(doc().duplicate_selected()); }
 
     ImGuiLayer imgui_;
     std::unique_ptr<SceneRenderer> scene_renderer_;
     std::unique_ptr<EffectPreviews> previews_;
     Document document_;
     HierarchyPanel hierarchy_;
-    InspectorPanel inspector_;
+    ModuleStack modules_;
+    InspectorPanel inspector_{modules_};
     ConsolePanel console_;
     ViewportPanel viewport_;
     ray::Renderer& renderer_;
@@ -270,6 +324,11 @@ class Studio::Impl {
     bool paused_ = false;
     double effect_time_ = 0.0; ///< Of effects that run while nothing plays.
     bool effects_running_ = false;
+    std::optional<EffectFile> effect_;
+    bool effect_shown_ = false; ///< Whether the camera belongs to the open effect.
+    /// The cameras of what is not shown.
+    scene::OrbitCamera scene_camera_ = effect_view;
+    scene::OrbitCamera effect_camera_ = effect_view;
     float smooth_seconds_ = 1.0F / 60.0F; ///< For the frame rate.
     FrameHistory history_;
     FrameSample measured_;  ///< Of the last frame, for the processor.
@@ -419,7 +478,7 @@ void Studio::Impl::enter(Workspace workspace) {
         }
     }
     if (workspace_ == Workspace::Modeling) {
-        viewport_.stop_modeling(document_);
+        viewport_.stop_modeling(doc());
     }
     workspace_ = workspace;
     std::filesystem::path file = layout_file_;
@@ -434,12 +493,12 @@ void Studio::Impl::enter(Workspace workspace) {
         bring_to_front(front);
     }
     if (workspace == Workspace::Rigging && !player_) {
-        viewport_.frame_rig(document_);
+        viewport_.frame_rig(doc());
     }
     if (workspace == Workspace::Modeling && !viewport_.modeling() && !player_) {
-        const scene::Entity entity = document_.scene().find(document_.selection());
-        if (entity != scene::Entity{} && document_.scene().shape(entity)) {
-            viewport_.toggle_modeling(document_);
+        const scene::Entity entity = doc().scene().find(doc().selection());
+        if (entity != scene::Entity{} && doc().scene().shape(entity)) {
+            viewport_.toggle_modeling(doc());
         }
     }
 }
@@ -505,16 +564,18 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
             player_->advance(seconds);
             measured_[Stage::Play] = milliseconds_since(play_start);
         }
-        timeline_.advance(document_, seconds);
+        timeline_.advance(doc(), seconds);
         smooth_seconds_ += (seconds - smooth_seconds_) * 0.1F;
-        const std::uint64_t revision = document_.revision();
+        const std::uint64_t revision = doc().revision();
+        follow_document();
         // While playing, changes would seem to be lost or would come at the wrong time.
         using enum Workspace;
         update_assets(seconds);
         if (workspace_ != Game && workspace_ != Materials) {
             ImGui::BeginDisabled(playing());
-            hierarchy_.draw(document_);
-            inspector_.draw(document_,
+            hierarchy_.draw(doc());
+            inspector_.stack_elsewhere = workspace_ == Effects;
+            inspector_.draw(doc(),
                             {scene_renderer_->models(), scene_renderer_->materials(),
                              scene_renderer_->pictures(), assets_ ? &*assets_ : nullptr},
                             viewport_);
@@ -522,23 +583,26 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
             handle_wishes();
         }
         // In the order of their tabs.
-        if (working_on({Scene, Materials})) {
+        if (working_on({Scene, Materials, Effects})) {
             draw_files();
+        } else {
+            files_.hide();
         }
         if (working_on({Materials})) {
             draw_materials();
         }
         report_visibly(materials_.update(scene_renderer_->materials(), seconds));
+        update_effect(seconds);
         if (working_on({Effects})) {
             draw_effects();
         }
         if (working_on({Rigging})) {
             ImGui::BeginDisabled(playing());
-            rig_.draw(document_, viewport_);
+            rig_.draw(doc(), viewport_);
             ImGui::EndDisabled();
         }
         if (working_on({Scene, Rigging, Animation, Effects})) {
-            timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
+            timeline_.draw(doc(), player_ ? std::optional(player_->time()) : std::nullopt);
         } else {
             timeline_.hide();
         }
@@ -557,7 +621,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
             viewport_.rigging = workspace_ == Rigging;
             viewport_.show_bones = working_on({Rigging, Animation});
             viewport_.statistics = show_statistics_ ? statistics() : std::vector<std::string>{};
-            viewport = viewport_.draw(document_, playing());
+            viewport = viewport_.draw(doc(), playing());
         }
         watch_speed(seconds);
         if (viewport_.quality != known_quality_) { // Chosen here or in the menu.
@@ -575,14 +639,14 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         }
         draw_file_browser();
         draw_status_bar();
-        if (document_.revision() != revision && ImGui::IsAnyItemActive()) {
+        if (doc().revision() != revision && ImGui::IsAnyItemActive()) {
             timeline_.stop_preview(); // Or keys would end up all over the timeline.
         }
     }
     draw_unsaved_dialog();
     draw_recovery_dialog();
     if (!ImGui::IsAnyItemActive() && !viewport_.tool_running()) {
-        document_.end_gesture();
+        doc().end_gesture();
     }
     update_recovery(seconds);
     const auto ui = imgui_.end_frame();
@@ -604,7 +668,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
     }
     // The clouds only move along with everything else, so that nothing has to be drawn anew
     // while the scene rests.
-    const float seconds_shown = player_ ? static_cast<float>(player_->time()) : document_.time();
+    const float seconds_shown = player_ ? static_cast<float>(player_->time()) : doc().time();
     // Effects have a clock of their own, since a fire that stands still says little.
     const bool own_time = !player_ && !timeline_.previewing() && viewport_.live_effects;
     const double effects_shown = own_time ? effect_time_ : static_cast<double>(seconds_shown);
@@ -630,7 +694,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         // A bone without weights is blue everywhere.
         constexpr std::uint32_t none = 0xFFFF;
         scene_renderer_->weight_view = SceneRenderer::WeightView{
-            rig.object(), rig.weight_number(document_.scene()).value_or(none)};
+            rig.object(), rig.weight_number(doc().scene()).value_or(none)};
     }
     scene_renderer_->ripples = player_ ? player_->ripples() : std::vector<scene::Ripples>{};
     const SceneRenderer::Picture picture =
@@ -714,6 +778,7 @@ Status Studio::Impl::create_project(const std::filesystem::path& folder, const s
 }
 
 void Studio::Impl::use_project(project::Project project) {
+    close_effect();
     report(materials_.close(scene_renderer_->materials())); // Saves what is not saved yet.
     materials_.forget();
     log::info("studio", "Project {} in {}", project.name(), display_path(project.folder()));
@@ -724,6 +789,7 @@ void Studio::Impl::use_project(project::Project project) {
         scenes->models().set_finder(finder);
         scenes->materials().set_finder(finder);
         scenes->pictures().set_finder(finder);
+        scenes->effects().set_finder(finder);
     }
     settings_.add_recent(project_->folder());
     save_settings();
@@ -731,12 +797,14 @@ void Studio::Impl::use_project(project::Project project) {
 }
 
 void Studio::Impl::close_project() {
+    close_effect();
     report(materials_.close(scene_renderer_->materials()));
     materials_.forget();
     for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
         scenes->models().set_finder(nullptr);
         scenes->materials().set_finder(nullptr);
         scenes->pictures().set_finder(nullptr);
+        scenes->effects().set_finder(nullptr);
     }
     assets_.reset();
     project_.reset();
@@ -752,6 +820,7 @@ void Studio::Impl::update_assets(float seconds) {
             scenes->models().refresh();
             scenes->materials().refresh();
             scenes->pictures().refresh();
+            scenes->effects().refresh();
         }
     }
 }
@@ -843,30 +912,30 @@ void Studio::Impl::draw_quick_buttons() {
     MaterialEditor* material = workspace_ == Workspace::Materials ? materials_.editor() : nullptr;
     const bool here = workspace_ != Workspace::Materials;
     const std::string undo =
-        here ? "Undo " + document_.undo_label() + ". Keys: Ctrl+Z" : "Undo. Keys: Ctrl+Z";
+        here ? "Undo " + doc().undo_label() + ". Keys: Ctrl+Z" : "Undo. Keys: Ctrl+Z";
     const std::string redo =
-        here ? "Redo " + document_.redo_label() + ". Keys: Ctrl+Y" : "Redo. Keys: Ctrl+Y";
+        here ? "Redo " + doc().redo_label() + ". Keys: Ctrl+Y" : "Redo. Keys: Ctrl+Y";
     if (ui::icon_button({.icon = icon::undo,
                          .id = "undo",
                          .help = undo.c_str(),
-                         .enabled = here ? !player_ && document_.can_undo()
+                         .enabled = here ? !player_ && doc().can_undo()
                                          : material != nullptr && material->can_undo(),
                          .size = size})) {
-        here ? document_.undo() : material->undo();
+        here ? doc().undo() : material->undo();
     }
     next();
     if (ui::icon_button({.icon = icon::redo,
                          .id = "redo",
                          .help = redo.c_str(),
-                         .enabled = here ? !player_ && document_.can_redo()
+                         .enabled = here ? !player_ && doc().can_redo()
                                          : material != nullptr && material->can_redo(),
                          .size = size})) {
-        here ? document_.redo() : material->redo();
+        here ? doc().redo() : material->redo();
     }
     next();
     if (ui::icon_button({.icon = icon::save,
                          .id = "save",
-                         .help = "Save the scene. Keys: Ctrl+S",
+                         .help = "Save. Keys: Ctrl+S",
                          .active = document_.has_unsaved_changes(),
                          .size = size})) {
         save();
@@ -886,8 +955,8 @@ void Studio::Impl::draw_status_bar() {
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
     if (shown) {
-        std::string facts = std::format("{} objects", document_.scene().size());
-        if (const std::size_t count = document_.selected().size(); count > 0) {
+        std::string facts = std::format("{} objects", doc().scene().size());
+        if (const std::size_t count = doc().selected().size(); count > 0) {
             facts = std::format("{} selected    ", count) + facts;
         }
         if (animating()) {
@@ -943,8 +1012,8 @@ Status Studio::Impl::add_model(const std::filesystem::path& file, Vec3 place) {
     components.model = scene::ModelComponent{id.value()};
     components.body = scene::BodyComponent{};
     place.y -= model->data.bounds.min.y;
-    const auto created = document_.create(display_path(file.stem()), components, {},
-                                          {place, {}, {1.0F, 1.0F, 1.0F}});
+    const auto created =
+        doc().create(display_path(file.stem()), components, {}, {place, {}, {1.0F, 1.0F, 1.0F}});
     return created ? Status() : created.error();
 }
 
@@ -959,21 +1028,21 @@ Status Studio::Impl::import_model(const std::filesystem::path& file) {
     if (const auto readable = model::load_model(file); !readable) {
         return readable.error();
     }
-    const auto copy = assets_->import(file);
+    const auto copy = assets_->import(file, import_folder());
     if (!copy) {
         return copy.error();
     }
     log::info("studio", "Imported {}", display_path(copy.value().filename()));
     files_.show(copy.value().parent_path());
-    return add_model(copy.value(), viewport_.middle(document_.scene()));
+    return add_model(copy.value(), viewport_.middle(doc().scene()));
 }
 
 Status Studio::Impl::use_picture(scene::EntityId id, const std::filesystem::path& file) {
     if (!assets_) {
         return make_error(ErrorCode::NotFound, "Pictures need a project. See File > Projects.");
     }
-    const scene::Entity entity = document_.scene().find(id);
-    if (entity == scene::Entity{} || !document_.scene().components(entity).particles) {
+    const scene::Entity entity = doc().scene().find(id);
+    if (entity == scene::Entity{} || !doc().scene().components(entity).particles) {
         return make_error(ErrorCode::NotFound, "The particles for this picture are gone.");
     }
     const auto asset = assets_->id_of(file);
@@ -985,17 +1054,22 @@ Status Studio::Impl::use_picture(scene::EntityId id, const std::filesystem::path
     if (pictures.get(asset.value()) == nullptr) {
         return make_error(ErrorCode::InvalidArgument, "{}", pictures.problem(asset.value()));
     }
-    scene::Components components = document_.scene().components(entity);
-    components.particles->look = scene::ParticlesComponent::Look::Picture;
-    components.particles->picture = asset.value();
-    return document_.set_components(id, components);
+    scene::Components components = doc().scene().components(entity);
+    using scene::ModuleType;
+    scene::ParticleModule* sprite = components.particles->find(ModuleType::Sprite);
+    if (sprite == nullptr) {
+        sprite = &components.particles->add(scene::make_module(ModuleType::Sprite));
+    }
+    sprite->choice = scene::picture_look;
+    sprite->picture = asset.value();
+    return doc().set_components(id, components);
 }
 
 Status Studio::Impl::import_picture(const std::filesystem::path& file) {
     if (!assets_) {
         return make_error(ErrorCode::NotFound, "Pictures need a project. See File > Projects.");
     }
-    const auto copy = assets_->import(file);
+    const auto copy = assets_->import(file, import_folder());
     if (!copy) {
         return copy.error();
     }
@@ -1043,18 +1117,32 @@ Status Studio::Impl::add_effect(const EffectSource& source, Vec3 place) {
         return effect.error();
     }
     place.y = std::max(place.y, 0.0F);
-    document_.insert(effect.value(), place);
     effect_time_ = 0.0; // So that one sees it from the beginning.
-    return {};
+    if (source.ready_made || !assets_) {
+        doc().insert(effect.value(), place);
+        return {};
+    }
+    // The scene only refers to a file, so that it follows when that changes.
+    const auto id = assets_->id_of(source.file);
+    if (!id) {
+        return id.error();
+    }
+    if (editing_effect() && id.value() == effect_->id) {
+        return make_error(ErrorCode::InvalidArgument, "An effect cannot be a part of itself");
+    }
+    scene::Components components;
+    components.effect = scene::EffectComponent{id.value()};
+    const auto created = doc().create(source.name(), components, {}, {place, {}, {1, 1, 1}});
+    return created ? Status() : created.error();
 }
 
 Status Studio::Impl::save_effect(const std::string& name) {
     const scene::Entity effect =
-        scene::effect_around(document_.scene(), document_.scene().find(document_.selection()));
+        scene::effect_around(doc().scene(), doc().scene().find(doc().selection()));
     if (effect == scene::Entity{} || !project_) {
         return make_error(ErrorCode::NotFound, "Select an effect of an open project first.");
     }
-    auto alone = document_.extract(document_.scene().id(effect));
+    auto alone = doc().extract(doc().scene().id(effect));
     if (!alone) {
         return alone.error();
     }
@@ -1071,19 +1159,163 @@ Status Studio::Impl::save_effect(const std::string& name) {
     return {};
 }
 
+Result<std::filesystem::path> Studio::Impl::new_effect_file(const std::filesystem::path& folder,
+                                                            const EffectSource& from) {
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    const bool plain = !from.ready_made && from.file.empty();
+    scene::Scene made;
+    if (plain) {
+        scene::add_empty_effect(made);
+    } else if (auto loaded = from.load()) {
+        made = std::move(loaded).value();
+    } else {
+        return loaded.error();
+    }
+    const std::filesystem::path file = project::free_path(
+        folder, plain ? std::string("New effect") : from.name(), scene::effect_file_extension);
+    made.set_name(made.children({}).front(), display_path(file.stem()));
+    NF_RETURN_IF_ERROR(scene::save_scene(made, file));
+    files_changed();
+    return file;
+}
+
+Status Studio::Impl::open_effect(const std::filesystem::path& file) {
+    if (!assets_) {
+        return make_error(ErrorCode::NotFound, "Effects need a project. See File > Projects.");
+    }
+    const auto id = assets_->id_of(file);
+    if (!id) {
+        return id.error();
+    }
+    auto opened = Document::open(file);
+    if (!opened) {
+        return opened.error();
+    }
+    const scene::Scene& scene = opened.value().scene();
+    NF_RETURN_IF_ERROR(scene::check_effect(scene));
+    if (player_) {
+        return make_error(ErrorCode::InvalidArgument, "Stop playing before you open an effect.");
+    }
+    close_effect();
+    Document document = std::move(opened).value();
+    const scene::EntityId root = document.scene().id(document.scene().children({}).front());
+    document.keep_together(root);
+    const auto emitters = scene::emitters_in(document.scene(), document.scene().find(root));
+    document.select(emitters.empty() ? root : document.scene().id(emitters.front()));
+    const std::uint64_t revision = document.revision();
+    effect_.emplace(
+        EffectFile{std::move(document), file, id.value(), version_of(file), revision, 0.0F});
+    effect_time_ = 0.0;
+    const EffectBounds bounds =
+        bounds_of(effect_->document.scene(), best_moment(effect_->document.scene()));
+    effect_camera_ =
+        scene::OrbitCamera(bounds.centre, bounds.radius * 3.6F, radians(25.0F), radians(8.0F));
+    if (workspace_ != Workspace::Effects) {
+        next_workspace_ = Workspace::Effects;
+    }
+    follow_document();
+    return {};
+}
+
+Status Studio::Impl::save_effect_file() {
+    if (!effect_ || !effect_->document.has_unsaved_changes()) {
+        return {};
+    }
+    NF_RETURN_IF_ERROR(effect_->document.save(effect_->path));
+    effect_->version = version_of(effect_->path);
+    for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
+        scenes->effects().refresh();
+    }
+    files_.refresh();
+    effects_.rescan();
+    return {};
+}
+
+void Studio::Impl::close_effect() {
+    if (!effect_) {
+        return;
+    }
+    report(save_effect_file());
+    viewport_.stop_modeling(effect_->document);
+    effect_.reset();
+    follow_document();
+}
+
+void Studio::Impl::update_effect(float seconds) {
+    if (!effect_) {
+        return;
+    }
+    const std::uint64_t revision = effect_->document.revision();
+    effect_->rest = revision == effect_->seen ? effect_->rest + seconds : 0.0F;
+    effect_->seen = revision;
+    constexpr float calm = 0.5F;
+    if (effect_->document.has_unsaved_changes() && effect_->rest >= calm &&
+        !ImGui::IsAnyItemActive()) {
+        effect_->rest = 0.0F; // If it cannot be saved, the next try is not right away.
+        report_visibly(save_effect_file());
+    }
+}
+
+void Studio::Impl::follow_document() {
+    if (editing_effect() == effect_shown_) {
+        return;
+    }
+    effect_shown_ = editing_effect();
+    timeline_.stop_preview();
+    (effect_shown_ ? scene_camera_ : effect_camera_) = viewport_.camera();
+    viewport_.set_camera(effect_shown_ ? effect_camera_ : scene_camera_);
+}
+
+Status Studio::Impl::unpack_effect(scene::EntityId id, const std::filesystem::path& file) {
+    const auto loaded = EffectSource{std::nullopt, file}.load();
+    if (!loaded) {
+        return loaded.error();
+    }
+    const scene::Scene& from = loaded.value();
+    const scene::Entity entity = doc().scene().find(id);
+    if (entity == scene::Entity{}) {
+        return make_error(ErrorCode::NotFound, "The effect is gone.");
+    }
+    const scene::Entity root = from.children({}).front();
+    SceneEdit edit;
+    scene::Components components = doc().scene().components(entity);
+    components.effect.reset();
+    components.particles = from.components(root).particles;
+    edit.change.push_back({id, doc().scene().local(entity), components});
+    const auto add_below = [&](const auto& self, scene::Entity parent,
+                               scene::EntityId below) -> void {
+        for (const scene::Entity child : from.children(parent)) {
+            const scene::EntityId made = scene::EntityId::generate();
+            edit.create.push_back(
+                {made, below, from.name(child), from.local(child), from.components(child)});
+            self(self, child, made);
+        }
+    };
+    add_below(add_below, root, id);
+    return doc().apply(edit, "Unpack " + doc().scene().name(entity));
+}
+
 void Studio::Impl::draw_effects() {
     std::optional<std::string> selected;
     const scene::Entity effect =
         scene::effect_around(document_.scene(), document_.scene().find(document_.selection()));
-    if (effect != scene::Entity{}) {
+    if (effect != scene::Entity{} && !editing_effect()) {
         selected = document_.scene().name(effect);
     }
-    const auto wanted = effects_.draw(*previews_, effects_folder(), selected);
+    const auto wanted = effects_.draw(
+        *previews_, project_ ? project_->folder() : std::filesystem::path{}, selected);
     ImGui::BeginDisabled(playing());
-    if (emitters_.draw(document_, *previews_)) {
+    const auto wish =
+        emitters_.draw(doc(), *previews_, modules_,
+                       editing_effect() ? display_path(effect_->path.stem()) : std::string{});
+    ImGui::EndDisabled();
+    if (wish.restart) {
         effect_time_ = 0.0;
     }
-    ImGui::EndDisabled();
+    if (wish.close) {
+        close_effect();
+    }
     if (!wanted) {
         return;
     }
@@ -1093,39 +1325,231 @@ void Studio::Impl::draw_effects() {
         effect_time_ = 0.0;
         break;
     case Kind::New:
-        if (!player_) {
+        if (player_) {
+            break;
+        }
+        if (project_) {
+            const auto file = new_effect_file(effects_folder(), wanted->source);
+            report_visibly(file ? open_effect(file.value()) : Status(file.error()));
+        } else { // Then it can only be in the scene.
             scene::Scene made;
             scene::add_empty_effect(made);
-            Vec3 place = viewport_.middle(document_.scene());
+            Vec3 place = viewport_.middle(doc().scene());
             place.y = std::max(place.y, 0.0F);
-            document_.insert(made, place);
+            doc().insert(made, place);
             effect_time_ = 0.0;
         }
         break;
     case Kind::Add:
-        report_visibly(add_effect(wanted->source, viewport_.middle(document_.scene())));
+        report_visibly(add_effect(wanted->source, viewport_.middle(doc().scene())));
+        break;
+    case Kind::Open:
+        report_visibly(open_effect(wanted->source.file));
         break;
     case Kind::Save:
         report_visibly(save_effect(wanted->name));
         break;
-    case Kind::Delete: {
-        std::error_code error;
-        if (!std::filesystem::remove(wanted->source.file, error)) {
-            report_visibly(
-                make_error(ErrorCode::Io, "Cannot delete '{}'", display_path(wanted->source.file)));
-        }
-        effects_.rescan();
-        files_.refresh();
+    case Kind::Delete:
+        report_visibly(delete_files({wanted->source.file}));
         break;
     }
+}
+
+void Studio::Impl::files_changed() {
+    if (!assets_) {
+        return;
     }
+    assets_->scan();
+    files_.refresh();
+    effects_.rescan();
+    for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
+        scenes->models().refresh();
+        scenes->materials().refresh();
+        scenes->pictures().refresh();
+        scenes->effects().refresh();
+    }
+    report(materials_.follow_file(*assets_));
+    if (effect_) {
+        if (const auto file = assets_->find(effect_->id)) {
+            effect_->path = *file;
+        } else { // It was deleted, and must not come back by being saved.
+            viewport_.stop_modeling(effect_->document);
+            effect_.reset();
+            follow_document();
+        }
+    }
+}
+
+Status Studio::Impl::move_file(const std::filesystem::path& from, const std::filesystem::path& to) {
+    if (!project_) {
+        return {};
+    }
+    // What is open is saved first, or it would be saved to the old place.
+    NF_RETURN_IF_ERROR(materials_.save(scene_renderer_->materials()));
+    NF_RETURN_IF_ERROR(save_effect_file());
+    NF_RETURN_IF_ERROR(project::move_file(from, to));
+    const auto moved = [&](const std::filesystem::path& path) {
+        const auto inner = path.lexically_relative(from);
+        return inner == "." ? to : (to / inner).lexically_normal();
+    };
+    if (!document_.path().empty() && project::is_within(document_.path(), from)) {
+        document_.follow(moved(document_.path()));
+    }
+    Status status;
+    if (const auto start = project_->resolve(project_->start_scene());
+        start && project::is_within(start.value(), from)) {
+        project::Project changed = *project_;
+        const auto inner = changed.inner_path(moved(start.value()));
+        status = inner ? changed.set_start_scene(*inner)
+                       : Status(make_error(ErrorCode::InvalidArgument,
+                                           "The start scene is not in the project any more"));
+        if (status) {
+            status = changed.save();
+        }
+        if (status) {
+            project_ = std::move(changed);
+        }
+    }
+    files_changed();
+    return status;
+}
+
+Status Studio::Impl::move_files(const std::vector<std::filesystem::path>& files,
+                                const std::filesystem::path& folder) {
+    for (const std::filesystem::path& file : files) {
+        if (file != folder) { // One of several selected ones may be where they are dropped.
+            NF_RETURN_IF_ERROR(move_file(file, folder / file.filename()));
+        }
+    }
+    return {};
+}
+
+Status Studio::Impl::delete_files(const std::vector<std::filesystem::path>& files) {
+    if (!project_) {
+        return {};
+    }
+    const auto start = project_->resolve(project_->start_scene());
+    for (const std::filesystem::path& file : files) {
+        if (!document_.path().empty() && project::is_within(document_.path(), file)) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "The scene that is open cannot be deleted. Open another one first.");
+        }
+        if (start && project::is_within(start.value(), file)) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "The start scene cannot be deleted. Choose another one first.");
+        }
+        if (project::is_within(project_->folder() / project::project_file_name, file)) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "The project itself cannot be deleted here.");
+        }
+    }
+    NF_RETURN_IF_ERROR(materials_.save(scene_renderer_->materials()));
+    Status status = save_effect_file();
+    for (const std::filesystem::path& file : files) {
+        if (const auto place = project::trash_file(project_->folder(), file); !place) {
+            status = place.error();
+        } else {
+            log::info("studio", "Deleted {}. It is in the folder {} of the project",
+                      display_path(file.filename()), project::trash_folder);
+        }
+    }
+    files_changed();
+    return status;
+}
+
+Status Studio::Impl::do_with_files(const FilesPanel::Request& wanted) {
+    using Kind = FilesPanel::Request::Kind;
+    const std::filesystem::path folder = files_.folder();
+    const Vec3 middle = viewport_.middle(doc().scene());
+    const auto name_it = [this](const Result<std::filesystem::path>& made) {
+        if (made) {
+            files_changed();
+            files_.begin_naming(made.value());
+        }
+        return made ? Status() : Status(made.error());
+    };
+    std::error_code error;
+    switch (wanted.kind) {
+    case Kind::Import:
+        picture_for_node_ = false;
+        show_import_dialog(workspace_ == Workspace::Materials ? FileBrowser::Mode::Picture
+                                                              : FileBrowser::Mode::Model);
+        return {};
+    case Kind::AddModel:
+        return add_model(wanted.files[0], middle);
+    case Kind::AddEffect:
+        return add_effect({std::nullopt, wanted.files[0]}, middle);
+    case Kind::OpenEffect:
+        return open_effect(wanted.files[0]);
+    case Kind::OpenMaterial:
+        return open_material(wanted.files[0]);
+    case Kind::OpenScene:
+        request([this, file = wanted.files[0]] { report(open_scene(file)); });
+        return {};
+    case Kind::SetStartScene: {
+        const auto inner = project_->inner_path(wanted.files[0]);
+        if (!inner) {
+            return {};
+        }
+        project::Project changed = *project_;
+        NF_RETURN_IF_ERROR(changed.set_start_scene(*inner));
+        NF_RETURN_IF_ERROR(changed.save());
+        project_ = std::move(changed);
+        return {};
+    }
+    case Kind::NewFolder: {
+        const std::filesystem::path path = project::free_path(folder, "New folder", "");
+        if (!std::filesystem::create_directory(path, error)) {
+            return make_error(ErrorCode::Io, "Cannot create '{}'", display_path(path));
+        }
+        return name_it(path);
+    }
+    case Kind::NewScene: {
+        const std::filesystem::path path = project::free_path(folder, "New scene", ".nfscene");
+        NF_RETURN_IF_ERROR(Document().save(path));
+        return name_it(path);
+    }
+    case Kind::NewMaterial:
+        return name_it(new_material_file(folder, wanted.number));
+    case Kind::NewEffect:
+        return name_it(new_effect_file(folder, {wanted.effect, {}}));
+    case Kind::Rename:
+        NF_RETURN_IF_ERROR(move_file(wanted.files[0], wanted.target));
+        files_.select({wanted.target});
+        return {};
+    case Kind::Move:
+        return move_files(wanted.files, wanted.target);
+    case Kind::Duplicate: {
+        NF_RETURN_IF_ERROR(materials_.save(scene_renderer_->materials()));
+        NF_RETURN_IF_ERROR(save_effect_file());
+        std::vector<std::filesystem::path> copies;
+        for (const std::filesystem::path& file : wanted.files) {
+            auto copy = project::duplicate_file(file);
+            if (!copy) {
+                return copy.error();
+            }
+            copies.push_back(std::move(copy).value());
+        }
+        files_changed();
+        files_.select(copies);
+        return {};
+    }
+    case Kind::Delete:
+        return delete_files(wanted.files);
+    }
+    return {};
 }
 
 void Studio::Impl::handle_wishes() {
     const auto picture = inspector_.take_picture_wish();
     const auto material = inspector_.take_material_wish();
+    const auto effect = inspector_.take_effect_wish();
     if (player_) {
         return;
+    }
+    if (effect) {
+        report_visibly(effect->unpack ? unpack_effect(effect->entity, effect->file)
+                                      : open_effect(effect->file));
     }
     if (picture && picture->file.empty()) {
         picture_for_ = picture->entity;
@@ -1148,11 +1572,11 @@ void Studio::Impl::handle_wishes() {
         report_visibly(new_material(0, material->entity));
         break;
     case Kind::Edit: {
-        const scene::Entity entity = document_.scene().find(material->entity);
+        const scene::Entity entity = doc().scene().find(material->entity);
         if (entity == scene::Entity{} || !assets_) {
             break;
         }
-        const scene::Components& components = document_.scene().components(entity);
+        const scene::Components& components = doc().scene().components(entity);
         const auto id = components.shape   ? components.shape->material
                         : components.model ? components.model->material
                                            : std::nullopt;
@@ -1178,31 +1602,34 @@ Status Studio::Impl::open_material(const std::filesystem::path& file) {
     return {};
 }
 
-Status Studio::Impl::new_material(std::size_t number, scene::EntityId entity) {
+Result<std::filesystem::path> Studio::Impl::new_material_file(const std::filesystem::path& folder,
+                                                              std::size_t number) {
     if (!assets_) {
         return make_error(ErrorCode::NotFound, "Materials need a project. See File > Projects.");
     }
     const material::Template& from = material::templates()[number];
-    const std::filesystem::path folder = project_->folder() / "materials";
     std::error_code error;
     std::filesystem::create_directories(folder, error);
-    const std::string base = number == 0 ? "New material" : std::string(from.name);
-    const auto named = [&](const std::string& name) {
-        return folder / path_from_utf8(name + std::string(material::material_file_extension));
-    };
-    std::filesystem::path file = named(base);
-    for (int i = 2; std::filesystem::exists(file, error); ++i) {
-        file = named(std::format("{} {}", base, i));
-    }
+    const std::filesystem::path file =
+        project::free_path(folder, number == 0 ? std::string_view("New material") : from.name,
+                           material::material_file_extension);
     MaterialEditor nodes{from.make()};
     nodes.arrange();
     NF_RETURN_IF_ERROR(material::save_material(nodes.graph(), file));
-    assets_->scan(); // So that it is in the lists right away.
-    files_.refresh();
-    if (entity.valid()) {
-        NF_RETURN_IF_ERROR(use_material(entity, file));
+    files_changed(); // So that it is in the lists right away.
+    return file;
+}
+
+Status Studio::Impl::new_material(std::size_t number, scene::EntityId entity) {
+    const auto file = new_material_file(
+        project_ ? project_->folder() / "materials" : std::filesystem::path{}, number);
+    if (!file) {
+        return file.error();
     }
-    return open_material(file);
+    if (entity.valid()) {
+        NF_RETURN_IF_ERROR(use_material(entity, file.value()));
+    }
+    return open_material(file.value());
 }
 
 Status Studio::Impl::use_material(scene::EntityId id, const std::filesystem::path& file) {
@@ -1217,11 +1644,11 @@ Status Studio::Impl::use_material(scene::EntityId id, std::optional<AssetId> mat
     if (player_) {
         return make_error(ErrorCode::InvalidArgument, "Stop playing before you change a material.");
     }
-    const scene::Entity entity = document_.scene().find(id);
+    const scene::Entity entity = doc().scene().find(id);
     if (entity == scene::Entity{}) {
         return make_error(ErrorCode::NotFound, "Drop the material onto an object.");
     }
-    scene::Components components = document_.scene().components(entity);
+    scene::Components components = doc().scene().components(entity);
     if (!components.shape && !components.model) {
         return make_error(ErrorCode::InvalidArgument, "Only shapes and models have a material.");
     }
@@ -1231,7 +1658,7 @@ Status Studio::Impl::use_material(scene::EntityId id, std::optional<AssetId> mat
     if (components.model) {
         components.model->material = material;
     }
-    return document_.set_components(id, components);
+    return doc().set_components(id, components);
 }
 
 Status Studio::Impl::rename_material(const std::string& name) {
@@ -1245,47 +1672,14 @@ Status Studio::Impl::rename_material(const std::string& name) {
     }
     std::filesystem::path target = *file;
     target.replace_filename(path_from_utf8(name + std::string(material::material_file_extension)));
-    std::error_code error;
-    if (std::filesystem::exists(target, error)) {
-        return make_error(ErrorCode::InvalidArgument, "There already is a material named {}", name);
-    }
-    NF_RETURN_IF_ERROR(materials_.save(scene_renderer_->materials()));
-    const auto record = [](std::filesystem::path path) {
-        path += project::asset_file_extension;
-        return path;
-    };
-    std::filesystem::rename(*file, target, error);
-    if (error) {
-        return make_error(ErrorCode::Io, "Cannot rename the material: {}", error.message());
-    }
-    // If only this fails, it is found again by its contents.
-    std::filesystem::rename(record(*file), record(target), error);
-    assets_->scan();
-    files_.refresh();
-    for (SceneRenderer* scenes : {scene_renderer_.get(), &previews_->scenes()}) {
-        scenes->materials().refresh();
-    }
-    return materials_.follow_file(*assets_);
-}
-
-Status Studio::Impl::delete_material(const std::filesystem::path& file) {
-    std::error_code error;
-    if (!std::filesystem::remove(file, error)) {
-        return make_error(ErrorCode::Io, "Cannot delete '{}'", display_path(file));
-    }
-    std::filesystem::path record = file;
-    record += project::asset_file_extension;
-    std::filesystem::remove(record, error);
-    assets_->scan();
-    files_.refresh();
-    return materials_.follow_file(*assets_);
+    return move_file(*file, target);
 }
 
 void Studio::Impl::draw_materials() {
-    const scene::Entity selected = document_.scene().find(document_.selection());
+    const scene::Entity selected = doc().scene().find(doc().selection());
     const bool can_use =
         !player_ && selected != scene::Entity{} &&
-        (document_.scene().shape(selected) || document_.scene().components(selected).model);
+        (doc().scene().shape(selected) || doc().scene().components(selected).model);
     const auto wanted = materials_.draw(
         {*previews_, scene_renderer_->materials(), assets_ ? &*assets_ : nullptr, can_use});
     if (!wanted) {
@@ -1304,8 +1698,8 @@ void Studio::Impl::draw_materials() {
         show_import_dialog(FileBrowser::Mode::Picture);
         break;
     case Kind::Use:
-        if (const Status used = use_material(document_.selection(), materials_.opened()); used) {
-            log::info("studio", "{} has the material now", document_.scene().name(selected));
+        if (const Status used = use_material(doc().selection(), materials_.opened()); used) {
+            log::info("studio", "{} has the material now", doc().scene().name(selected));
         } else {
             report_visibly(used);
         }
@@ -1314,7 +1708,7 @@ void Studio::Impl::draw_materials() {
         report_visibly(rename_material(wanted->name));
         break;
     case Kind::Delete:
-        report_visibly(delete_material(wanted->file));
+        report_visibly(delete_files({wanted->file}));
         break;
     }
 }
@@ -1391,33 +1785,9 @@ void Studio::Impl::draw_files() {
         console != nullptr && console->DockId != 0) {
         ImGui::SetNextWindowDockID(console->DockId, ImGuiCond_FirstUseEver);
     }
-    const auto wanted = files_.draw(project(), *previews_, assets_ ? &*assets_ : nullptr);
-    if (!wanted) {
-        return;
-    }
-    if (wanted->kind == FilesPanel::Request::Kind::ImportModel) {
-        picture_for_node_ = false;
-        show_import_dialog(workspace_ == Workspace::Materials ? FileBrowser::Mode::Picture
-                                                              : FileBrowser::Mode::Model);
-    } else if (wanted->kind == FilesPanel::Request::Kind::AddModel) {
-        report_visibly(add_model(wanted->file, viewport_.middle(document_.scene())));
-    } else if (wanted->kind == FilesPanel::Request::Kind::AddEffect) {
-        report_visibly(
-            add_effect({std::nullopt, wanted->file}, viewport_.middle(document_.scene())));
-    } else if (wanted->kind == FilesPanel::Request::Kind::OpenMaterial) {
-        report_visibly(open_material(wanted->file));
-    } else if (wanted->kind == FilesPanel::Request::Kind::OpenScene) {
-        request([this, file = wanted->file] { report(open_scene(file)); });
-    } else if (const auto inner = project_->inner_path(wanted->file)) {
-        project::Project changed = *project_;
-        Status status = changed.set_start_scene(*inner);
-        if (status) {
-            status = changed.save();
-        }
-        report(status);
-        if (status) {
-            project_ = std::move(changed);
-        }
+    if (const auto wanted =
+            files_.draw(project(), document_.scene(), *previews_, assets_ ? &*assets_ : nullptr)) {
+        report_visibly(do_with_files(*wanted));
     }
 }
 
@@ -1558,6 +1928,10 @@ std::filesystem::path Studio::Impl::suggested_path() const {
 }
 
 void Studio::Impl::save() {
+    if (editing_effect()) {
+        report_visibly(save_effect_file());
+        return;
+    }
     if (document_.path().empty()) {
         save_as();
     } else {
@@ -1586,7 +1960,7 @@ bool Studio::Impl::handle_shortcuts() {
         return false;
     }
     if (viewport_.modeling() && !player_ && viewport_.tool_running()) {
-        viewport_.modeling_keys(document_); // Everything belongs to the tool.
+        viewport_.modeling_keys(doc()); // Everything belongs to the tool.
         return false;
     }
     // Text fields handle Ctrl+Z and the like themselves while they are being edited.
@@ -1625,53 +1999,55 @@ bool Studio::Impl::handle_shortcuts() {
         return false;
     }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_Repeat)) {
-        document_.undo();
+        doc().undo();
     }
     if (pressed(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_Repeat) ||
         pressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_Repeat)) {
-        document_.redo();
+        doc().redo();
     }
     const bool modeling = viewport_.modeling();
-    if (!modeling && pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
+    // In the panel with the files, some keys mean those.
+    const bool for_files = files_.focused();
+    if (!modeling && !for_files && pressed(ImGuiMod_Ctrl | ImGuiKey_D)) {
         duplicate_selected();
     }
     // Keys without Ctrl must not act while the user types text or numbers.
     const bool typing = ImGui::GetIO().WantTextInput;
     // Claimed, or else it would also jump from button to button.
     if (!typing && pressed(ImGuiKey_Tab, ImGuiInputFlags_RouteOverFocused)) {
-        viewport_.toggle_modeling(document_);
+        viewport_.toggle_modeling(doc());
         return true;
     }
     if (modeling) {
         if (!typing) {
-            viewport_.modeling_keys(document_);
+            viewport_.modeling_keys(doc());
         }
         return !typing;
     }
     if (!typing && !ImGui::IsAnyItemActive()) {
         const bool rigging = workspace_ == Workspace::Rigging;
         if (rigging) {
-            viewport_.rig_keys(document_);
+            viewport_.rig_keys(doc());
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !for_files) {
             if (rigging && !timeline_.focused() && viewport_.rig().bone().valid()) {
-                viewport_.tell(viewport_.rig().remove_bone(document_)); // And not all below it.
+                viewport_.tell(viewport_.rig().remove_bone(doc())); // And not all below it.
             } else if (timeline_.focused()) {
-                timeline_.delete_selected_keys(document_);
+                timeline_.delete_selected_keys(doc());
             } else {
                 delete_selected();
             }
         }
         if (!ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K, false)) {
-            report(document_.add_keys(document_.selected(),
-                                      {scene::all_channels.begin(), scene::all_channels.end()}));
+            report(doc().add_keys(doc().selected(),
+                                  {scene::all_channels.begin(), scene::all_channels.end()}));
         }
         // With the keyboard cursor on a button, Space presses that.
         if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !ImGui::GetIO().NavVisible) {
-            timeline_.toggle_preview(document_);
+            timeline_.toggle_preview(doc());
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
-            hierarchy_.start_renaming(document_);
+        if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && !for_files) {
+            hierarchy_.start_renaming(doc());
         }
         for (const auto& [key, tool] :
              {std::pair{ImGuiKey_1, Tool::Select}, std::pair{ImGuiKey_2, Tool::Move},
@@ -1682,9 +2058,9 @@ bool Studio::Impl::handle_shortcuts() {
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
             if (workspace_ == Workspace::Rigging) {
-                viewport_.frame_rig(document_);
+                viewport_.frame_rig(doc());
             }
-            viewport_.focus_on(document_, document_.selection());
+            viewport_.focus_on(doc(), doc().selection());
         }
     }
     return !typing;
@@ -1737,17 +2113,17 @@ void Studio::Impl::draw_menu() {
                 std::string(verb) + (label.empty() ? "" : " " + label) + "###" + verb;
             return ImGui::MenuItem(text.c_str(), shortcut, false, enabled && !label.empty());
         };
-        if (history_item("Undo", document_.undo_label(), "Ctrl+Z")) {
-            document_.undo();
+        if (history_item("Undo", doc().undo_label(), "Ctrl+Z")) {
+            doc().undo();
         }
-        if (history_item("Redo", document_.redo_label(), "Ctrl+Y")) {
-            document_.redo();
+        if (history_item("Redo", doc().redo_label(), "Ctrl+Y")) {
+            doc().redo();
         }
         ImGui::Separator();
         const bool selected =
-            !player_ && workspace_ != Workspace::Materials && document_.selection().valid();
+            !player_ && workspace_ != Workspace::Materials && doc().selection().valid();
         if (ImGui::MenuItem("Rename", "F2", false, selected)) {
-            hierarchy_.start_renaming(document_);
+            hierarchy_.start_renaming(doc());
         }
         if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, selected)) {
             duplicate_selected();
@@ -1757,13 +2133,13 @@ void Studio::Impl::draw_menu() {
         }
         ImGui::Separator();
         if (ImGui::MenuItem("Model the shape", "Tab", viewport_.modeling(), selected)) {
-            viewport_.toggle_modeling(document_);
+            viewport_.toggle_modeling(doc());
         }
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Create", !player_)) {
         if (auto chosen = draw_create_items()) {
-            editor::create(document_, std::move(*chosen), {});
+            editor::create(doc(), std::move(*chosen), {});
         }
         ImGui::Separator();
         if (ImGui::MenuItem((std::string(icon::import) + "   Import model...").c_str(), nullptr,
@@ -1773,8 +2149,8 @@ void Studio::Impl::draw_menu() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("View")) {
-        if (ImGui::MenuItem("Focus on selection", "F", false, document_.selection().valid())) {
-            viewport_.focus_on(document_, document_.selection());
+        if (ImGui::MenuItem("Focus on selection", "F", false, doc().selection().valid())) {
+            viewport_.focus_on(doc(), doc().selection());
         }
         ImGui::MenuItem("Ground grid", nullptr, &viewport_.show_grid);
         ImGui::MenuItem("Sky, clouds and fog", nullptr, &viewport_.show_sky);
@@ -1784,7 +2160,7 @@ void Studio::Impl::draw_menu() {
         }
         ImGui::MenuItem("Move in even steps", nullptr, &viewport_.snap);
         if (ImGui::MenuItem("Preview animation", "Space", timeline_.previewing(), !player_)) {
-            timeline_.toggle_preview(document_);
+            timeline_.toggle_preview(doc());
         }
         ImGui::MenuItem("Speed in the viewport", nullptr, &show_statistics_);
         if (ImGui::MenuItem("Performance", "F8")) {
@@ -1833,6 +2209,11 @@ void Studio::Impl::draw_layout() {
             ImGuiID lower = right;
             const ImGuiID upper =
                 ImGui::DockBuilderSplitNode(lower, ImGuiDir_Up, 0.36F, nullptr, &lower);
+            if (workspace_ == Effects) { // What an effect is made of, beside how it looks.
+                const ImGuiID system =
+                    ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.52F, nullptr, &centre);
+                ImGui::DockBuilderDockWindow("System", system);
+            }
             ImGui::DockBuilderDockWindow("Hierarchy", upper);
             ImGui::DockBuilderDockWindow("Inspector", lower);
         }
@@ -1848,11 +2229,6 @@ void Studio::Impl::draw_layout() {
                                                          : 0.25F;
             ImGuiID bottom =
                 ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, height, nullptr, &centre);
-            if (workspace_ == Effects) { // What there is, beside what the chosen one is made of.
-                const ImGuiID beside =
-                    ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.46F, nullptr, &bottom);
-                ImGui::DockBuilderDockWindow("Emitters", beside);
-            }
             if (workspace_ == Scene) {
                 for (const char* panel : {"Project", "Timeline", "Console", "Performance"}) {
                     ImGui::DockBuilderDockWindow(panel, bottom);
@@ -1860,6 +2236,7 @@ void Studio::Impl::draw_layout() {
             } else {
                 if (workspace_ == Effects) {
                     ImGui::DockBuilderDockWindow("Nex Particles", bottom);
+                    ImGui::DockBuilderDockWindow("Project", bottom);
                 }
                 ImGui::DockBuilderDockWindow("Timeline", bottom);
             }
@@ -1964,6 +2341,7 @@ Result<ray::FrameInput> Studio::frame(ray::Extent extent, float seconds) {
     return impl_->frame(extent, seconds);
 }
 Document& Studio::document() { return impl_->document(); }
+Document& Studio::edited_document() { return impl_->edited_document(); }
 Status Studio::open(const std::filesystem::path& path) { return impl_->open(path); }
 std::string Studio::title() const { return impl_->title(); }
 bool Studio::should_close() const { return impl_->should_close(); }

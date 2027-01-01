@@ -25,6 +25,8 @@ inline constexpr int asset_format_version = 1;
 
 /// The same for a material made of nodes.
 [[nodiscard]] bool is_material_file(const std::filesystem::path& path);
+/// The same for an effect of particles.
+[[nodiscard]] bool is_effect_file(const std::filesystem::path& path);
 
 /// Knows which file has which AssetId, so that scenes still find files that were moved or
 /// renamed.
@@ -50,9 +52,10 @@ class AssetLibrary {
     /// The same for materials.
     [[nodiscard]] const std::set<std::filesystem::path>& materials() const { return materials_; }
 
-    /// Copies a file into the project's assets folder. Adds a number to the name if it is
-    /// taken. Returns the copy.
-    [[nodiscard]] Result<std::filesystem::path> import(const std::filesystem::path& file);
+    /// Copies a file into a folder of the project, or into "assets" if it is empty. Adds a number
+    /// to the name if it is taken. Returns the copy.
+    [[nodiscard]] Result<std::filesystem::path> import(const std::filesystem::path& file,
+                                                       const std::filesystem::path& folder = {});
 
   private:
     /// Tells contents apart. Not safe against somebody who wants two files to look the same,

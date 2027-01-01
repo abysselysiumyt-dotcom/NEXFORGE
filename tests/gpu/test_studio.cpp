@@ -1063,57 +1063,248 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     session.press({Key::Enter});
     CHECK(session.document().can_undo());
     CHECK(session.entity_count() == entities);
-    CHECK(std::filesystem::exists(folder.path / "layout-effects-2.ini"));
+    CHECK(std::filesystem::exists(folder.path / "layout-effects-3.ini"));
     check_no_validation_messages(*session.renderer);
 }
 
-TEST_CASE("An effect of one's own is built, kept as a template, and used again") {
-    const TemporaryFolder folder("nexforge_own_effect");
-    REQUIRE(project::Project::create(folder.path / "Game", "Game").ok());
-    Session session;
-    REQUIRE(session.studio->open(folder.path / "Game").ok());
-    const auto click = [&](float x, float y) {
-        session.studio->on_event(platform::MouseMoved{x, y});
+namespace {
+
+/// Moves and clicks with time for the interface in between.
+struct Mouse {
+    Session& session;
+
+    void move(Vec2 to) {
+        session.studio->on_event(platform::MouseMoved{to.x, to.y});
         session.frames(2);
-        for (const bool pressed : {true, false}) {
-            session.studio->on_event(
-                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
-            session.frames(1);
+    }
+    void button(bool pressed, platform::MouseButton which = platform::MouseButton::Left) {
+        session.studio->on_event(platform::MouseButtonChanged{which, pressed});
+        session.frames(1);
+    }
+    void click(float x, float y, platform::MouseButton which = platform::MouseButton::Left) {
+        move({x, y});
+        button(true, which);
+        button(false, which);
+        session.frames(4);
+    }
+    void twice(float x, float y) {
+        move({x, y});
+        for (int i = 0; i < 2; ++i) {
+            button(true);
+            button(false);
         }
         session.frames(4);
-    };
-    const scene::Scene& scene = session.document().scene();
-    const std::size_t entities = scene.size();
-    click(743.0F, 18.0F); // Effects.
-    click(60.0F, 593.0F); // New effect.
-    REQUIRE(scene.size() == entities + 2);
-    const scene::EntityId effect = session.document().selection();
-    CHECK(scene.name(scene.find(effect)) == "New Effect");
-    // Something that shows later whether it is really this one.
-    const auto emitter = scene::emitters_in(scene, scene.find(effect)).front();
-    scene::Components components = scene.components(emitter);
-    components.particles->rate = 123.0F;
-    REQUIRE(session.document().set_components(scene.id(emitter), components).ok());
+    }
+    void drag(Vec2 from, Vec2 to) {
+        move(from);
+        button(true);
+        move({from.x + 9.0F, from.y});
+        move({(from.x + to.x) * 0.5F, (from.y + to.y) * 0.5F});
+        move(to);
+        move({to.x + 1.0F, to.y});
+        button(false);
+        session.frames(4);
+    }
+};
 
-    click(200.0F, 593.0F); // Save as template.
-    session.type("Star dust");
-    session.press({Key::Enter});
-    const auto file = folder.path / "Game" / "effects" / "Star dust.nfeffect";
+const scene::ParticlesComponent& first_emitter(const scene::Scene& scene) {
+    return *scene.components(scene::emitters_in(scene, scene.children({}).front()).front())
+                .particles;
+}
+
+} // namespace
+
+TEST_CASE("An effect is a file that is edited in its tab, and scenes follow it") {
+    const TemporaryFolder folder("nexforge_own_effect");
+    REQUIRE(project::Project::create(folder.path / "Game", "Game").ok());
+    REQUIRE(editor::Document().save(folder.path / "Game" / "scenes" / "main.nfscene").ok());
+    Session session;
+    REQUIRE(session.studio->open(folder.path / "Game").ok());
+    Mouse mouse{session};
+    const std::size_t entities = session.document().scene().size();
+    mouse.click(743.0F, 18.0F); // Effects.
+    mouse.click(60.0F, 597.0F); // New effect.
+    const auto file = folder.path / "Game" / "effects" / "New effect.nfeffect";
     REQUIRE(std::filesystem::exists(file));
+    REQUIRE(&session.studio->edited_document() != &session.document());
+    CHECK(session.document().scene().size() == entities);
+    CHECK(session.studio->animating());
 
+    // Everything stays below one entity, which cannot be deleted.
+    editor::Document& effect = session.studio->edited_document();
+    const scene::EntityId root = effect.scene().id(effect.scene().children({}).front());
+    CHECK_FALSE(effect.destroy(root).ok());
+    CHECK(effect.scene().children({}).size() == 1);
+    const std::size_t parts = effect.scene().size();
+    effect.create_effect(scene::Effect::Fireworks, {0.0F, 1.0F, 0.0F});
+    CHECK(effect.scene().children({}).size() == 1);
+    session.press({Key::LeftControl, Key::Z}); // The keys mean the effect now.
+    CHECK(effect.scene().size() == parts);
+    CHECK(session.document().scene().size() == entities);
+
+    // It is saved by itself after a moment.
+    const auto emitter = scene::emitters_in(effect.scene(), effect.scene().find(root)).front();
+    scene::Components components = effect.scene().components(emitter);
+    components.particles->find(scene::ModuleType::SpawnRate)->inputs[0].value = {123, 123, 123};
+    REQUIRE(effect.set_components(effect.scene().id(emitter), components).ok());
+    session.frames(60);
+    const auto saved = scene::load_scene(file);
+    REQUIRE(saved.ok());
+    CHECK(first_emitter(saved.value()).number(scene::ModuleType::SpawnRate, 0) == 123.0F);
+
+    // Back in the scene, it is added as a reference.
+    mouse.click(290.0F, 18.0F);
+    REQUIRE(&session.studio->edited_document() == &session.document());
+    const float tile = std::filesystem::exists(folder.path / "Game" / "assets") ? 370.0F : 260.0F;
+    mouse.twice(tile, 690.0F); // The folder "effects", which comes after "assets".
     session.frames(8);
-    click(60.0F, 690.0F); // One's own come first.
-    REQUIRE(scene.size() == entities + 4);
-    const scene::Entity copy = scene.find(session.document().selection());
-    CHECK(scene.id(copy) != effect);
-    CHECK(scene.name(copy) == "Star dust");
-    CHECK(scene.components(scene::emitters_in(scene, copy).front()).particles->rate == 123.0F);
+    mouse.drag({260.0F, 690.0F}, {500.0F, 400.0F});
+    const scene::Scene& scene = session.document().scene();
+    REQUIRE(scene.size() == entities + 1);
+    const scene::Entity used = scene.find(session.document().selection());
+    CHECK(scene.name(used) == "New effect");
+    REQUIRE(scene.components(used).effect.has_value());
+    const auto particles = [&] {
+        const auto input = session.studio->frame(session.extent, 0.1F);
+        REQUIRE(input.ok());
+        return input.value().offscreen_views[0].particles.size();
+    };
+    CHECK(particles() == 1);
+
+    // What changes in the file changes in the scene.
+    scene::Scene changed = saved.value();
+    const auto lamp = changed.create("Second", changed.children({}).front());
+    scene::Components more;
+    more.particles.emplace();
+    REQUIRE(changed.set_components(lamp, more).ok());
+    REQUIRE(scene::save_scene(changed, file).ok());
+    session.frames(150);
+    CHECK(particles() == 2);
 
     // A damaged file is a message, and nothing else.
     REQUIRE(write_file_atomic(file, "{").ok());
-    session.frames(70);
-    click(60.0F, 690.0F);
-    CHECK(scene.size() == entities + 4);
+    session.frames(150);
+    CHECK(particles() == 0);
+    CHECK(scene.size() == entities + 1);
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Modules are switched off, chosen and added with the mouse") {
+    Session session;
+    Mouse mouse{session};
+    const scene::EntityId fire =
+        session.document().create_effect(scene::Effect::Sparks, {0.0F, 1.0F, 0.0F});
+    const scene::Scene& scene = session.document().scene();
+    const auto emitter = scene::emitters_in(scene, scene.find(fire)).front();
+    session.document().select(scene.id(emitter));
+    mouse.click(743.0F, 18.0F); // Effects.
+    session.frames(6);
+    const auto modules = [&] { return scene.components(emitter).particles->modules; };
+    const auto before = modules();
+
+    // The emitter is the first card of the system, and its modules are rows in it. Which row is
+    // where depends on the size of the text, so this looks for it.
+    std::optional<float> row;
+    for (float y = 250.0F; y < 420.0F && !row; y += 6.0F) {
+        mouse.click(503.0F, y);
+        if (modules() != before) {
+            row = y;
+        }
+    }
+    REQUIRE(row);
+    const auto now = modules();
+    REQUIRE(now.size() == before.size());
+    int off = 0;
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        off += now[i].enabled != before[i].enabled ? 1 : 0;
+    }
+    CHECK(off == 1);
+    session.press({Key::LeftControl, Key::Z});
+    CHECK(modules() == before);
+
+    // Every button of every group opens its menu without harm.
+    for (float y = 230.0F; y < 700.0F; y += 23.0F) {
+        mouse.click(688.0F, y);
+        session.press({Key::Escape});
+    }
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Files of a project are made, named, copied, moved and deleted") {
+    const TemporaryFolder temporary("nexforge_files_panel");
+    const auto folder = temporary.path / "Game";
+    REQUIRE(project::Project::create(folder, "Game").ok());
+    REQUIRE(editor::Document().save(folder / "scenes" / "main.nfscene").ok());
+    Session session;
+    REQUIRE(session.studio->open(folder).ok());
+    session.frames(3);
+    Mouse mouse{session};
+    const auto exists = [&](const char* name) { return std::filesystem::exists(folder / name); };
+
+    // The button "New" and the first line of its menu. The name can be typed right away.
+    mouse.click(44.0F, 631.0F);
+    mouse.click(90.0F, 655.0F);
+    session.type("Looks");
+    session.press({Key::Enter});
+    REQUIRE(exists("Looks"));
+    CHECK_FALSE(exists("New folder"));
+
+    // A right click between the files has the same menu.
+    mouse.click(600.0F, 765.0F, platform::MouseButton::Right);
+    session.frames(3);
+    session.press({Key::Escape});
+
+    mouse.click(44.0F, 631.0F);
+    mouse.click(90.0F, 685.0F); // Material.
+    session.type("Rock");
+    session.press({Key::Enter});
+    REQUIRE(exists("Rock.nfmaterial"));
+
+    // It is selected, so the keys mean it and not the scene.
+    session.press({Key::LeftControl, Key::D});
+    CHECK(exists("Rock 2.nfmaterial"));
+    session.press({Key::F2});
+    session.type("Stone");
+    session.press({Key::Enter});
+    REQUIRE(exists("Stone.nfmaterial"));
+    CHECK_FALSE(exists("Rock 2.nfmaterial"));
+    session.press({Key::F2});
+    session.type("Nonsense");
+    session.press({Key::Escape}); // Keeps the old name.
+    CHECK(exists("Stone.nfmaterial"));
+    session.press({Key::Delete});
+    CHECK(exists("Stone.nfmaterial")); // Not without asking.
+    session.press({Key::Enter});
+    CHECK_FALSE(exists("Stone.nfmaterial"));
+    CHECK(exists(".trash/Stone.nfmaterial"));
+    CHECK(session.entity_count() == 2);
+
+    // The start scene and the open one are not deleted, but moving them is fine.
+    REQUIRE(std::filesystem::exists(session.document().path()));
+    bool opened = false;
+    for (float x = 260.0F; x < 900.0F && !opened; x += 40.0F) {
+        mouse.click(x, 690.0F);
+        session.press({Key::F2});
+        session.type("Levels");
+        session.press({Key::Enter});
+        opened = exists("Levels/main.nfscene");
+        if (!opened && exists("Levels")) { // Another folder. Its name goes back.
+            std::filesystem::rename(folder / "Levels", folder / "Other");
+            session.frames(70);
+        } else if (!opened && exists("Levels.nfmaterial")) {
+            std::filesystem::rename(folder / "Levels.nfmaterial", folder / "Else.nfmaterial");
+            session.frames(70);
+        }
+    }
+    REQUIRE(opened);
+    CHECK(session.document().path() == folder / "Levels" / "main.nfscene");
+    REQUIRE(session.studio->project() != nullptr);
+    CHECK(session.studio->project()->start_scene() == "Levels/main.nfscene");
+    session.press({Key::Delete});
+    session.press({Key::Enter});
+    CHECK(exists("Levels/main.nfscene"));
+    REQUIRE(session.studio->open(folder).ok());
+    CHECK(session.entity_count() == 2);
     check_no_validation_messages(*session.renderer);
 }
 

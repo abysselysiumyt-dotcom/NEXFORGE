@@ -16,6 +16,9 @@ Ball transformed(const Ball& ball, const Mat4& matrix) {
 }
 
 bool in_view(const Mat4& m, const Ball& ball) {
+    if (std::isinf(ball.radius)) {
+        return true; // And not the result of 0 times infinity.
+    }
     // The GPU keeps points with -w <= x <= w, -w <= y <= w and 0 <= z <= w. Each of these is a
     // plane in the world.
     const auto row = [&m](std::size_t i) {

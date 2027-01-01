@@ -51,7 +51,7 @@ const char* icon_of(const scene::Components& components) {
     if (components.water) {
         return icon::water;
     }
-    if (components.particles) {
+    if (components.particles || components.effect) {
         return icon::fire;
     }
     if (components.shape) {
@@ -118,6 +118,12 @@ const char* icon_of(scene::Effect effect) {
         return icon::magic_dust;
     case Fireflies:
         return icon::flies;
+    case Fireworks:
+        return icon::fireworks;
+    case Tornado:
+        return icon::tornado;
+    case Portal:
+        return icon::ring;
     }
     return icon::fire;
 }

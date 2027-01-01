@@ -30,9 +30,10 @@ of step 12. The founder then put a new look and effects first.
 - Physics: fixed and moving objects, with Play, Pause, Step and Stop.
 - A Performance panel: where the time of a frame goes on the CPU and the GPU, and a speed test
   whose result can be copied.
-- The Nex Particle System, with nine templates such as fire, explosion and rain. Effects of one's own
-  from any number of emitters, with pictures of one's own, kept as templates in the project. The
-  tiles show what each effect looks like.
+- The Nex Particle System, with twelve templates such as fire, explosion and fireworks. Effects are files with
+  any number of emitters, each a stack of modules with curves, gradients and formulas, as in Niagara.
+  Scenes refer to them. The tiles show what each effect looks like.
+- A Project panel that makes, renames, duplicates, moves and deletes folders, materials, effects and scenes.
 - Materials made of connected nodes, for shapes and models: almost 90 kinds of nodes, six blend modes
   from solid to glass, eight shading models, refraction, moving surfaces, pictures, patterns, a live preview, templates, and files in the project that several objects share.
 - Rigging of shapes and imported models: ready-made skeletons for people, animals and chains, joints to
@@ -52,6 +53,11 @@ Everything else. In particular: reflections of other objects anywhere but in wat
 poured, skeletons from imported files, scripting and plugins.
 
 ## Sessions
+
+**2027-01-01, twentieth.** Particles made of modules, effects as files, and a Project panel that makes and
+sorts files. Operating the real program found that the first picture of an effect took half a minute
+with the software renderer, because the compiler had copied one large function many times, and
+that rising smoke stuck to the ground.
 
 **2027-01-01, nineteenth.** Water. The founder's PC has an NVIDIA RTX 3060. Pictures of the first version
 showed what no test had: seas like a comb, holes at the edge of a lake, ghosts of objects beside

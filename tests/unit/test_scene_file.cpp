@@ -232,17 +232,34 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     all.sky = SkyComponent{1.25F, 0.5F};
     all.clouds = CloudsComponent{0.3F, 1.5F, 800.0F, 900.0F, 7.0F, -30.0F, 0.25F};
     all.fog = FogComponent{{0.25F, 0.5F, 1.0F}, 0.02F, 12.0F};
-    all.particles.emplace().look = ParticlesComponent::Look::Spark;
-    all.particles->repeat = false;
-    all.particles->ground = true;
+    // One of each module, with each kind of value.
+    all.particles.emplace().modules.clear();
     all.particles->enabled = false;
-    all.particles->picture = AssetId{3, 4};
-    all.particles->area = {1, 2, 3};
-    for (const ParticleNumber& number : particle_numbers()) { // Each another value.
-        (*all.particles).*number.value =
-            number.high * static_cast<float>(&number - particle_numbers().data() + 1) / 64.0F;
+    for (const ModuleInfo& info : module_catalogue()) {
+        ParticleModule module = make_module(info.type);
+        module.enabled = info.type != ModuleType::Drag;
+        module.choice = static_cast<std::uint8_t>(info.choices.empty() ? 0 : 1);
+        for (std::size_t i = 0; i < info.inputs.size(); ++i) {
+            const InputInfo& input = info.inputs[i];
+            const Vec3 usual = input.usual;
+            if (input.fixed) {
+                continue;
+            }
+            if (i % 3 == 0) {
+                module.inputs[i] = ModuleValue::from({{0.0F, usual}, {0.25F, usual}}, true);
+            } else if (i % 3 == 1) {
+                module.inputs[i] = ModuleValue::random(usual, usual);
+            } else {
+                module.inputs[i] = {};
+                module.inputs[i].mode = ModuleValue::Mode::Formula;
+                module.inputs[i].formula = "age * 2 + 1";
+            }
+        }
+        all.particles->modules.push_back(module);
     }
-    all.particles->colour_middle = {0.125F, 0.25F, 0.5F};
+    all.particles->find(ModuleType::Sprite)->picture = AssetId{3, 4};
+    all.particles->find(ModuleType::SpawnFromOther)->source = "Rocket \"1\"";
+    all.effect = EffectComponent{AssetId{9, 10}};
     all.water.emplace().endless = true;
     all.water->ripples = false;
     all.water->colour = {0.5F, 0.25F, 0.125F};
@@ -278,7 +295,7 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "fog": {"height": 0})", "entities[0]"},
           std::pair{R"(, "fog": {"density": "much"})", "fog.density"},
           std::pair{R"(, "particles": {"rate": 1})", "particles.type"},
-          std::pair{R"(, "particles": {"type": "glow", "rate": -1})", "entities[0]"},
+          std::pair{R"(, "particles": {"type": "glow", "rate": -1})", "particles.rate"},
           std::pair{R"(, "particles": {"type": "glow", "size": 1})", "size"},
           std::pair{R"(, "particles": {"type": "glow", "drag": []})", "particles.drag"},
           std::pair{R"(, "particles": {"type": "glow", "colour_end": [1]})",
@@ -288,11 +305,28 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "particles": {"type": "picture", "columns": 0})", "entities[0]"},
           std::pair{R"(, "particles": {"type": "glow", "enabled": 1})", "particles.enabled"},
           std::pair{R"(, "particles": 7)", "particles"},
+          std::pair{R"(, "particles": {"modules": 7})", "particles.modules"},
+          std::pair{R"(, "particles": {"modules": [{"type": "x"}]})", "modules[0].type"},
+          std::pair{R"(, "particles": {"modules": [7]})", "modules[0].type"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "x": 1}]})", "\"x\""},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "drag": -1}]})", "entities[0]"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "drag": [1]}]})", "drag"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "drag": {"curve": []}}]})",
+                    "drag.curve"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "drag": {"random": 1}}]})",
+                    "drag.random"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag", "drag": {"formula": "1+"}}]})",
+                    "entities[0]"},
+          std::pair{R"(, "particles": {"modules": [{"type": "sprite", "choice": "x"}]})",
+                    "modules[0].choice"},
+          std::pair{R"(, "particles": {"modules": [{"type": "drag"}, {"type": "spawn_rate"}]})",
+                    "entities[0]"},
           std::pair{R"(, "water": {"clarity": 0})", "entities[0]"},
           std::pair{R"(, "water": {"colour": [0, -1, 0]})", "entities[0]"},
           std::pair{R"(, "water": {"endless": 1})", "water.endless"},
           std::pair{R"(, "water": {"wet": true})", "wet"},
           std::pair{R"(, "water": 7)", "water"},
+          std::pair{R"(, "effect": "fire")", "effect"},
           std::pair{R"(, "light": 4)", "light"},
           std::pair{R"(, "model": "rock.glb")", "model"}}) {
         CAPTURE(field);
@@ -431,12 +465,14 @@ TEST_CASE("Every effect survives saving and loading, and files of version 8 stay
     old.value().visit([&](Entity entity, const Mat4&) {
         if (const auto& particles = old.value().components(entity).particles) {
             ++smoke;
-            CHECK(particles->look == ParticlesComponent::Look::Smoke);
-            CHECK(particles->rate == 25.0F);
-            CHECK(particles->gravity == -0.5F);
-            CHECK(particles->colour_end == Vec3{0.25F, 0.5F, 0.75F});
-            CHECK_FALSE(particles->repeat);
-            CHECK(particles->drag == ParticlesComponent{}.drag); // Left out.
+            using T = ModuleType;
+            CHECK(particles->find(T::Sprite)->choice == 1); // Smoke.
+            CHECK(particles->number(T::SpawnRate, 0) == 25.0F);
+            CHECK(particles->number(T::Gravity, 0) == -0.5F);
+            CHECK(particles->find(T::ColourOverLife)->inputs[0].at(1.0F) ==
+                  Vec3{0.25F, 0.5F, 0.75F});
+            CHECK(particles->find(T::EmitterState)->choice == 1); // Once.
+            CHECK(particles->find(T::Drag) == nullptr);           // Left out.
         }
     });
     CHECK(smoke == 1);
@@ -451,11 +487,13 @@ TEST_CASE("Files of version 9 stay readable") {
     const auto emitters = emitters_in(old.value(), root);
     REQUIRE(emitters.size() == 1);
     const ParticlesComponent particles = *old.value().components(emitters[0]).particles;
-    CHECK(particles.look == ParticlesComponent::Look::Picture);
-    CHECK(particles.picture.has_value());
-    CHECK(particles.columns == 4.0F);
-    CHECK(particles.rows == 2.0F);
-    CHECK(particles.spin == 90.0F);
+    using T = ModuleType;
+    const ParticleModule& sprite = *particles.find(T::Sprite);
+    CHECK(sprite.choice == 5); // Picture.
+    CHECK(sprite.picture.has_value());
+    CHECK(sprite.inputs[3].value.x == 4.0F); // Columns.
+    CHECK(sprite.inputs[4].value.x == 2.0F);
+    CHECK(particles.find(T::Spin)->inputs[0].other.x == 90.0F);
     CHECK_FALSE(particles.enabled);
 }
 

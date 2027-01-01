@@ -214,6 +214,7 @@ Result<EntityId> Document::create(std::string name, std::optional<scene::ShapeCo
 
 Result<EntityId> Document::create(std::string name, const scene::Components& components,
                                   EntityId parent, const scene::Transform& local) {
+    parent = home(parent);
     Entity parent_entity;
     if (parent.valid()) {
         const auto found = find(parent);
@@ -237,11 +238,7 @@ Result<EntityId> Document::create(std::string name, const scene::Components& com
 
 EntityId Document::create_sky() {
     scene::Scene made;
-    Subtree subtree = Subtree::copy_from(made, scene::add_sky(made));
-    subtree.set_index(scene_.children({}).size());
-    const EntityId id = subtree.root();
-    execute(make_create_command("Create Sky", std::move(subtree)));
-    return id;
+    return add(Subtree::copy_from(made, scene::add_sky(made)), "Sky", {});
 }
 
 EntityId Document::create_effect(scene::Effect effect, Vec3 place) {
@@ -261,11 +258,31 @@ EntityId Document::insert(const scene::Scene& from, Vec3 place) {
     const Entity root = from.children({}).front();
     Subtree subtree = Subtree::copy_from(from, root);
     subtree.renew_ids();
+    return add(std::move(subtree), from.name(root), place);
+}
+
+EntityId Document::add(Subtree subtree, const std::string& name, Vec3 place) {
+    const Entity parent = scene_.find(root_);
+    if (parent != Entity{}) {
+        if (const auto inside = affine_inverse(scene_.world_matrix(parent))) {
+            place = transform_point(*inside, place);
+        }
+    }
     subtree.place_at(place);
-    subtree.set_index(scene_.children({}).size());
+    subtree.set_parent(parent == Entity{} ? EntityId{} : root_);
+    subtree.set_index(scene_.children(parent).size());
     const EntityId id = subtree.root();
-    execute(make_create_command("Create " + from.name(root), std::move(subtree)));
+    execute(make_create_command("Create " + name, std::move(subtree)));
     return id;
+}
+
+Status Document::refuse_root(const std::vector<EntityId>& ids) const {
+    if (root_.valid() && std::ranges::find(ids, root_) != ids.end()) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "'{}' is the whole effect. Delete or copy its file instead",
+                          scene_.name(scene_.find(root_)));
+    }
+    return {};
 }
 
 Result<scene::Scene> Document::extract(EntityId id) const {
@@ -282,6 +299,7 @@ Result<scene::Scene> Document::extract(EntityId id) const {
 }
 
 Result<EntityId> Document::duplicate(EntityId id) {
+    NF_RETURN_IF_ERROR(refuse_root({id}));
     const auto entity = find(id);
     if (!entity) {
         return entity.error();
@@ -295,6 +313,7 @@ Result<EntityId> Document::duplicate(EntityId id) {
 }
 
 Status Document::destroy(EntityId id) {
+    NF_RETURN_IF_ERROR(refuse_root({id}));
     const auto entity = find(id);
     if (!entity) {
         return entity.error();
@@ -310,8 +329,34 @@ Status Document::rename(EntityId id, std::string name) {
         return entity.error();
     }
     const std::string before = scene_.name(entity.value());
-    if (name != before) {
-        execute(make_rename_command("Rename " + before, id, before, std::move(name)));
+    if (name == before) {
+        return {};
+    }
+    const std::string label = "Rename " + before;
+    std::vector<std::unique_ptr<Command>> commands;
+    commands.push_back(make_rename_command(label, id, before, name));
+    // Emitters that begin at the particles of this one know it by its name.
+    for (const Entity other : scene_.children(scene_.parent(entity.value()))) {
+        EntityState state{scene_.components(other), scene_.local(other)};
+        if (!state.components.particles || !scene_.components(entity.value()).particles) {
+            continue;
+        }
+        for (scene::ParticleModule& module : state.components.particles->modules) {
+            if (module.type == scene::ModuleType::SpawnFromOther && module.source == before) {
+                module.source = name;
+            }
+        }
+        EntityState old{scene_.components(other), scene_.local(other)};
+        if (state != old) {
+            commands.push_back(
+                make_state_command("", scene_.id(other), std::move(old), std::move(state)));
+        }
+    }
+    if (commands.size() == 1) {
+        execute(std::move(commands.front()));
+    } else {
+        execute(make_group_command(label, std::move(commands)));
+        select(id);
     }
     return {};
 }
@@ -408,6 +453,7 @@ Status Document::apply(const SceneEdit& edit, const std::string& label) {
         }
     };
     const auto make = [&]() -> Status {
+        NF_RETURN_IF_ERROR(refuse_root(edit.destroy));
         for (const EntityId id : edit.destroy) {
             const auto entity = find(id);
             if (!entity) {
@@ -425,8 +471,9 @@ Status Document::apply(const SceneEdit& edit, const std::string& label) {
             if (!item.id.valid() || scene_.find(item.id) != Entity{} || !item.local.valid()) {
                 return make_error(ErrorCode::InvalidArgument, "'{}' cannot be created", item.name);
             }
-            Subtree subtree = Subtree::single(item.name, item.local, item.components, item.parent,
-                                              std::numeric_limits<std::size_t>::max());
+            Subtree subtree =
+                Subtree::single(item.name, item.local, item.components, home(item.parent),
+                                std::numeric_limits<std::size_t>::max());
             subtree.set_root(item.id);
             add(make_create_command("", std::move(subtree)));
         }
@@ -483,6 +530,7 @@ Status Document::set_timeline(const scene::Timeline& timeline) {
 }
 
 Status Document::destroy_selected() {
+    NF_RETURN_IF_ERROR(refuse_root(selected_));
     std::vector<std::unique_ptr<Command>> commands;
     std::string name;
     // Each subtree remembers its place among its siblings. So they have to be copied one
@@ -506,6 +554,7 @@ Status Document::destroy_selected() {
 }
 
 Status Document::duplicate_selected() {
+    NF_RETURN_IF_ERROR(refuse_root(selected_));
     if (const auto roots = selected_roots(); roots.size() == 1) {
         const auto copy = duplicate(roots.front()); // This puts it next to the original.
         return copy ? Status() : copy.error();
@@ -561,6 +610,7 @@ Status Document::set_components(EntityId id, const scene::Components& components
                            : components.clouds != before.clouds       ? "clouds"
                            : components.fog != before.fog             ? "fog"
                            : components.particles != before.particles ? "particles"
+                           : components.effect != before.effect       ? "effect"
                            : components.water != before.water         ? "water"
                            : components.bone != before.bone           ? "bone"
                            : components.skin != before.skin           ? "weights"
@@ -599,6 +649,7 @@ Status Document::set_mesh(EntityId id, scene::MeshRef mesh, const std::string& l
 }
 
 Status Document::reparent(EntityId id, EntityId parent) {
+    parent = id == root_ ? parent : home(parent);
     const auto entity = find(id);
     if (!entity) {
         return entity.error();

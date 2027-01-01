@@ -11,6 +11,10 @@ My Game/
   effects/             Particle effects of your own, see scene-format.md
 ```
 
+Files can also be anywhere else in the project. Studio moves deleted ones into the hidden folder
+`.trash`, from where they can be taken back. Empty it yourself from time to time, and leave it out of
+Git.
+
 `project.nexforge` is a UTF-8 text file in JSON:
 
 ```json
@@ -26,7 +30,7 @@ All fields are needed, and unknown ones are errors.
 
 ## IDs of imported files
 
-The first time that a scene uses a model, a picture or a material such as `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
+The first time that a scene uses a model, a picture, a material or an effect such as `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
 
 ```json
 {

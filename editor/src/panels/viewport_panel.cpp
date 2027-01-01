@@ -330,7 +330,7 @@ scene::EntityId ViewportPanel::light_at(const scene::Scene& scene, Vec2 point) c
     scene::EntityId found;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         const auto& components = scene.components(entity);
-        const auto place = components.light || components.particles
+        const auto place = components.light || components.particles || components.effect
                                ? map.to_screen(transform_point(world, {}))
                                : std::nullopt;
         if (place && std::hypot(place->x - point.x, place->y - point.y) <= radius) {
@@ -348,7 +348,9 @@ void ViewportPanel::draw_lights(const Document& document) const {
         const auto& components = document.scene().components(entity);
         const auto& light = components.light;
         const Vec3 position = transform_point(world, {});
-        const auto place = light || components.particles ? map.to_screen(position) : std::nullopt;
+        const auto place = light || components.particles || components.effect
+                               ? map.to_screen(position)
+                               : std::nullopt;
         if (!place) {
             return;
         }

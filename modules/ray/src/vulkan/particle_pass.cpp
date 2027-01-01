@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "vulkan/particle_pass.hpp"
 
+#include "vulkan/particle_data.hpp"
+
 #include "shaders/particle_frag.hpp"
 #include "shaders/particle_vert.hpp"
 #include "vulkan/shader_module.hpp"
@@ -13,6 +15,7 @@ namespace {
 struct Constants {
     std::uint32_t view;
     std::uint32_t emitter;
+    std::uint32_t trail;
 };
 
 constexpr VkShaderStageFlags constant_stages =
@@ -23,7 +26,8 @@ constexpr VkShaderStageFlags constant_stages =
 Result<std::unique_ptr<ParticlePass>>
 ParticlePass::create(const Device& device, const SceneBuffers& scene,
                      VkDescriptorSetLayout environment, VkDescriptorSetLayout picture,
-                     VkFormat colour_format, VkSampleCountFlagBits samples) {
+                     const ParticleSimulation& simulation, VkFormat colour_format,
+                     VkSampleCountFlagBits samples) {
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<ParticlePass> pass(new ParticlePass(device));
 
@@ -35,7 +39,8 @@ ParticlePass::create(const Device& device, const SceneBuffers& scene,
                             fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
     const VkPushConstantRange constants{constant_stages, 0, sizeof(Constants)};
-    const std::array sets{scene.descriptor_layout(), environment, picture};
+    const std::array sets{scene.descriptor_layout(), environment, picture,
+                          simulation.descriptor_layout()};
     VkPipelineLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layout_info.setLayoutCount = static_cast<std::uint32_t>(sets.size());
@@ -116,30 +121,39 @@ ParticlePass::create(const Device& device, const SceneBuffers& scene,
     NF_RETURN_IF_ERROR(check(vk.vkCreateGraphicsPipelines(device.handle(), VK_NULL_HANDLE, 1, &info,
                                                           nullptr, &pass->pipeline_),
                              "vkCreateGraphicsPipelines"));
+    input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    NF_RETURN_IF_ERROR(check(vk.vkCreateGraphicsPipelines(device.handle(), VK_NULL_HANDLE, 1, &info,
+                                                          nullptr, &pass->trail_pipeline_),
+                             "vkCreateGraphicsPipelines"));
     return pass;
 }
 
 ParticlePass::~ParticlePass() {
     const VolkDeviceTable& vk = device_.vk();
     vk.vkDestroyPipeline(device_.handle(), pipeline_, nullptr);
+    vk.vkDestroyPipeline(device_.handle(), trail_pipeline_, nullptr);
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
 }
 
 void ParticlePass::record(VkCommandBuffer commands, VkDescriptorSet scene,
-                          VkDescriptorSet environment, std::uint32_t view,
+                          VkDescriptorSet environment, VkDescriptorSet points, std::uint32_t view,
                           std::span<const ParticleDraw> draws, Profiler& profiler) const {
     const VolkDeviceTable& vk = device_.vk();
     const std::array sets{scene, environment};
-    vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0,
                                static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
+    vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 3, 1, &points, 0,
+                               nullptr);
     for (const ParticleDraw& draw : draws) {
-        const Constants constants{view, draw.emitter};
+        const Constants constants{view, draw.emitter, draw.trail ? 1U : 0U};
+        vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             draw.trail ? trail_pipeline_ : pipeline_);
         vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 2, 1,
                                    &draw.picture, 0, nullptr);
         vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(constants), &constants);
-        vk.vkCmdDraw(commands, 6, draw.instances, 0, 0);
-        profiler.count(6, draw.instances);
+        const std::uint32_t vertices = draw.trail ? trail_points * 2 : 6;
+        vk.vkCmdDraw(commands, vertices, draw.instances, 0, 0);
+        profiler.count(draw.trail ? (vertices - 2) * 3 : 6, draw.instances);
     }
 }
 

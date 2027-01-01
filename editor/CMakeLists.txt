@@ -24,6 +24,7 @@ add_library(nexforge_studio_ui STATIC
   src/panels/inspector_panel.cpp
   src/panels/material_graph.cpp
   src/panels/materials_panel.cpp
+  src/panels/module_stack.cpp
   src/panels/performance_panel.cpp
   src/panels/rig_panel.cpp
   src/panels/viewport_modeling.cpp

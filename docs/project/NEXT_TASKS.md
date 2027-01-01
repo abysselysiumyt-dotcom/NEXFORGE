@@ -21,6 +21,7 @@ Done: tabs, the new look, Nex particles, and effects of one's own with templates
 materials made of nodes, also with
 the blend modes, shading models and inputs of Unreal. Bones as entities, skinning on the GPU,
 ready-made skeletons, automatic weights and weight painting. Water with waves, floating things and ripples.
+Particles made of modules, effects as files, and making and sorting files in the Project panel.
 
 1. **Liquid.** A small simulated volume that is poured, splashes and fills things, next to the water
    surfaces that exist already. First a prototype with a few thousand particles, to measure it.
@@ -52,6 +53,7 @@ ready-made skeletons, automatic weights and weight painting. Water with waves, f
   and boats that are driven.
 - Materials: settings of a material that each object can change (instances), and nodes that somebody
   puts together from others.
-- Particles: curves for size, colour and speed over their life, trails, shapes other than a box to
-  begin in, and three-dimensional shapes as particles.
+- Particles: three-dimensional shapes as particles, lights that move with them, collisions with objects,
+  settings that a scene can change for its copy of an effect (user parameters), modules made by users.
+- Project panel: pictures of scenes and models, favourites, and bringing back deleted files.
 - Show colliders in the viewport.

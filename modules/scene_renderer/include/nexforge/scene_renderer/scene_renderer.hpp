@@ -4,6 +4,7 @@
 #include "nexforge/ray/renderer.hpp"
 #include "nexforge/scene/scene.hpp"
 #include "nexforge/scene/water.hpp"
+#include "nexforge/scene_renderer/effect_cache.hpp"
 #include "nexforge/scene_renderer/material_cache.hpp"
 #include "nexforge/scene_renderer/model_cache.hpp"
 #include "nexforge/scene_renderer/picture_cache.hpp"
@@ -62,6 +63,8 @@ class SceneRenderer {
     [[nodiscard]] MaterialCache& materials() { return materials_; }
     /// The same for the pictures of particles.
     [[nodiscard]] PictureCache& pictures() { return pictures_; }
+    /// And for effects that are files.
+    [[nodiscard]] EffectCache& effects() { return effects_; }
 
   private:
     struct Bent;
@@ -93,6 +96,7 @@ class SceneRenderer {
     ModelCache models_;
     MaterialCache materials_;
     PictureCache pictures_;
+    EffectCache effects_;
     ShapeCache<ray::MeshHandle> modeled_;
     std::unordered_map<scene::EntityId, Bent, scene::EntityIdHash> bent_;
     std::vector<ray::DrawItem> draws_;

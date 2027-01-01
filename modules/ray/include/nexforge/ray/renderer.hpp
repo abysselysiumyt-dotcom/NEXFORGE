@@ -8,6 +8,7 @@
 #include "nexforge/geometry/mesh_data.hpp"
 #include "nexforge/geometry/skin.hpp"
 #include "nexforge/platform/vulkan_surface.hpp"
+#include "nexforge/ray/particles.hpp"
 
 #include <array>
 #include <cstdint>
@@ -68,9 +69,8 @@ struct MeshTag;
 /// Refers to a mesh that a Renderer owns. Use it only with that renderer.
 using MeshHandle = Handle<MeshTag>;
 
-struct TextureTag;
-/// Refers to a texture that a Renderer owns. Use it only with that renderer.
-using TextureHandle = Handle<TextureTag>;
+// Textures are referred to with a TextureHandle, see particles.hpp. Use it only with the renderer
+// that owns the texture.
 
 struct MaterialTag;
 /// Refers to a set of textures that a Renderer owns. Use it only with that renderer.
@@ -212,62 +212,6 @@ struct DrawItem {
     Surface surface = {};
     MaterialHandle material = {}; ///< May be left out.
     bool casts_shadow = true;
-};
-
-/// What single particles look like.
-enum class ParticleLook {
-    Glow,    ///< A soft light.
-    Smoke,   ///< A cloud, in the light of the scene.
-    Flame,   ///< Tongues of fire.
-    Spark,   ///< Bright and small.
-    Drop,    ///< Water or snow, in the light of the scene.
-    Picture, ///< One of your own. A glow if there is none.
-};
-
-/// Makes many small pictures that fly around. Everything follows from the time, so the same
-/// time always gives the same picture.
-struct ParticleEmitter {
-    Mat4 transform; ///< Its size changes everything in proportion.
-    ParticleLook look = ParticleLook::Glow;
-    double time = 0.0;      ///< In seconds, since it was switched on.
-    std::uint32_t seed = 0; ///< Another number gives other particles.
-
-    float rate = 0.0F;       ///< New ones per second.
-    std::uint32_t burst = 0; ///< So many at once in the beginning.
-    float duration = 1.0F;   ///< When it ends, or repeats. In seconds, like all times.
-    float delay = 0.0F;
-    bool repeat = true;
-    float lifetime = 1.0F;
-    /// The spreads say how much particles differ, from 0 to 1.
-    float lifetime_spread = 0.0F;
-
-    Vec3 area;          ///< The size of the box in which they begin.
-    float angle = 0.0F; ///< Half of the cone around +Y that they fly in, in radians.
-    float speed = 1.0F; ///< In metres per second.
-    float speed_spread = 0.0F;
-    float gravity = 0.0F;    ///< In metres per second squared. Below 0, they rise.
-    float drag = 0.0F;       ///< How strongly the air slows them down, per second.
-    float turbulence = 0.0F; ///< How fast they wobble, in metres per second.
-    float orbit = 0.0F;      ///< How fast they circle around +Y, in radians per second.
-    bool ground = false;     ///< They land at a height of 0.
-
-    float size_start = 0.1F;
-    float size_end = 0.1F;
-    float size_spread = 0.0F;
-    float stretch = 0.0F;                ///< Makes them as long as their way in so many seconds.
-    Vec3 colour_start{1.0F, 1.0F, 1.0F}; ///< Linear light.
-    Vec3 colour_middle{1.0F, 1.0F, 1.0F};
-    Vec3 colour_end{1.0F, 1.0F, 1.0F};
-    float opacity = 1.0F;
-    float glow = 0.0F;     ///< How much light of their colour they give off.
-    float additive = 0.0F; ///< 0 covers what is behind, 1 only adds light, like fire.
-    float spin = 0.0F;     ///< At most, in radians per second. Then they also begin turned.
-    /// For ParticleLook::Picture. It is multiplied with the colours.
-    TextureHandle picture = {};
-    /// A picture can hold several, in rows from the top left. Particles show them one after the
-    /// other during their life.
-    std::uint32_t columns = 1;
-    std::uint32_t rows = 1;
 };
 
 /// One of the waves of Water. They are lines without an end.

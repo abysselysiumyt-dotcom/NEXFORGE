@@ -4,10 +4,12 @@
 #include "effect_previews.hpp"
 #include "effect_source.hpp"
 #include "nexforge/editor/document.hpp"
+#include "panels/module_stack.hpp"
 
 #include <imgui.h>
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,12 +33,19 @@ void draw_effect_tile(EffectPreviews& previews, const EffectSource& source, std:
 class EffectsPanel {
   public:
     struct Request {
-        enum class Kind { Restart, New, Add, Save, Delete } kind;
-        EffectSource source = {}; ///< For Add and Delete.
+        enum class Kind {
+            Restart,
+            New, ///< A file, from `source` or empty.
+            Add,
+            Open,
+            Save,
+            Delete
+        } kind;
+        EffectSource source = {}; ///< For all but Restart and Save.
         std::string name = {};    ///< For Save.
     };
 
-    /// `folder` is where the effects of the project are. Empty without a project.
+    /// `folder` is the one of the project, whose effects are shown. Empty without a project.
     /// `selected` is the name of the effect that could be saved, if there is any.
     [[nodiscard]] std::optional<Request> draw(EffectPreviews& previews,
                                               const std::filesystem::path& folder,
@@ -62,14 +71,27 @@ class EffectsPanel {
     bool open_delete_ = false;
 };
 
-/// The emitters of the selected effect side by side, like the parts of a machine.
+/// The emitters of an effect side by side, each with its stack of modules.
 class EmittersPanel {
   public:
-    /// Returns whether something was changed that is best seen from the beginning.
-    [[nodiscard]] bool draw(Document& document, EffectPreviews& previews);
+    struct Wish {
+        bool restart = false; ///< Something was changed that is best seen from the beginning.
+        bool close = false;   ///< The file.
+    };
+    /// Shows the effect around what is selected. With a `file`, the document is that effect, and
+    /// this is its name.
+    [[nodiscard]] Wish draw(Document& document, EffectPreviews& previews, ModuleStack& stack,
+                            const std::string& file);
 
   private:
     void draw_add_menu(Document& document, scene::EntityId effect);
+    /// Returns what a click wants, to be done after drawing.
+    std::function<void()> draw_emitter(Document& document, EffectPreviews& previews,
+                                       ModuleStack& stack, scene::EntityId id,
+                                       scene::EntityId root);
+
+    scene::EntityId renamed_;
+    std::string name_;
 };
 
 } // namespace nf::editor

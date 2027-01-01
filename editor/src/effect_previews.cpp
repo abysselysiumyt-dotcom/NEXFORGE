@@ -10,6 +10,197 @@
 
 namespace nf::editor {
 
+namespace {
+
+using scene::ModuleType;
+using scene::ModuleValue;
+
+float longest(const scene::ParticlesComponent& particles) {
+    const scene::ParticleModule* begin = particles.find(ModuleType::Initialize);
+    if (begin == nullptr) {
+        return 1.0F;
+    }
+    const ModuleValue& life = begin->inputs[0];
+    return std::max(life.value.x, life.mode == ModuleValue::Mode::Random ? life.other.x : 0.0F);
+}
+
+/// Roughly where a particle is, as particle_motion.glsl does it, but without what swirls them
+/// around. Good enough to know what a camera has to show.
+class RoughParticle {
+  public:
+    RoughParticle(const scene::ParticlesComponent& particles, std::mt19937& random)
+        : particles_(particles), random_(random) {
+        for (std::size_t i = 0; i < chances_.size(); ++i) {
+            chances_.at(i) = number(0.0F, 1.0F);
+        }
+    }
+
+    [[nodiscard]] Vec3 after(float age, float life, const Mat4& world) {
+        Vec3 place;
+        Vec3 velocity;
+        size_ = 0.1F;
+        const float dt = std::max(age / 24.0F, 1e-3F);
+        scene::FormulaValues now{};
+        now[2] = life;
+        now[4] = chances_[0];
+        now[5] = chances_[1];
+        now[6] = chances_[2];
+        const auto value = [&](const scene::ParticleModule& module, std::size_t input) -> Vec3 {
+            const ModuleValue& from = module.inputs[input];
+            const float chance = chances_.at((input + 3) % chances_.size());
+            switch (from.mode) {
+            case ModuleValue::Mode::Constant:
+                return from.value;
+            case ModuleValue::Mode::Random:
+                return {from.value.x + (from.other.x - from.value.x) * chance,
+                        from.value.y + (from.other.y - from.value.y) * chances_[1],
+                        from.value.z + (from.other.z - from.value.z) * chances_[2]};
+            case ModuleValue::Mode::Curve:
+                return from.at(now[1]);
+            case ModuleValue::Mode::Formula:
+                break;
+            }
+            const auto steps = scene::compile_formula(
+                from.formula, scene::info_of(module.type).inputs[input].components());
+            return steps ? scene::run_formula(steps.value(), now) : Vec3{};
+        };
+        const Vec3 side = direction();
+        for (const scene::ParticleModule& module : particles_.modules) {
+            if (!module.enabled) {
+                continue;
+            }
+            const auto first = [&] { return value(module, 0); };
+            switch (module.type) {
+            case ModuleType::Initialize:
+                size_ = value(module, 1).x;
+                break;
+            case ModuleType::BoxLocation: {
+                const Vec3 size = first();
+                place = place + Vec3{size.x * number(-0.5F, 0.5F), size.y * number(-0.5F, 0.5F),
+                                     size.z * number(-0.5F, 0.5F)};
+                break;
+            }
+            case ModuleType::SphereLocation:
+                place = place + side * first().x;
+                break;
+            case ModuleType::RingLocation:
+            case ModuleType::CylinderLocation: {
+                const float around = number(0.0F, 6.28F);
+                const float up =
+                    module.type == ModuleType::RingLocation ? 0.0F : value(module, 1).x;
+                place = place + Vec3{std::cos(around) * first().x, up * number(-0.5F, 0.5F),
+                                     std::sin(around) * first().x};
+                break;
+            }
+            case ModuleType::AddVelocity:
+                velocity = velocity + first();
+                break;
+            case ModuleType::ConeVelocity: {
+                const float height =
+                    1.0F - number(0.0F, 1.0F) * (1.0F - std::cos(radians(value(module, 1).x)));
+                const float around = number(0.0F, 6.28F);
+                const float wide = std::sqrt(std::max(1.0F - height * height, 0.0F));
+                velocity =
+                    velocity +
+                    Vec3{std::cos(around) * wide, height, std::sin(around) * wide} * first().x;
+                break;
+            }
+            case ModuleType::PointVelocity: {
+                const Vec3 away = place - value(module, 1);
+                velocity = velocity + (length(away) > 1e-3F ? normalise(away) : side) * first().x;
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        float ground = -1e9F;
+        for (float t = 0.0F; t < age; t += dt) {
+            now[0] = t;
+            now[1] = std::clamp(t / std::max(life, 1e-3F), 0.0F, 1.0F);
+            Vec3 force;
+            float drag = 0.0F;
+            for (const scene::ParticleModule& module : particles_.modules) {
+                if (!module.enabled) {
+                    continue;
+                }
+                switch (module.type) {
+                case ModuleType::Gravity:
+                    force.y -= value(module, 0).x;
+                    break;
+                case ModuleType::Acceleration:
+                    force = force + value(module, 0);
+                    break;
+                case ModuleType::Drag:
+                    drag += value(module, 0).x;
+                    break;
+                case ModuleType::Wind:
+                    force = force + value(module, 0) * value(module, 1).x;
+                    drag += value(module, 1).x;
+                    break;
+                case ModuleType::Vortex: {
+                    const float far = std::max(std::hypot(place.x, place.z), 1e-3F);
+                    const Vec3 away{place.x / far, 0.0F, place.z / far};
+                    force = force + Vec3{away.z, 0.0F, -away.x} * value(module, 0).x -
+                            away * value(module, 1).x;
+                    break;
+                }
+                case ModuleType::PointAttraction: {
+                    const Vec3 to = value(module, 2) - place;
+                    force = force + to * (value(module, 0).x / std::max(length(to), 0.25F));
+                    break;
+                }
+                case ModuleType::Collision:
+                    ground = value(module, 0).x;
+                    break;
+                default:
+                    break;
+                }
+            }
+            velocity = (velocity + force * dt) * std::exp(-drag * dt);
+            place = place + velocity * dt;
+        }
+        now[0] = age;
+        now[1] = std::clamp(age / std::max(life, 1e-3F), 0.0F, 1.0F);
+        now[8] = place.x;
+        now[9] = place.y;
+        now[10] = place.z;
+        for (const scene::ParticleModule& module : particles_.modules) {
+            if (module.enabled && module.type == ModuleType::SetValue && module.choice <= 1) {
+                place = module.choice == 0 ? value(module, 0) : place + value(module, 0);
+            }
+            if (module.enabled && module.type == ModuleType::SizeOverLife) {
+                size_ *= value(module, 0).x;
+            }
+            if (module.enabled && module.type == ModuleType::OpacityOverLife) {
+                opacity_ *= value(module, 0).x;
+            }
+        }
+        place = transform_point(world, place);
+        place.y = std::max(place.y, ground);
+        return place;
+    }
+    [[nodiscard]] float size() const { return size_; }
+    /// Of the time in after(), without what it has from the beginning.
+    [[nodiscard]] float opacity() const { return opacity_; }
+
+  private:
+    float number(float low, float high) {
+        return std::uniform_real_distribution<float>(low, high)(random_);
+    }
+    Vec3 direction() {
+        const Vec3 any{number(-1, 1), number(-1, 1), number(-1, 1)};
+        return length(any) > 1e-3F ? normalise(any) : Vec3{0, 1, 0};
+    }
+    const scene::ParticlesComponent& particles_;
+    std::mt19937& random_;
+    std::array<float, 7> chances_{};
+    float size_ = 0.1F;
+    float opacity_ = 1.0F;
+};
+
+} // namespace
+
 double best_moment(const scene::Scene& scene) {
     double streams = 0.0; // When a stream is as long as it gets.
     std::vector<double> bursts;
@@ -18,14 +209,32 @@ double best_moment(const scene::Scene& scene) {
         if (!particles || !particles->enabled) {
             return;
         }
-        const auto delay = static_cast<double>(particles->delay);
-        const auto life = static_cast<double>(particles->lifetime);
-        if (particles->rate > 0.0F) {
-            const double lasts =
-                particles->repeat ? life : std::min(life, static_cast<double>(particles->duration));
-            streams = std::max(streams, delay + std::min(lasts, 20.0));
-        } else if (particles->burst > 0.0F) {
-            bursts.push_back(delay + 0.35 * life);
+        const auto delay = static_cast<double>(particles->number(ModuleType::EmitterState, 1));
+        const auto life = static_cast<double>(longest(*particles));
+        if (const scene::ParticleModule* from = particles->find(ModuleType::SpawnFromOther)) {
+            for (const scene::Entity other : scene.children(scene.parent(entity))) {
+                const auto& source = scene.components(other).particles;
+                if (source && scene.name(other) == from->source) {
+                    const double time = static_cast<double>(longest(*source)) + 0.35 * life;
+                    bursts.push_back(time);
+                    streams = source->number(ModuleType::SpawnRate, 0) > 0.0F
+                                  ? std::max(streams, time)
+                                  : streams;
+                }
+            }
+            return;
+        }
+        if (particles->number(ModuleType::SpawnRate, 0) > 0.0F) {
+            const scene::ParticleModule* state = particles->find(ModuleType::EmitterState);
+            const double duration =
+                static_cast<double>(particles->number(ModuleType::EmitterState, 0, 2.0F));
+            const bool repeat = state == nullptr || state->choice == 0;
+            streams =
+                std::max(streams, delay + std::min(repeat ? life : std::min(life, duration), 20.0));
+        } else if (particles->number(ModuleType::SpawnBurst, 0) > 0.0F) {
+            bursts.push_back(delay +
+                             static_cast<double>(particles->number(ModuleType::SpawnBurst, 1)) +
+                             0.35 * life);
         }
     });
     if (streams > 0.0 || bursts.empty()) {
@@ -38,40 +247,49 @@ double best_moment(const scene::Scene& scene) {
 
 EffectBounds bounds_of(const scene::Scene& scene, double time) {
     std::mt19937 random(1);
-    const auto number = [&random](float low, float high) {
-        return std::uniform_real_distribution<float>(low, high)(random);
-    };
     std::array<std::vector<float>, 3> places;
     float largest = 0.0F;
+    bool follows_any = false;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         const auto& particles = scene.components(entity).particles;
         if (!particles || !particles->enabled) {
             return;
         }
-        largest = std::max({largest, particles->size_start, particles->size_end});
-        // Roughly as particle.vert does it, for some particles of any age.
-        for (int i = 0; i < 48; ++i) {
-            const float most = std::min(
-                particles->lifetime, std::max(static_cast<float>(time) - particles->delay, 0.0F));
-            const float age = particles->rate > 0.0F ? number(0.0F, most) : most;
-            const float height =
-                1.0F - number(0.0F, 1.0F) * (1.0F - std::cos(radians(particles->angle)));
-            const float around = number(0.0F, radians(360.0F));
-            const float wide = std::sqrt(std::max(1.0F - height * height, 0.0F));
-            const float speed =
-                particles->speed * (1.0F + particles->speed_spread * number(-1.0F, 1.0F));
-            const float k = particles->drag;
-            const float reach = k > 1e-3F ? (1.0F - std::exp(-k * age)) / k : age;
-            const float fall = k > 1e-3F ? (age - reach) / k : 0.5F * age * age;
-            const Vec3 begin{particles->area.x * number(-0.5F, 0.5F),
-                             particles->area.y * number(-0.5F, 0.5F),
-                             particles->area.z * number(-0.5F, 0.5F)};
-            const Vec3 way = Vec3{std::cos(around) * wide, height, std::sin(around) * wide};
-            Vec3 place = transform_point(world, begin + way * (speed * reach));
-            place.y -= particles->gravity * fall;
-            if (particles->ground) {
-                place.y = std::max(place.y, 0.0F);
+        const float life = longest(*particles);
+        const float delay = particles->number(ModuleType::EmitterState, 1);
+        // One that follows another begins where a particle of that ends.
+        const scene::ParticleModule* follows = particles->find(ModuleType::SpawnFromOther);
+        const scene::ParticlesComponent* source = nullptr;
+        Mat4 there = world;
+        if (follows != nullptr) {
+            follows_any = true;
+            for (const scene::Entity other : scene.children(scene.parent(entity))) {
+                const auto& from = scene.components(other).particles;
+                if (from && scene.name(other) == follows->source) {
+                    source = &*from;
+                    there = scene.world_matrix(other);
+                }
             }
+        }
+        for (int i = 0; i < 48; ++i) {
+            const float most = std::min(life, std::max(static_cast<float>(time) - delay, 0.0F));
+            const float age = particles->number(ModuleType::SpawnRate, 0) > 0.0F
+                                  ? std::uniform_real_distribution<float>(0.0F, most)(random)
+                                  : most;
+            RoughParticle particle(*particles, random);
+            Mat4 from = world;
+            if (source != nullptr) {
+                RoughParticle parent(*source, random);
+                const float whole = longest(*source);
+                from = translation(parent.after(whole, whole, there));
+            }
+            const Vec3 place = particle.after(age, life, from);
+            // Those that are hardly visible any more do not count.
+            constexpr float faint = 0.35F;
+            if (!is_finite(place) || particle.opacity() < faint) {
+                continue;
+            }
+            largest = std::max(largest, particle.size());
             places[0].push_back(place.x);
             places[1].push_back(place.y);
             places[2].push_back(place.z);
@@ -92,11 +310,13 @@ EffectBounds bounds_of(const scene::Scene& scene, double time) {
     EffectBounds bounds;
     bounds.centre = {middle(places[0], half.x), middle(places[1], half.y),
                      middle(places[2], half.z)};
+    // Fireworks burst high up, and are large.
+    const float far = follows_any ? 4.2F : 2.6F;
     // The picture is wider than high. From very far away, one would not see single drops.
     bounds.radius =
         std::clamp(std::max(half.y, std::max(half.x, half.z) / EffectPreviews::aspect) * 1.25F +
                        largest * 0.35F,
-                   0.35F, 2.6F);
+                   0.35F, far);
     return bounds;
 }
 

@@ -15,6 +15,7 @@
 #include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
 #include "nexforge/scene_renderer/skinned_model.hpp"
+#include "panels/module_stack.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -80,6 +81,20 @@ struct ModelFiles {
 
 class InspectorPanel {
   public:
+    /// Shares the chosen module with the overview of systems.
+    explicit InspectorPanel(ModuleStack& stack) : stack_(stack) {}
+    bool stack_elsewhere = false; ///< The modules are already shown in another panel.
+
+    /// The user wants to work on the effect file of an entity, or to have a copy of it instead.
+    struct EffectWish {
+        bool unpack = false;
+        scene::EntityId entity;
+        std::filesystem::path file;
+    };
+    [[nodiscard]] std::optional<EffectWish> take_effect_wish() {
+        return std::exchange(effect_wish_, std::nullopt);
+    }
+
     void draw(Document& document, const ModelFiles& files, ViewportPanel& viewport);
 
     /// The user wants a picture for the particles of an entity.
@@ -112,13 +127,19 @@ class InspectorPanel {
     void draw_particles(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_water(Document& document, scene::Entity entity);
     /// Returns whether the picture was removed.
-    bool draw_picture_choice(const scene::ParticlesComponent& particles, const ModelFiles& files);
+    bool draw_picture_choice(const std::optional<AssetId>& chosen, const ModelFiles& files);
+    /// The chosen module of an emitter.
+    void draw_module(Document& document, const ModelFiles& files);
+    /// An effect that is a file.
+    void draw_effect(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
     /// A bone, or the bones that bend the entity.
     void draw_bones(Document& document, scene::Entity entity);
     void draw_add_button(Document& document, scene::Entity entity);
 
+    ModuleStack& stack_;
+    std::optional<EffectWish> effect_wish_;
     std::optional<PictureWish> picture_wish_;
     std::optional<MaterialWish> material_wish_;
     scene::EntityId edited_;
@@ -146,65 +167,6 @@ class ConsolePanel {
     bool show_warnings_ = true;
     bool show_errors_ = true;
     std::string search_;
-};
-
-/// Shows the files of the project.
-class FilesPanel {
-  public:
-    /// What the user wants done with a file.
-    struct Request {
-        enum class Kind {
-            OpenScene,
-            SetStartScene,
-            AddModel,
-            AddEffect,
-            OpenMaterial,
-            ImportModel
-        } kind;
-        std::filesystem::path file; ///< Empty for ImportModel.
-    };
-
-    /// `project` is null when none is open.
-    [[nodiscard]] std::optional<Request>
-    draw(const project::Project* project, EffectPreviews& previews, project::AssetLibrary* library);
-    /// Shows new files right away instead of within a second.
-    void refresh() { seconds_until_scan_ = 0.0F; }
-    /// Goes to a folder of the project.
-    void show(const std::filesystem::path& folder) {
-        folder_ = folder;
-        search_.clear();
-        refresh();
-    }
-
-  private:
-    struct Item {
-        std::filesystem::path path;
-        std::string name;
-        std::string inner_path; ///< Empty if the project cannot refer to it.
-        bool is_folder = false;
-        bool is_scene = false;
-        bool is_model = false;
-        bool is_effect = false;
-        bool is_picture = false;
-        bool is_material = false;
-        std::uint64_t version = 0; ///< Of an effect or a material.
-    };
-    void scan(const project::Project& project);
-    void draw_path(const project::Project& project);
-    /// Returns whether the item was double-clicked.
-    bool draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews,
-                   project::AssetLibrary* library);
-    void draw_new_dialog(const project::Project& project);
-
-    std::filesystem::path root_;
-    std::filesystem::path folder_;
-    std::vector<Item> items_;
-    std::string search_;
-    float seconds_until_scan_ = 0.0F;
-    bool new_is_scene_ = false;
-    bool open_new_dialog_ = false;
-    std::string new_name_;
-    std::string problem_;
 };
 
 /// Drags a model file, given as UTF-8 text.

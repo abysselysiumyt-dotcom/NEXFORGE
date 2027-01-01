@@ -428,3 +428,38 @@ for each water would solve that at twice the cost.
 Buoyancy comes from the part of each shape that is below the surface (Jolt). Things with less than a
 twentieth of the density of water are treated as if they had that much, because at 60 steps per second
 they would be thrown out of the water.
+
+## ADR-0049: Particles are made of modules, and live through their life in every frame
+
+The founder asked for a particle system that works like Niagara. Its way to think is now ours: effects
+of emitters, emitters of modules in groups, and values that are constant, random, curves or formulas.
+Unreal turns each emitter into a shader of its own. Here, one shader goes through a list of operations,
+and formulas are steps for a small calculator. It is slower for complicated emitters, but every change
+is visible at once, nothing has to be compiled while somebody works, and the same lists can be
+checked on the CPU.
+
+ADR-0040 stays valid: particles follow from the time alone. Forces such as vortices have no exact
+solution, so the compute shader lets each particle live through its life in every frame, in up to 120 steps.
+Emitters whose forces are the same everywhere still need only one. So the timeline can be dragged, and
+a picture is the same at any speed. The price is that particles still move along with their
+emitter, and cannot bounce off objects. Emitters that start at the particles of others follow those the
+same way: first the life of the other particle, then the own one.
+
+Compilers put a copy of a function wherever it is called. With everything called where it was needed, a
+software renderer took over half a minute to prepare this shader. Now there is one place for each
+large function. A form with loops over the inputs was shorter still, but crashed in Mesa 25.2.8.
+
+## ADR-0050: Effects are files that scenes refer to
+
+Until now, a saved effect was copied into the scene. Now a scene has a reference to the file, like for
+materials, and follows when it changes. "Unpack" makes a copy for the cases where that is not wanted.
+The ready-made templates have no file and are still copied.
+
+An open effect is a second `Document` beside the scene, so undo, selection and all panels work
+without knowing about it. It is saved by itself after half a second of rest, like a material.
+
+## ADR-0051: Deleting a file in Studio moves it to a folder of the project
+
+The system's own trash works differently everywhere, and Ctrl+Z does not reach files. So deleted
+files go to `.trash` in the project, together with the record of their ID: whoever moves them back has
+all references again. Studio says beforehand which files still use them.

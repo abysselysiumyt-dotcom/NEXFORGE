@@ -16,38 +16,79 @@ namespace {
 
 std::size_t index_of(scene::Shape shape) { return static_cast<std::size_t>(shape); }
 
+ray::ParticleInput input_of(const scene::ModuleValue& from, const scene::InputInfo& info) {
+    using Mode = scene::ModuleValue::Mode;
+    ray::ParticleInput to;
+    to.mode = static_cast<ray::ParticleInput::Mode>(from.mode); // In the same order.
+    to.a = from.value;
+    to.b = from.other;
+    to.together = info.kind != scene::InputInfo::Kind::Direction;
+    if (from.mode == Mode::Curve) {
+        constexpr int samples = 33;
+        for (int i = 0; i < samples; ++i) {
+            to.curve.push_back(from.at(static_cast<float>(i) / float{samples - 1}));
+        }
+    } else if (from.mode == Mode::Formula) {
+        if (const auto steps = scene::compile_formula(from.formula, info.components())) {
+            for (const scene::FormulaStep& step : steps.value()) {
+                to.formula.push_back({static_cast<float>(step.op), step.number});
+            }
+        }
+    }
+    return to;
+}
+
 ray::ParticleEmitter emitter_of(const scene::ParticlesComponent& from) {
+    using T = scene::ModuleType;
+    static_assert(static_cast<std::size_t>(T::SetValue) - static_cast<std::size_t>(T::Initialize) +
+                      1 ==
+                  ray::particle_op_count);
     ray::ParticleEmitter to;
-    to.look = static_cast<ray::ParticleLook>(from.look); // In the same order.
-    to.rate = from.rate;
-    to.burst = static_cast<std::uint32_t>(from.burst);
-    to.duration = from.duration;
-    to.delay = from.delay;
-    to.repeat = from.repeat;
-    to.lifetime = from.lifetime;
-    to.lifetime_spread = from.lifetime_spread;
-    to.area = from.area;
-    to.angle = radians(from.angle);
-    to.speed = from.speed;
-    to.speed_spread = from.speed_spread;
-    to.gravity = from.gravity;
-    to.drag = from.drag;
-    to.turbulence = from.turbulence;
-    to.orbit = radians(from.orbit);
-    to.ground = from.ground;
-    to.size_start = from.size_start;
-    to.size_end = from.size_end;
-    to.size_spread = from.size_spread;
-    to.stretch = from.stretch;
-    to.colour_start = from.colour_start;
-    to.colour_middle = from.colour_middle;
-    to.colour_end = from.colour_end;
-    to.opacity = from.opacity;
-    to.glow = from.glow;
-    to.additive = from.additive;
-    to.spin = radians(from.spin);
-    to.columns = static_cast<std::uint32_t>(from.columns);
-    to.rows = static_cast<std::uint32_t>(from.rows);
+    to.duration = from.number(T::EmitterState, 0, 2.0F);
+    to.delay = from.number(T::EmitterState, 1);
+    for (const scene::ParticleModule& module : from.modules) {
+        if (!module.enabled) {
+            continue;
+        }
+        const auto setting = [&module](std::size_t i) { return module.inputs[i].value.x; };
+        switch (module.type) {
+        case T::EmitterState:
+            to.repeat = module.choice == 0;
+            break;
+        case T::SpawnRate:
+            to.rate = setting(0);
+            break;
+        case T::SpawnBurst:
+            to.bursts.push_back({static_cast<std::uint32_t>(setting(0)), setting(1)});
+            break;
+        case T::SpawnFromOther:
+            to.source = ray::ParticleSource{0, module.choice == 1, setting(0), setting(1)};
+            break;
+        case T::Sprite:
+            to.sprite = ray::ParticleSprite{static_cast<ray::ParticleLook>(module.choice),
+                                            setting(0),
+                                            setting(1),
+                                            setting(2),
+                                            {},
+                                            static_cast<std::uint32_t>(setting(3)),
+                                            static_cast<std::uint32_t>(setting(4))};
+            break;
+        case T::Trail:
+            to.trail = ray::ParticleTrail{setting(0), setting(1), setting(2), setting(3)};
+            break;
+        default: {
+            ray::ParticleOperation& operation = to.operations.emplace_back();
+            operation.op = static_cast<ray::ParticleOp>(static_cast<std::size_t>(module.type) -
+                                                        static_cast<std::size_t>(T::Initialize));
+            operation.choice = module.choice;
+            const auto inputs = scene::info_of(module.type).inputs;
+            for (std::size_t i = 0; i < inputs.size(); ++i) {
+                operation.inputs.at(i) = input_of(module.inputs[i], inputs[i]);
+            }
+            break;
+        }
+        }
+    }
     return to;
 }
 
@@ -223,7 +264,7 @@ const SceneRenderer::Bent* SceneRenderer::bent_for(const scene::Scene& scene, sc
     return bent.meshes.empty() ? nullptr : &bent;
 }
 
-SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds,
+SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& whole, float seconds,
                                               double effect_seconds) {
     draws_.clear();
     particles_.clear();
@@ -239,100 +280,145 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
         moves |= found != nullptr && found->moves;
         return found;
     };
-    ray::Surface plain; // For weights as colours.
+    struct EmitterPlace {
+        std::uint32_t instance; // Of an effect file, or 0.
+        scene::Entity parent;
+        std::string name;
+        std::string source;
+    };
+    std::vector<EmitterPlace> emitter_places; // One for each of particles_.
+    ray::Surface plain;                       // For weights as colours.
     plain.roughness = 0.9F;
-    scene.visit([&](scene::Entity entity, const Mat4& world) {
-        const scene::Components& components = scene.components(entity);
-        if (const auto& shape = components.shape) {
-            ray::Surface surface;
-            surface.metallic = shape->metallic;
-            surface.roughness = shape->roughness;
-            surface.emission = shape->colour * shape->glow;
-            const Bent* bent = bent_for(scene, entity, nullptr);
-            const auto mesh = bent != nullptr ? std::optional(bent->meshes[0]) : mesh_for(*shape);
-            if (mesh) {
-                draws_.push_back({*mesh, world, shape->colour, true, surface});
-                if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
-                    draws_.back().colour = {1.0F, 1.0F, 1.0F};
-                    draws_.back().surface = plain;
-                } else if (const auto* material = material_for(shape->material)) {
-                    use(*material, draws_.back());
+    const auto add = [&](const auto& self, const scene::Scene& scene, const Mat4& above,
+                         std::uint32_t instance, int depth) -> void {
+        scene.visit([&](scene::Entity entity, const Mat4& inner) {
+            const Mat4 world = depth == 0 ? inner : above * inner;
+            const scene::Components& components = scene.components(entity);
+            constexpr int deepest = 4; // An effect could contain itself.
+            if (components.effect && depth < deepest) {
+                if (const scene::Scene* effect = effects_.get(components.effect->effect)) {
+                    // Each one looks different. Never 0, which means that it is no effect.
+                    const auto own = static_cast<std::uint32_t>(scene.id(entity).low) | 1U;
+                    self(self, *effect, world, instance * 31U + own, depth + 1);
                 }
             }
-        }
-        if (components.model) {
-            if (const ModelCache::Model* model = models_.get(components.model->model)) {
-                // With a shape, the skin is for that.
-                const Bent* bent = components.shape ? nullptr : bent_for(scene, entity, model);
-                add_model(*model, world, material_for(components.model->material), bent);
-                if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
-                    for (std::size_t i = draws_.size() - model->data.parts.size();
-                         i < draws_.size(); ++i) {
-                        draws_[i].colour = {1.0F, 1.0F, 1.0F};
-                        const bool both_sides = draws_[i].surface.double_sided;
-                        draws_[i].surface = plain;
-                        draws_[i].surface.double_sided = both_sides;
-                        draws_[i].material = {};
-                        draws_[i].lit = true;
+            if (const auto& shape = components.shape) {
+                ray::Surface surface;
+                surface.metallic = shape->metallic;
+                surface.roughness = shape->roughness;
+                surface.emission = shape->colour * shape->glow;
+                const Bent* bent = bent_for(scene, entity, nullptr);
+                const auto mesh =
+                    bent != nullptr ? std::optional(bent->meshes[0]) : mesh_for(*shape);
+                if (mesh) {
+                    draws_.push_back({*mesh, world, shape->colour, true, surface});
+                    if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
+                        draws_.back().colour = {1.0F, 1.0F, 1.0F};
+                        draws_.back().surface = plain;
+                    } else if (const auto* material = material_for(shape->material)) {
+                        use(*material, draws_.back());
                     }
                 }
             }
-        }
-        if (components.particles && components.particles->enabled) {
-            ray::ParticleEmitter& emitter =
-                particles_.emplace_back(emitter_of(*components.particles));
-            if (const auto& picture = components.particles->picture) {
-                const PictureCache::Picture* found = pictures_.get(*picture);
-                emitter.picture = found != nullptr ? found->texture : ray::TextureHandle{};
+            if (components.model) {
+                if (const ModelCache::Model* model = models_.get(components.model->model)) {
+                    // With a shape, the skin is for that.
+                    const Bent* bent = components.shape ? nullptr : bent_for(scene, entity, model);
+                    add_model(*model, world, material_for(components.model->material), bent);
+                    if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
+                        for (std::size_t i = draws_.size() - model->data.parts.size();
+                             i < draws_.size(); ++i) {
+                            draws_[i].colour = {1.0F, 1.0F, 1.0F};
+                            const bool both_sides = draws_[i].surface.double_sided;
+                            draws_[i].surface = plain;
+                            draws_[i].surface.double_sided = both_sides;
+                            draws_[i].material = {};
+                            draws_[i].lit = true;
+                        }
+                    }
+                }
             }
-            emitter.transform = world;
-            emitter.time = effect_seconds;
-            emitter.seed = static_cast<std::uint32_t>(scene.id(entity).low);
+            if (components.particles && components.particles->enabled) {
+                ray::ParticleEmitter& emitter =
+                    particles_.emplace_back(emitter_of(*components.particles));
+                const scene::ParticleModule* sprite =
+                    components.particles->find(scene::ModuleType::Sprite);
+                if (sprite != nullptr && sprite->picture) {
+                    const PictureCache::Picture* found = pictures_.get(*sprite->picture);
+                    emitter.sprite->picture =
+                        found != nullptr ? found->texture : ray::TextureHandle{};
+                }
+                emitter.transform = world;
+                emitter.time = effect_seconds;
+                emitter.seed = static_cast<std::uint32_t>(scene.id(entity).low) ^ instance;
+                const scene::ParticleModule* other =
+                    components.particles->find(scene::ModuleType::SpawnFromOther);
+                emitter_places.push_back({instance, scene.parent(entity), scene.name(entity),
+                                          other != nullptr ? other->source : std::string()});
+            }
+            if (components.water) {
+                ray::Water& water =
+                    waters_.emplace_back(water_of(*components.water, world, effect_seconds));
+                const auto moved =
+                    std::ranges::find(ripples, scene.id(entity), &scene::Ripples::water);
+                if (moved != ripples.end()) {
+                    water.ripples = moved->points;
+                    water.ripple_columns = moved->columns;
+                    water.ripple_rows = moved->rows;
+                    water.ripple_size = moved->half_size;
+                }
+            }
+            if (const auto& light = components.light) {
+                using Type = scene::LightComponent::Type;
+                const bool point = light->type == Type::Point;
+                if (!point) {
+                    auto& role = light->type == Type::Moon ? sky.moon : sky.sun;
+                    role = role.value_or(lights_.size());
+                }
+                lights_.push_back({point ? ray::Light::Type::Point : ray::Light::Type::Directional,
+                                   transform_point(world, {}), light_direction(world),
+                                   light->colour * light->strength, light->shadows && !point});
+            }
+            if (components.sky && !has_sky) {
+                has_sky = true;
+                sky.brightness = components.sky->brightness;
+                sky.stars = components.sky->stars;
+            }
+            if (const auto& clouds = components.clouds; clouds && !sky.clouds) {
+                const float angle = radians(clouds->wind_direction);
+                const Vec2 blows{std::sin(angle), -std::cos(angle)};
+                const float way = clouds->wind * seconds;
+                ray::Clouds& layer = sky.clouds.emplace();
+                layer.coverage = clouds->coverage;
+                layer.density = clouds->density;
+                layer.height = clouds->height;
+                layer.thickness = clouds->thickness;
+                layer.shadows = clouds->shadows;
+                // The pattern moves against the clouds: it says what is above a place.
+                layer.drift = {-blows.x * way, -blows.y * way};
+            }
+            if (const auto& fog = components.fog; fog && !lighting.fog) {
+                lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
+            }
+        });
+    };
+    add(add, whole, {}, 0, 0);
+    for (std::size_t i = 0; i < particles_.size(); ++i) {
+        if (!particles_[i].source) {
+            continue;
         }
-        if (components.water) {
-            ray::Water& water =
-                waters_.emplace_back(water_of(*components.water, world, effect_seconds));
-            const auto moved = std::ranges::find(ripples, scene.id(entity), &scene::Ripples::water);
-            if (moved != ripples.end()) {
-                water.ripples = moved->points;
-                water.ripple_columns = moved->columns;
-                water.ripple_rows = moved->rows;
-                water.ripple_size = moved->half_size;
+        const EmitterPlace& own = emitter_places[i];
+        // Without the other one, nothing begins.
+        particles_[i].source->emitter = static_cast<std::uint32_t>(particles_.size());
+        for (std::size_t k = 0; k < particles_.size(); ++k) {
+            const EmitterPlace& other = emitter_places[k];
+            if (k != i && other.instance == own.instance && other.parent == own.parent &&
+                other.name == own.source) {
+                particles_[i].source->emitter = static_cast<std::uint32_t>(k);
+                break;
             }
         }
-        if (const auto& light = components.light) {
-            using Type = scene::LightComponent::Type;
-            const bool point = light->type == Type::Point;
-            if (!point) {
-                auto& role = light->type == Type::Moon ? sky.moon : sky.sun;
-                role = role.value_or(lights_.size());
-            }
-            lights_.push_back({point ? ray::Light::Type::Point : ray::Light::Type::Directional,
-                               transform_point(world, {}), light_direction(world),
-                               light->colour * light->strength, light->shadows && !point});
-        }
-        if (components.sky && !has_sky) {
-            has_sky = true;
-            sky.brightness = components.sky->brightness;
-            sky.stars = components.sky->stars;
-        }
-        if (const auto& clouds = components.clouds; clouds && !sky.clouds) {
-            const float angle = radians(clouds->wind_direction);
-            const Vec2 blows{std::sin(angle), -std::cos(angle)};
-            const float way = clouds->wind * seconds;
-            ray::Clouds& layer = sky.clouds.emplace();
-            layer.coverage = clouds->coverage;
-            layer.density = clouds->density;
-            layer.height = clouds->height;
-            layer.thickness = clouds->thickness;
-            layer.shadows = clouds->shadows;
-            // The pattern moves against the clouds: it says what is above a place.
-            layer.drift = {-blows.x * way, -blows.y * way};
-        }
-        if (const auto& fog = components.fog; fog && !lighting.fog) {
-            lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
-        }
-    });
+    }
     Picture picture{draws_,
                     std::nullopt,
                     particles_,

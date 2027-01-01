@@ -3,7 +3,9 @@
 add_library(nexforge_scene STATIC
   src/animation.cpp
   src/effects.cpp
+  src/formula.cpp
   src/orbit_camera.cpp
+  src/particles.cpp
   src/scene.cpp
   src/scene_file.cpp
   src/shape_mesh.cpp

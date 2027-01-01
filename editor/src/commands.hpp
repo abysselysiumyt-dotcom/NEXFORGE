@@ -52,6 +52,7 @@ class Subtree {
         entities_.front().parent = {};
         entities_.front().local.position = position;
     }
+    void set_parent(scene::EntityId parent) { entities_.front().parent = parent; }
 
     [[nodiscard]] scene::EntityId root() const { return entities_.front().id; }
     void add_to(scene::Scene& scene) const;

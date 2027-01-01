@@ -39,17 +39,34 @@ struct Stage {
     }
 };
 
+ray::ParticleInput value(float number) { return {.a = {number, number, number}}; }
+ray::ParticleInput value(Vec3 vector) { return {.a = vector, .together = false}; }
+ray::ParticleInput between(Vec3 a, Vec3 b) {
+    return {.mode = ray::ParticleInput::Mode::Random, .a = a, .b = b, .together = false};
+}
+ray::ParticleInput calculated(const char* formula, std::size_t components) {
+    ray::ParticleInput input;
+    input.mode = ray::ParticleInput::Mode::Formula;
+    const auto steps = scene::compile_formula(formula, components);
+    REQUIRE(steps.ok());
+    for (const scene::FormulaStep& step : steps.value()) {
+        input.formula.push_back({static_cast<float>(step.op), step.number});
+    }
+    return input;
+}
+
+using Op = ray::ParticleOp;
+constexpr Vec3 white{1, 1, 1};
+
 /// One that stays where it is, in the middle of its life.
-ray::ParticleEmitter still(ray::ParticleLook look = ray::ParticleLook::Glow) {
+ray::ParticleEmitter still(ray::ParticleLook look = ray::ParticleLook::Glow, float size = 1.0F,
+                           Vec3 colour = white, float opacity = 1.0F) {
     ray::ParticleEmitter e;
-    e.look = look;
-    e.burst = 1;
+    e.bursts = {{1, 0.0F}};
     e.repeat = false;
-    e.lifetime = 2.0F;
     e.time = 1.0;
-    e.speed = 0.0F;
-    e.size_start = e.size_end = 1.0F;
-    e.glow = 1.0F;
+    e.operations = {{Op::Initialize, 0, {value(2.0F), value(size), value(colour), value(opacity)}}};
+    e.sprite = ray::ParticleSprite{.look = look, .glow = 1.0F};
     return e;
 }
 
@@ -86,9 +103,8 @@ TEST_CASE("Every look of a particle is drawn where it is, and in its colour") {
          {ray::ParticleLook::Glow, ray::ParticleLook::Smoke, ray::ParticleLook::Flame,
           ray::ParticleLook::Spark, ray::ParticleLook::Drop}) {
         CAPTURE(static_cast<int>(look));
-        ray::ParticleEmitter e = still(look);
+        ray::ParticleEmitter e = still(look, 1.0F, {1.0F, 0.1F, 0.1F});
         e.transform = translation({1, 0, 0});
-        e.colour_start = e.colour_middle = e.colour_end = {1.0F, 0.1F, 0.1F};
         stage.emitters = {e};
         const Image image = stage.capture();
         const Seen seen = bright(image);
@@ -104,16 +120,15 @@ TEST_CASE("Every look of a particle is drawn where it is, and in its colour") {
 
 TEST_CASE("Particles fly, fall and land, and the same time gives the same picture") {
     Stage stage;
-    ray::ParticleEmitter e = still();
-    e.size_start = e.size_end = 0.4F;
-    e.speed = 1.5F; // Straight up.
+    ray::ParticleEmitter e = still(ray::ParticleLook::Glow, 0.4F);
+    e.operations.push_back({Op::ConeVelocity, 0, {value(1.5F), value(0.0F)}}); // Straight up.
     stage.emitters = {e};
     const Image up = stage.capture();
     CHECK(bright(up).y < 60.0F);
-    stage.emitters[0].speed = 0.0F;
-    stage.emitters[0].gravity = 2.0F;
+    stage.emitters[0].operations[1] = {Op::Gravity, 0, {value(2.0F)}};
     CHECK(bright(stage.capture()).y > 125.0F);
-    stage.emitters[0].ground = true;
+    stage.emitters[0].operations.push_back(
+        {Op::Collision, 1, {value(0.0F), value(0.0F), value(1.0F)}});
     const Seen landed = bright(stage.capture());
     CHECK(landed.y > 85.0F);
     CHECK(landed.y < 100.0F);
@@ -139,19 +154,16 @@ TEST_CASE("Things in front hide particles, and smoke hides what is behind it") {
     stage.draws[0].colour = {0.7F, 0.7F, 0.7F};
     stage.emitters.clear();
     const int clear = stage.capture().at(100, 100)[0];
-    ray::ParticleEmitter dark = still();
-    dark.colour_start = dark.colour_middle = dark.colour_end = {0, 0, 0};
-    dark.opacity = 0.9F;
-    stage.emitters = {dark};
+    stage.emitters = {still(ray::ParticleLook::Glow, 1.0F, {0, 0, 0}, 0.9F)};
     CHECK(stage.capture().at(100, 100)[0] < clear / 2);
-    stage.emitters[0].additive = 1.0F; // Adding no light changes nothing.
+    stage.emitters[0].sprite->additive = 1.0F; // Adding no light changes nothing.
     CHECK(stage.capture().at(100, 100)[0] == clear);
 }
 
 TEST_CASE("Unseen emitters cost nothing, and particles are counted") {
     Stage stage;
     ray::ParticleEmitter e = still();
-    e.burst = 50;
+    e.bursts[0].count = 50;
     stage.emitters = {e, e};
     stage.emitters[1].transform = translation({0, 0, 30}); // Behind the camera.
     for (int i = 0; i < 3; ++i) {
@@ -210,7 +222,7 @@ TEST_CASE("Particles show a picture, and a sheet of them one after the other") {
     const auto texture = stage.renderer->create_texture(sheet, {.srgb = true, .mipmaps = true});
     REQUIRE(texture.ok());
     ray::ParticleEmitter e = still(ray::ParticleLook::Picture);
-    e.picture = texture.value();
+    e.sprite->picture = texture.value();
     stage.emitters = {e};
     const auto strongest = [](std::array<std::uint8_t, 4> p) {
         return static_cast<int>(std::max_element(p.begin(), p.begin() + 3) - p.begin());
@@ -223,8 +235,8 @@ TEST_CASE("Particles show a picture, and a sheet of them one after the other") {
     CHECK(whole.at(85, 85)[0] > 100); // Up to the corners, unlike the round ones.
     CHECK(bright(whole).count > 500);
 
-    stage.emitters[0].columns = 2;
-    stage.emitters[0].rows = 2;
+    stage.emitters[0].sprite->columns = 2;
+    stage.emitters[0].sprite->rows = 2;
     for (int part = 0; part < 3; ++part) {
         CAPTURE(part);
         stage.emitters[0].time = 2.0 * (0.25 * part + 0.04);
@@ -236,7 +248,7 @@ TEST_CASE("Particles show a picture, and a sheet of them one after the other") {
 
     // Turned, it reaches farther out, and the corners of the upright one are empty.
     stage.emitters[0] = e;
-    stage.emitters[0].spin = 1.0F;
+    stage.emitters[0].operations.push_back({Op::InitialRotation, 0, {value(30.0F)}});
     CHECK(stage.capture().pixels != whole.pixels);
 
     // Without the picture, a glow takes its place.
@@ -245,6 +257,188 @@ TEST_CASE("Particles show a picture, and a sheet of them one after the other") {
     const Image glow = stage.capture();
     CHECK(bright(glow).count > 60);
     CHECK(bright(glow).count < bright(whole).count);
+    check_no_validation_messages(*stage.renderer);
+}
+
+TEST_CASE("Every kind of module does what it says") {
+    Stage stage;
+    const auto seen_with = [&](std::vector<ray::ParticleOperation> operations, double time = 1.0,
+                               std::uint32_t count = 1, float size = 0.3F) {
+        ray::ParticleEmitter e = still(ray::ParticleLook::Glow, size);
+        e.bursts[0].count = count;
+        e.time = time;
+        e.operations.insert(e.operations.end(), operations.begin(), operations.end());
+        stage.emitters = {e};
+        return bright(stage.capture());
+    };
+    // A metre is 34.6 pixels.
+    const auto near = [](float a, float b) { return std::abs(a - b) < 6.0F; };
+    CHECK(near(seen_with({}).x, 99.5F));
+    CHECK(near(seen_with({{Op::AddVelocity, 0, {value({1, 0, 0})}}}).x, 134.1F));
+    CHECK(near(seen_with({{Op::Acceleration, 0, {value({2, 0, 0})}}}).x, 134.1F));
+    CHECK(near(seen_with({{Op::Wind, 0, {value({1, 0, 0}), value(50.0F)}}}).x, 134.0F));
+    // After 1 s with a drag of 1, it got 1 - 1/e of the way.
+    CHECK(
+        near(seen_with({{Op::AddVelocity, 0, {value({1, 0, 0})}}, {Op::Drag, 0, {value(1.0F)}}}).x,
+             121.4F));
+    CHECK(near(
+        seen_with({{Op::AddVelocity, 0, {value({10, 0, 0})}}, {Op::SpeedLimit, 0, {value(1.0F)}}})
+            .x,
+        134.1F));
+    CHECK(seen_with({{Op::PointAttraction, 0, {value(2.0F), value(0.0F), value({0, 5, 0})}}}).y <
+          75.0F);
+    // Too far away to be pulled.
+    CHECK(
+        near(seen_with({{Op::PointAttraction, 0, {value(2.0F), value(1.0F), value({0, 5, 0})}}}).y,
+             99.5F));
+    CHECK(near(
+        seen_with({{Op::AddVelocity, 0, {value({1, 0, 0})}}, {Op::Orbit, 0, {value(180.0F)}}}).x,
+        65.0F));
+    CHECK(seen_with({{Op::CurlNoise, 0, {value(20.0F), value(0.5F), value(0.0F)}}}, 1.0, 1).count !=
+          0);
+
+    // Larger areas show more.
+    const std::size_t one = seen_with({}).count;
+    for (const ray::ParticleOperation& place :
+         {ray::ParticleOperation{Op::BoxLocation, 0, {value({2, 2, 2})}},
+          ray::ParticleOperation{Op::SphereLocation, 0, {value(1.0F)}},
+          ray::ParticleOperation{Op::SphereLocation, 1, {value(1.0F)}},
+          ray::ParticleOperation{Op::RingLocation, 0, {value(1.0F), value(0.1F)}},
+          ray::ParticleOperation{Op::CylinderLocation, 1, {value(1.0F), value(1.0F)}}}) {
+        CAPTURE(static_cast<int>(place.op));
+        CHECK(seen_with({place}, 1.0, 40).count > one * 3);
+    }
+    // From the middle of a ball to all sides.
+    CHECK(seen_with({{Op::SphereLocation, 0, {value(0.1F)}},
+                     {Op::PointVelocity, 0, {value(1.0F), value({0, 0, 0})}}},
+                    1.0, 60)
+              .count > one * 4);
+
+    // It bounces back up, sticks, or is gone.
+    const ray::ParticleOperation fall{Op::Gravity, 0, {value(9.8F)}};
+    const auto hit = [&](std::uint32_t choice, double time) {
+        return seen_with({fall, {Op::Collision, choice, {value(-1.0F), value(0.9F), value(0.0F)}}},
+                         time);
+    };
+    CHECK(hit(1, 1.5).y > 120.0F);
+    CHECK(hit(0, 0.85).y < hit(1, 0.85).y - 12.0F); // Up again after 0.45 s.
+    CHECK(hit(2, 0.3).count > 0);
+    CHECK(hit(2, 0.8).count == 0);
+    const ray::ParticleOperation fly{Op::AddVelocity, 0, {value({1, 0, 0})}};
+    CHECK(seen_with({fly, {Op::KillVolume, 0, {value({1, 1, 1})}}}, 0.3).count > 0);
+    CHECK(seen_with({fly, {Op::KillVolume, 0, {value({1, 1, 1})}}}, 0.9).count == 0);
+
+    CHECK(seen_with({{Op::SizeOverLife, 0, {value(3.0F)}}}).count > one * 4);
+    CHECK(seen_with({{Op::OpacityOverLife, 0, {value(0.0F)}}}).count == 0);
+    CHECK(seen_with({{Op::SetValue, 3, {value(1.0F)}}}).count > one * 4);
+    CHECK(near(seen_with({{Op::SetValue, 0, {value({-1, 0, 0})}}}).x, 65.0F));
+    // Fast ones are three times as large.
+    const ray::ParticleOperation by_speed{
+        Op::SizeBySpeed, 0, {value(1.0F), value(3.0F), value(0.0F), value(1.0F)}};
+    CHECK(seen_with({fly, by_speed}).count > seen_with({by_speed}).count * 4);
+    check_no_validation_messages(*stage.renderer);
+}
+
+TEST_CASE("Values can be random, follow a curve, or be calculated") {
+    Stage stage;
+    const auto at = [&](ray::ParticleInput place, double time, std::uint32_t count = 1) {
+        ray::ParticleEmitter e = still(ray::ParticleLook::Glow, 0.3F);
+        e.time = time;
+        e.bursts[0].count = count;
+        e.operations.push_back({Op::SetValue, 0, {std::move(place)}});
+        stage.emitters = {e};
+        return bright(stage.capture());
+    };
+    const auto x_of = [](float metres) { return 99.5F + 34.6F * metres; };
+    ray::ParticleInput curve;
+    curve.mode = ray::ParticleInput::Mode::Curve;
+    curve.curve = {{-1, 0, 0}, {1, 0, 0}, {0, 0, 0}};
+    CHECK(std::abs(at(curve, 0.0001).x - x_of(-1)) < 3.0F);
+    CHECK(std::abs(at(curve, 0.5).x - x_of(0)) < 3.0F); // It lives for 2 s.
+    CHECK(std::abs(at(curve, 1.0).x - x_of(1)) < 3.0F);
+    CHECK(std::abs(at(curve, 1.5).x - x_of(0.5F)) < 3.0F);
+    CHECK(at(between({-1, 0, 0}, {1, 0, 0}), 1.0, 60).count > at(curve, 1.0).count * 4);
+
+    // The GPU and the CPU calculate the same.
+    for (const char* formula :
+         {"age * 0.5, 0, 0", "sin(age * 2) + 0.1, cos(pi) + 1, 0", "life ^ 2 * 2 - 1, 0, 0",
+          "mix(-1, 1, smoothstep(0, 1, life)), 0, 0", "(age > 0.5) - 0.5, max(0, -3), 0",
+          "-clamp(age * 3, 0, 1) + floor(1.9) / 2, 0, 0", "fract(2.75) % 0.5, 0, 0",
+          "abs(-1) - sqrt(0.25) * step(0.2, age), min(0, 1), exp(0) - 1",
+          "lifetime / 2 - sign(time), 0, 0"}) {
+        CAPTURE(std::string(formula));
+        for (const double time : {0.3, 1.1}) {
+            scene::FormulaValues values{};
+            values[0] = static_cast<float>(time);
+            values[1] = values[0] / 2.0F;
+            values[2] = 2.0F;
+            values[3] = values[0];
+            const auto steps = scene::compile_formula(formula, 3);
+            REQUIRE(steps.ok());
+            const Vec3 expected = scene::run_formula(steps.value(), values);
+            CHECK(std::abs(at(calculated(formula, 3), time).x - x_of(expected.x)) < 3.0F);
+        }
+    }
+    check_no_validation_messages(*stage.renderer);
+}
+
+TEST_CASE("The way of a particle does not depend on which moments are shown") {
+    // Otherwise it would tremble.
+    Stage stage;
+    ray::ParticleEmitter e = still(ray::ParticleLook::Glow, 0.3F);
+    e.operations.push_back({Op::AddVelocity, 0, {value({1, 1, 0})}});
+    e.operations.push_back({Op::CurlNoise, 0, {value(3.0F), value(1.0F), value(0.2F)}});
+    float x = 0.0F;
+    float y = 0.0F;
+    float fastest = 0.0F;
+    for (int i = 0; i < 30; ++i) {
+        e.time = 0.5 + 0.01 * i;
+        stage.emitters = {e};
+        const Seen seen = bright(stage.capture());
+        if (i > 0) {
+            fastest = std::max(fastest, std::hypot(seen.x - x, seen.y - y));
+        }
+        x = seen.x;
+        y = seen.y;
+    }
+    CHECK(fastest < 2.5F);
+}
+
+TEST_CASE("Particles draw trails, and others begin where they die") {
+    Stage stage;
+    ray::ParticleEmitter e = still(ray::ParticleLook::Glow, 0.2F);
+    e.operations.push_back({Op::AddVelocity, 0, {value({1, 0, 0})}});
+    stage.emitters = {e};
+    const Seen without = bright(stage.capture());
+    stage.emitters[0].trail = ray::ParticleTrail{.length = 1.0F, .width = 1.0F};
+    const Seen with = bright(stage.capture());
+    CHECK(with.count > without.count + 60);
+    CHECK(with.x < without.x - 5.0F); // Behind it.
+
+    // The first one lives for 2 s and gets 2 m far. Then others take its place.
+    ray::ParticleEmitter child = still(ray::ParticleLook::Glow, 0.2F);
+    child.bursts.clear();
+    child.source = ray::ParticleSource{.emitter = 0, .along = false, .count = 20, .speed = 0.0F};
+    child.operations.push_back({Op::ConeVelocity, 0, {value(0.5F), value(180.0F)}});
+    stage.emitters = {e, child};
+    stage.emitters[0].time = stage.emitters[1].time = 1.9;
+    CHECK(bright(stage.capture()).count < without.count * 2);
+    stage.emitters[0].time = stage.emitters[1].time = 2.8;
+    const Seen burst = bright(stage.capture());
+    CHECK(burst.count > without.count * 4);
+    CHECK(std::abs(burst.x - 168.7F) < 9.0F);
+    // Along the way, they are everywhere that it has been.
+    stage.emitters[1].source->along = true;
+    stage.emitters[1].operations.pop_back();
+    stage.emitters[0].time = stage.emitters[1].time = 1.5;
+    const Seen way = bright(stage.capture());
+    CHECK(way.count > without.count * 3);
+    CHECK(way.x < 140.0F);
+    // A source that does not exist, or has one itself, is ignored.
+    stage.emitters[1].source->emitter = 7;
+    CHECK(bright(stage.capture()).count <= without.count + 10);
+    stage.emitters[1].source->emitter = 1;
+    CHECK(bright(stage.capture()).count <= without.count + 10);
     check_no_validation_messages(*stage.renderer);
 }
 

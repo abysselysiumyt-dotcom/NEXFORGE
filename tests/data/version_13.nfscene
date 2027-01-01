@@ -1,0 +1,44 @@
+{
+  "format": "nexforge-scene",
+  "version": 13,
+  "entities": [
+    {
+      "id": "000000000000000a000000000000000b",
+      "name": "Fireworks",
+      "position": [1, 2, 3]
+    },
+    {
+      "id": "000000000000000c000000000000000d",
+      "name": "Rockets",
+      "parent": "000000000000000a000000000000000b",
+      "particles": {
+        "modules": [
+          { "type": "spawn_rate", "rate": 2 },
+          { "type": "initialize", "lifetime": { "random": [1, 1.5] }, "colour": [1, 0.5, 0.25] },
+          { "type": "cone_velocity", "speed": 6, "angle": 8 },
+          { "type": "gravity", "enabled": false, "strength": 3 },
+          { "type": "size_over_life", "scale": { "curve": [[0, 1], [0.5, 2], [1, 0]], "smooth": true } },
+          { "type": "trail", "length": 0.5 }
+        ]
+      }
+    },
+    {
+      "id": "000000000000000e000000000000000f",
+      "name": "Stars",
+      "parent": "000000000000000a000000000000000b",
+      "particles": {
+        "enabled": false,
+        "modules": [
+          { "type": "spawn_from_other", "source": "Rockets", "count": 50 },
+          { "type": "set", "choice": "velocity", "value": { "formula": "cos(age), 0, sin(age)" } },
+          { "type": "sprite", "choice": "picture", "picture": "0000000000000001000000000000000a" }
+        ]
+      }
+    },
+    {
+      "id": "00000000000000100000000000000011",
+      "name": "Torch",
+      "effect": "0000000000000002000000000000000b"
+    }
+  ]
+}

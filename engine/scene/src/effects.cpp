@@ -8,7 +8,7 @@
 namespace nf::scene {
 namespace {
 
-using P = ParticlesComponent;
+using P = SimpleParticles;
 using Look = P::Look;
 
 constexpr std::array numbers{
@@ -41,6 +41,127 @@ constexpr std::array colours{
     ParticleColour{"colour_middle", &P::colour_middle},
     ParticleColour{"colour_end", &P::colour_end},
 };
+
+using T = ModuleType;
+using V = ModuleValue;
+
+/// A module with these values. Other inputs keep their usual ones.
+ParticleModule module(T type, std::vector<V> inputs, std::uint8_t choice = 0) {
+    ParticleModule made = make_module(type);
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        made.inputs[i] = std::move(inputs[i]);
+    }
+    made.choice = choice;
+    return made;
+}
+V one(float value) { return V::constant(value); }
+
+/// Opacity or size that ends softly.
+V fading() { return V::from({{0.0F, {1, 1, 1}}, {0.6F, {1, 1, 1}}, {1.0F, {}}}, true); }
+
+constexpr std::uint8_t glow_look = 0;
+constexpr std::uint8_t smoke_look = 1;
+constexpr std::uint8_t spark_look = 3;
+
+ParticlesComponent rockets() {
+    ParticlesComponent p;
+    p.modules = {
+        module(T::EmitterState, {one(2.0F)}),
+        module(T::SpawnRate, {one(1.1F)}),
+        module(T::Initialize,
+               {V::random(0.95F, 1.2F), one(0.12F), V::constant({1.0F, 0.72F, 0.38F})}),
+        module(T::BoxLocation, {V::constant({2.4F, 0.0F, 1.0F})}),
+        module(T::ConeVelocity, {V::random(5.0F, 6.2F), one(8.0F)}),
+        module(T::Gravity, {one(3.0F)}),
+        module(T::Wobble, {one(0.35F)}),
+        module(T::Sprite, {one(4.0F), one(1.0F)}, glow_look),
+        module(T::Trail, {one(0.45F), one(0.45F), one(1.6F), one(1.0F)}),
+    };
+    return p;
+}
+
+ParticlesComponent stars(const char* rockets) {
+    ParticlesComponent p;
+    p.modules = {
+        module(T::SpawnFromOther, {one(130.0F), one(0.15F)}),
+        module(T::Initialize, {V::random(0.9F, 1.7F), V::random(0.06F, 0.10F),
+                               V::random({1.0F, 0.16F, 0.30F}, {0.22F, 0.55F, 1.0F})}),
+        module(T::SphereLocation, {one(0.05F)}),
+        module(T::ConeVelocity, {V::random(3.0F, 3.9F), one(180.0F)}),
+        module(T::Gravity, {one(2.2F)}),
+        module(T::Drag, {one(1.7F)}),
+        module(T::OpacityOverLife, {fading()}),
+        module(T::Flicker, {one(0.7F), one(14.0F)}),
+        module(T::Sprite, {one(4.0F), one(1.0F)}, glow_look),
+        module(T::Trail, {one(0.28F), one(0.6F), one(2.6F), one(1.0F)}),
+    };
+    p.modules.front().source = rockets;
+    return p;
+}
+
+/// Turns faster and wider the higher it is.
+ParticlesComponent whirl(bool leaves) {
+    ParticlesComponent p;
+    const float life = leaves ? 3.0F : 3.6F;
+    p.modules = {
+        module(T::EmitterState, {one(2.0F)}),
+        module(T::SpawnRate, {one(leaves ? 40.0F : 190.0F)}),
+        module(T::Initialize, {V::random(life * 0.8F, life * 1.2F),
+                               leaves ? V::random(0.05F, 0.11F) : V::random(0.45F, 0.8F),
+                               leaves ? V::random({0.30F, 0.16F, 0.04F}, {0.12F, 0.20F, 0.05F})
+                                      : V::random({0.19F, 0.16F, 0.13F}, {0.30F, 0.26F, 0.22F}),
+                               one(leaves ? 1.0F : 0.34F)}),
+        module(T::SetValue,
+               {V::calculated(
+                   std::string("cos(index * 2.4 + age * 7) * (0.25 + age * age * ") +
+                   (leaves ? "0.17) * (1 + random * 0.5)" : "0.13) * (0.8 + random * 0.4)") +
+                   ", age * 1.35, sin(index * 2.4 + age * 7) * (0.25 + age * age * " +
+                   (leaves ? "0.17) * (1 + random * 0.5)" : "0.13) * (0.8 + random * 0.4)"))}),
+        module(T::SizeOverLife,
+               {leaves ? one(1.0F) : V::from({{0.0F, {1, 1, 1}}, {1.0F, {2, 2, 2}}})}),
+        module(T::OpacityOverLife,
+               {V::from({{0.0F, {}}, {0.15F, {1, 1, 1}}, {0.6F, {1, 1, 1}}, {1.0F, {}}}, true)}),
+        module(T::Spin, {V::random(-160.0F, 160.0F)}),
+        module(T::Sprite, {one(0.0F), one(0.0F)}, leaves ? glow_look : smoke_look),
+    };
+    return p;
+}
+
+ParticlesComponent portal_ring() {
+    ParticlesComponent p;
+    p.modules = {
+        module(T::EmitterState, {one(2.0F)}),
+        module(T::SpawnRate, {one(420.0F)}),
+        module(T::Initialize, {V::random(0.5F, 1.1F), V::random(0.03F, 0.08F),
+                               V::random({0.15F, 0.45F, 1.0F}, {0.55F, 0.20F, 1.0F})}),
+        module(T::RingLocation, {one(1.1F), one(0.14F)}),
+        module(T::Vortex, {one(5.0F), one(2.0F)}),
+        module(T::CurlNoise, {one(2.0F), one(0.5F)}),
+        module(T::Orbit, {one(110.0F)}),
+        module(T::OpacityOverLife, {fading()}),
+        module(T::Sprite, {one(3.0F), one(1.0F), one(0.04F)}, spark_look),
+        module(T::Trail, {one(0.16F), one(0.7F), one(2.2F), one(1.0F)}),
+    };
+    return p;
+}
+
+ParticlesComponent portal_inside() {
+    ParticlesComponent p;
+    p.modules = {
+        module(T::EmitterState, {one(2.0F)}),
+        module(T::SpawnRate, {one(34.0F)}),
+        module(T::Initialize,
+               {one(1.6F), V::random(0.7F, 1.1F),
+                V::random({0.05F, 0.10F, 0.45F}, {0.20F, 0.04F, 0.50F}), one(0.30F)}),
+        module(T::RingLocation, {V::random(0.2F, 0.7F), one(0.05F)}),
+        module(T::InitialRotation, {V::random(-180.0F, 180.0F)}),
+        module(T::Orbit, {one(-80.0F)}),
+        module(T::OpacityOverLife, {V::from({{0.0F, {}}, {0.4F, {1, 1, 1}}, {1.0F, {}}}, true)}),
+        module(T::Spin, {V::random(-90.0F, 90.0F)}),
+        module(T::Sprite, {one(1.2F), one(1.0F)}, smoke_look),
+    };
+    return p;
+}
 
 P flames() {
     P p;
@@ -122,9 +243,19 @@ struct Part {
     Transform place;
 };
 
+Components with(ParticlesComponent particles) {
+    Components components;
+    components.particles = std::move(particles);
+    return components;
+}
+
+/// What lies flat stands up, above the ground.
+const Transform upright{
+    {0.0F, 1.35F, 0.0F}, axis_angle({1.0F, 0.0F, 0.0F}, radians(90.0F)), {1, 1, 1}};
+
 Components with(const P& particles) {
     Components components;
-    components.particles = particles;
+    components.particles.emplace(modules_from(particles));
     return components;
 }
 
@@ -328,6 +459,12 @@ std::vector<Part> parts_of(Effect effect) {
         flies.glow = 1.8F;
         return {{"Fireflies", with(flies), {{0.0F, 1.1F, 0.0F}, {}, {1.0F, 1.0F, 1.0F}}}};
     }
+    case Effect::Fireworks:
+        return {{"Rockets", with(rockets()), {}}, {"Stars", with(stars("Rockets")), {}}};
+    case Effect::Tornado:
+        return {{"Dust", with(whirl(false)), {}}, {"Leaves", with(whirl(true)), {}}};
+    case Effect::Portal:
+        return {{"Ring", with(portal_ring()), upright}, {"Inside", with(portal_inside()), upright}};
     }
     panic("this effect has no parts");
 }
@@ -338,8 +475,9 @@ std::span<const ParticleNumber> particle_numbers() { return numbers; }
 std::span<const ParticleColour> particle_colours() { return colours; }
 
 const char* name_of(Effect effect) {
-    static constexpr std::array names{"Fire", "Explosion", "Smoke", "Sparks",   "Fountain",
-                                      "Rain", "Snow",      "Magic", "Fireflies"};
+    static constexpr std::array names{"Fire",      "Explosion", "Smoke",   "Sparks",
+                                      "Fountain",  "Rain",      "Snow",    "Magic",
+                                      "Fireflies", "Fireworks", "Tornado", "Portal"};
     static_assert(names.size() == all_effects.size());
     return names.at(static_cast<std::size_t>(effect));
 }

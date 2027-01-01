@@ -3,6 +3,7 @@
 
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
+#include "nexforge/project/file_actions.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -46,6 +47,7 @@ bool is_picture_file(const fs::path& path) {
 }
 
 bool is_material_file(const fs::path& path) { return lower_extension(path) == ".nfmaterial"; }
+bool is_effect_file(const fs::path& path) { return lower_extension(path) == ".nfeffect"; }
 
 AssetLibrary::AssetLibrary(const fs::path& folder) {
     std::error_code error;
@@ -161,7 +163,7 @@ void AssetLibrary::scan() {
                 it.disable_recursion_pending();
             }
         } else if (!hidden && (is_model_file(it->path()) || is_picture_file(it->path()) ||
-                               is_material_file(it->path()))) {
+                               is_material_file(it->path()) || is_effect_file(it->path()))) {
             assets.insert(it->path());
             if (is_picture_file(it->path())) {
                 pictures_.insert(it->path());
@@ -303,17 +305,12 @@ Result<AssetId> AssetLibrary::id_of(const fs::path& file) {
     return record.id;
 }
 
-Result<fs::path> AssetLibrary::import(const fs::path& file) {
+Result<fs::path> AssetLibrary::import(const fs::path& file, const fs::path& folder) {
     std::error_code error;
-    const fs::path assets = folder_ / "assets";
-    fs::create_directories(assets, error);
-    fs::path target = assets / file.filename();
-    for (int number = 2; fs::exists(target, error) || fs::exists(record_path(target), error);
-         ++number) {
-        target = assets / file.stem();
-        target += std::format(" {}", number);
-        target += file.extension();
-    }
+    const fs::path into = folder.empty() ? folder_ / "assets" : folder;
+    fs::create_directories(into, error);
+    const fs::path target =
+        free_path(into, display_path(file.stem()), display_path(file.extension()));
     if (!fs::copy_file(file, target, error)) {
         return make_error(ErrorCode::Io, "Cannot copy '{}' to '{}': {}", display_path(file),
                           display_path(target), error.message());

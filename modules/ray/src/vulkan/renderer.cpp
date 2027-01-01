@@ -12,6 +12,7 @@
 #include "vulkan/material_store.hpp"
 #include "vulkan/mesh_pass.hpp"
 #include "vulkan/mesh_store.hpp"
+#include "vulkan/particle_data.hpp"
 #include "vulkan/particle_pass.hpp"
 #include "vulkan/particle_schedule.hpp"
 #include "vulkan/profiler.hpp"
@@ -115,59 +116,94 @@ ObjectData object_data(const ResolvedDraw& draw, std::size_t first_value) {
     return object;
 }
 
-EmitterData emitter_data(const ParticleEmitter& emitter, const ParticleSchedule& now) {
-    const auto with = [](Vec3 v, float w) { return Vec4{v.x, v.y, v.z, w}; };
-    EmitterData data;
-    data.world = emitter.transform;
-    data.area = with(emitter.area, emitter.angle);
-    data.motion = {emitter.speed, emitter.speed_spread, emitter.gravity, emitter.drag};
-    data.swirl = {emitter.turbulence, emitter.orbit, emitter.stretch, emitter.ground ? 1.0F : 0.0F};
-    data.size = {emitter.size_start, emitter.size_end, emitter.size_spread, emitter.opacity};
-    data.colour_start = with(emitter.colour_start, emitter.glow);
-    data.colour_middle = with(emitter.colour_middle, emitter.additive);
-    data.colour_end = with(emitter.colour_end, emitter.lifetime_spread);
-    data.time = {emitter.lifetime, now.stream_age, now.stream_step, now.burst_age};
-    data.burst = {now.burst_step, emitter.spin, 0.0F, 0.0F};
-    data.counts = {now.stream_count, now.stream_newest, emitter.burst, now.burst_newest};
-    data.look = {static_cast<std::uint32_t>(emitter.look), emitter.seed,
-                 std::max(emitter.columns, 1U), std::max(emitter.rows, 1U)};
-    return data;
-}
-
 /// Adds what this picture shows of the emitters, the farthest first.
-void add_particles(Picture& picture, std::vector<EmitterData>& all, const TextureStore& textures,
-                   TextureHandle white) {
+void add_particles(Picture& picture, ParticleData& all, const TextureStore& textures,
+                   TextureHandle white, std::uint32_t most_points, bool slow) {
     struct Shown {
         const ParticleEmitter* emitter;
-        ParticleSchedule now;
-        float distance;
+        std::vector<ParticleRow> rows;
+        std::uint32_t for_each = 1;
+        float distance = 0.0F;
+    };
+    const Vec3 eye{picture.view.eye.x, picture.view.eye.y, picture.view.eye.z};
+    const auto additive = [](const ParticleEmitter& emitter) {
+        return emitter.sprite ? emitter.sprite->additive : emitter.trail->additive;
     };
     std::vector<Shown> shown;
-    const Vec4 eye = picture.view.eye;
     for (const ParticleEmitter& emitter : picture.particles) {
-        const ParticleSchedule now = schedule(emitter);
-        if (now.instances(emitter.burst) == 0 ||
-            !in_view(*picture.view_projection, reach_of(emitter))) {
+        if (!emitter.sprite && !emitter.trail) {
             continue;
         }
-        const Vec3 way = transform_point(emitter.transform, {}) - Vec3{eye.x, eye.y, eye.z};
-        shown.push_back({&emitter, now, length(way)});
+        Shown one{&emitter, {}};
+        Ball reach = reach_of(emitter);
+        Mat4 place = emitter.transform;
+        if (const auto& source = emitter.source) {
+            if (source->emitter >= picture.particles.size()) {
+                continue;
+            }
+            const ParticleEmitter& other = picture.particles[source->emitter];
+            if (other.source || &other == &emitter) {
+                continue;
+            }
+            const float life = longest_life(other);
+            one.rows = schedule(other, life + longest_life(emitter));
+            const float count = source->along ? std::ceil(source->count * life) : source->count;
+            one.for_each = static_cast<std::uint32_t>(std::clamp(count, 0.0F, 100000.0F));
+            if (one.for_each == 0) {
+                continue;
+            }
+            // The newest ones, if there are too many.
+            std::uint32_t left = max_particles / one.for_each;
+            for (ParticleRow& row : one.rows) {
+                row.count = std::min(row.count, left);
+                left -= row.count;
+            }
+            const Ball from = reach_of(other);
+            reach = {from.centre, from.radius + reach.radius};
+            place = other.transform;
+        } else {
+            one.rows = schedule(emitter, longest_life(emitter));
+        }
+        if (count_of(one.rows) == 0 || !in_view(*picture.view_projection, reach)) {
+            continue;
+        }
+        one.distance = length(transform_point(place, {}) - eye);
+        shown.push_back(std::move(one));
     }
-    std::ranges::stable_sort(shown, [](const Shown& a, const Shown& b) {
+    std::ranges::stable_sort(shown, [&](const Shown& a, const Shown& b) {
         // At about the same place, what covers goes behind what glows.
         const float first = std::round(a.distance);
         const float second = std::round(b.distance);
-        return first != second ? first > second : a.emitter->additive < b.emitter->additive;
+        return first != second ? first > second : additive(*a.emitter) < additive(*b.emitter);
     });
+    std::unordered_map<std::uint32_t, std::uint32_t> sources;
     for (const Shown& one : shown) {
-        const GpuTexture* own = textures.find(one.emitter->picture);
-        const GpuTexture* shown_picture = own != nullptr ? own : textures.find(white);
-        picture.particle_draws.push_back({static_cast<std::uint32_t>(all.size()),
-                                          one.now.instances(one.emitter->burst),
-                                          shown_picture->descriptor});
-        all.push_back(emitter_data(*one.emitter, one.now));
-        if (own == nullptr && one.emitter->look == ParticleLook::Picture) {
-            all.back().look[0] = static_cast<std::uint32_t>(ParticleLook::Glow);
+        const ParticleEmitter& emitter = *one.emitter;
+        const std::uint32_t instances = count_of(one.rows) * one.for_each;
+        const std::uint32_t each = points_per_particle + (emitter.trail ? trail_points : 0);
+        if (std::uint64_t{all.points} + std::uint64_t{instances} * each > most_points) {
+            continue;
+        }
+        std::uint32_t source = 0;
+        if (emitter.source) {
+            const auto [known, is_new] = sources.try_emplace(emitter.source->emitter, 0);
+            if (is_new) {
+                known->second = all.add(picture.particles[emitter.source->emitter], {}, 1, 0, slow);
+            }
+            source = known->second + 1;
+        }
+        const std::uint32_t number = all.add(emitter, one.rows, one.for_each, source, slow);
+        const GpuTexture* plain = textures.find(white);
+        if (emitter.trail) {
+            picture.particle_draws.push_back({number, instances, plain->descriptor, true});
+        }
+        if (emitter.sprite) {
+            const GpuTexture* own = textures.find(emitter.sprite->picture);
+            picture.particle_draws.push_back(
+                {number, instances, (own != nullptr ? own : plain)->descriptor, false});
+            if (own == nullptr && emitter.sprite->look == ParticleLook::Picture) {
+                all.emitters[number].look[0] = static_cast<std::uint32_t>(ParticleLook::Glow);
+            }
         }
     }
 }
@@ -306,6 +342,8 @@ class Renderer::Impl {
     std::unique_ptr<ShaderStore> shaders_;
     std::unique_ptr<MaterialStore> materials_;
     std::unique_ptr<SceneBuffers> scene_;
+    std::unique_ptr<ParticleSimulation> simulation_;
+    ParticleData particle_data_; ///< Of the present frame.
     std::unique_ptr<Profiler> profiler_;
     std::unique_ptr<Environment> environment_;
     std::unique_ptr<Swapchain> swapchain_; // Only with a surface.
@@ -392,6 +430,11 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return scene.error();
     }
     scene_ = std::move(scene).value();
+    auto simulation = ParticleSimulation::create(*device_, *scene_);
+    if (!simulation) {
+        return simulation.error();
+    }
+    simulation_ = std::move(simulation).value();
     auto profiler = Profiler::create(*device_);
     if (!profiler) {
         return profiler.error();
@@ -746,7 +789,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
 
     std::vector<ViewData> views;
     DrawListBuilder builder;
-    std::vector<EmitterData> emitters;
+    particle_data_ = {};
     std::vector<WaterData> waters;
     std::vector<Vec4> ripples;
     std::vector<LightData> lights;
@@ -789,7 +832,8 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
             view.behind = environment_->behind_part(picture->extent);
         }
         views.push_back(view);
-        add_particles(*picture, emitters, *textures_, materials_->white());
+        add_particles(*picture, particle_data_, *textures_, materials_->white(),
+                      simulation_->most_points(), device_->gpu().info.type == GpuType::Software);
         add_waters(*picture, waters, ripples, device_->gpu().info.type == GpuType::Software);
         picture->lists = builder.add(picture->draws, *picture->view_projection,
                                      picture->cascades ? &*picture->cascades : nullptr);
@@ -811,8 +855,9 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         }
         objects.push_back(object_data(*draw, first));
     }
-    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters, values,
-                          waters, ripples);
+    NF_RETURN_IF_ERROR(simulation_->prepare(frame_index_, particle_data_.points));
+    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(),
+                          particle_data_.emitters, values, waters, ripples, particle_data_.values);
 }
 
 Status Renderer::Impl::prepare_materials(std::span<Picture* const> pictures) {
@@ -847,8 +892,9 @@ Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits sam
     if (!grid) {
         return grid.error();
     }
-    auto particles = ParticlePass::create(*device_, *scene_, environment_->descriptor_layout(),
-                                          textures_->descriptor_layout(), format, samples);
+    auto particles =
+        ParticlePass::create(*device_, *scene_, environment_->descriptor_layout(),
+                             textures_->descriptor_layout(), *simulation_, format, samples);
     if (!particles) {
         return particles.error();
     }
@@ -985,8 +1031,8 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     if (!picture.particle_draws.empty()) {
         profiler_->mark(commands, GpuPart::Background);
         passes->particles->record(commands, scene_->descriptor(frame_index_),
-                                  environment_->descriptor(), picture.view_index,
-                                  picture.particle_draws, *profiler_);
+                                  environment_->descriptor(), simulation_->descriptor(frame_index_),
+                                  picture.view_index, picture.particle_draws, *profiler_);
         profiler_->mark(commands, GpuPart::Particles);
     }
     if (picture.ui != nullptr) {
@@ -1013,6 +1059,11 @@ Status Renderer::Impl::record(const Frame& frame, std::span<const Picture> views
     if (const auto jobs = meshes_->jobs(); !jobs.empty()) {
         skins_->record(commands, frame_index_, jobs);
         profiler_->mark(commands, GpuPart::Objects);
+    }
+    if (particle_data_.points > 0) {
+        simulation_->record(commands, frame_index_, scene_->descriptor(frame_index_),
+                            particle_data_.emitters);
+        profiler_->mark(commands, GpuPart::Particles);
     }
     for (const Picture& view : views) {
         record_picture(commands, view);

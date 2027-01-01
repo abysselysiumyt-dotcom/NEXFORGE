@@ -186,22 +186,11 @@ Status Components::check() const {
         return make_error(ErrorCode::InvalidArgument,
                           "Fog needs a density from 0 to 10 and a height from 0.1 to 100000 m");
     }
+    if (effect && !effect->effect.valid()) {
+        return make_error(ErrorCode::InvalidArgument, "The effect has no valid ID");
+    }
     if (particles) {
-        for (const ParticleNumber& number : particle_numbers()) {
-            if (!within((*particles).*number.value, number.low, number.high)) {
-                return make_error(ErrorCode::InvalidArgument,
-                                  "The {} of particles has to be from {} to {}", number.name,
-                                  number.low, number.high);
-            }
-        }
-        const Vec3 area = particles->area;
-        if (!positive(particles->colour_start) || !positive(particles->colour_middle) ||
-            !positive(particles->colour_end) || !within(area.x, 0.0F, 10000.0F) ||
-            !within(area.y, 0.0F, 10000.0F) || !within(area.z, 0.0F, 10000.0F)) {
-            return make_error(ErrorCode::InvalidArgument,
-                              "The colours of particles cannot be negative, and their area has to "
-                              "be from 0 to 10000 m");
-        }
+        NF_RETURN_IF_ERROR(particles->check());
     }
     if (water) {
         for (const WaterNumber& number : water_numbers()) {

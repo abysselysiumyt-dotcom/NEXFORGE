@@ -34,12 +34,13 @@ Result<std::unique_ptr<SceneBuffers>> SceneBuffers::create(const Device& device)
     const VolkDeviceTable& vk = device.vk();
     std::unique_ptr<SceneBuffers> result(new SceneBuffers(device));
 
-    std::array<VkDescriptorSetLayoutBinding, 8> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 9> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[i].descriptorCount = 1;
-        bindings[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[i].stageFlags =
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     }
     VkDescriptorSetLayoutCreateInfo layout_info{};
     layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -115,7 +116,8 @@ Status SceneBuffers::upload(std::size_t frame, std::span<const ViewData> views,
                             std::span<const ObjectData> objects, std::span<const LightData> lights,
                             std::span<const std::uint32_t> numbers,
                             std::span<const EmitterData> emitters, std::span<const Vec4> values,
-                            std::span<const WaterData> waters, std::span<const Vec4> ripples) {
+                            std::span<const WaterData> waters, std::span<const Vec4> ripples,
+                            std::span<const Vec4> particle_data) {
     PerFrame& target = frames_[frame];
     NF_RETURN_IF_ERROR(write(target, 0, views.data(), views.size_bytes()));
     NF_RETURN_IF_ERROR(write(target, 1, objects.data(), objects.size_bytes()));
@@ -124,7 +126,8 @@ Status SceneBuffers::upload(std::size_t frame, std::span<const ViewData> views,
     NF_RETURN_IF_ERROR(write(target, 4, emitters.data(), emitters.size_bytes()));
     NF_RETURN_IF_ERROR(write(target, 5, values.data(), values.size_bytes()));
     NF_RETURN_IF_ERROR(write(target, 6, waters.data(), waters.size_bytes()));
-    return write(target, 7, ripples.data(), ripples.size_bytes());
+    NF_RETURN_IF_ERROR(write(target, 7, ripples.data(), ripples.size_bytes()));
+    return write(target, 8, particle_data.data(), particle_data.size_bytes());
 }
 
 } // namespace nf::ray::vulkan

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define OWN_CONSTANTS
 #include "scene.glsl"
 #include "particle.glsl"
 #define ENVIRONMENT_SET 1
@@ -13,6 +14,7 @@ layout(location = 2) flat in vec4 in_colour;
 layout(location = 3) flat in vec4 in_random;
 layout(location = 4) flat in vec3 in_right;
 layout(location = 5) flat in vec3 in_up;
+layout(location = 6) in float in_shown;
 
 layout(location = 0) out vec4 out_colour; // Already multiplied with its opacity.
 
@@ -54,16 +56,18 @@ vec4 from_sheet(uvec2 sheet, float age) {
 }
 
 void main() {
-    const Emitter e = emitters[constants.cascade];
+    const Emitter e = emitters[constants.emitter_index];
     const View view = views[constants.view_index];
+    const bool trail = constants.is_trail != 0u;
+    const uint look = trail ? look_glow : e.look.x;
     const float away = length(in_point);
-    if ((away >= 1.0 && e.look.x != look_picture) || in_colour.a <= 0.0) {
+    if ((away >= 1.0 && look != look_picture) || in_colour.a <= 0.0) {
         discard;
     }
     const float rim = 1.0 - away;
     float cover;
     vec3 colour = in_colour.rgb;
-    switch (e.look.x) {
+    switch (look) {
     case look_smoke: {
         const float n = clumps(in_point * 1.6 + in_random.xy + in_random.z * 0.7);
         cover = smoothstep(0.10, 0.75, rim + (n - 0.5) * 0.9) * smoothstep(0.0, 0.25, rim);
@@ -84,7 +88,7 @@ void main() {
         cover = smoothstep(0.0, 0.45, rim);
         break;
     case look_picture: {
-        const vec4 texel = from_sheet(e.look.zw, in_random.z);
+        const vec4 texel = from_sheet(e.look.yz, in_random.z);
         cover = texel.a;
         colour *= texel.rgb;
         break;
@@ -94,16 +98,16 @@ void main() {
         break;
     }
     // Large soft ones would show a hard line where they meet the ground.
-    if (e.swirl.w > 0.5 && e.look.x <= look_flame) {
-        cover *= smoothstep(0.0, 0.30 * in_random.w, in_position.y);
+    if (e.clock.w > 0.5 && look <= look_flame && !trail) {
+        cover *= smoothstep(0.0, 0.30 * in_random.w, in_position.y - e.sprite.w);
     }
-    const float opacity = cover * in_colour.a;
+    const float opacity = cover * in_colour.a * in_shown;
     if (opacity < 0.002) {
         discard;
     }
 
-    vec3 light = colour * e.colour_start.w;
-    if (e.look.x == look_smoke || e.look.x == look_drop) {
+    vec3 light = colour * (trail ? e.trail.z : e.sprite.x);
+    if (look == look_smoke || look == look_drop) {
         // Lit as if it were a ball.
         const vec3 to_eye = cross(in_right, in_up);
         const vec3 normal = normalize(in_right * in_point.x + in_up * in_point.y +
@@ -130,7 +134,7 @@ void main() {
     if (view.fog.x > 0.0) {
         covering = mix(fog_light(view, direction), light, clear);
     }
-    const float added = e.colour_middle.w;
+    const float added = trail ? e.trail.w : e.sprite.y;
     const vec3 seen = mix(fit_to_screen(covering * view.sky.w),
                           fit_to_screen(light * view.sky.w) * clear, added);
     out_colour = vec4(max(seen, 0.0) * opacity, opacity * (1.0 - added));

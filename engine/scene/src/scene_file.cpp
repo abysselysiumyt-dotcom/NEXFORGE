@@ -42,15 +42,15 @@ struct BodyName {
 constexpr std::array body_names{BodyName{BodyComponent::Type::Fixed, "fixed"},
                                 BodyName{BodyComponent::Type::Moving, "moving"}};
 struct LookName {
-    ParticlesComponent::Look look;
+    SimpleParticles::Look look;
     std::string_view name;
 };
-constexpr std::array look_names{LookName{ParticlesComponent::Look::Glow, "glow"},
-                                LookName{ParticlesComponent::Look::Smoke, "smoke"},
-                                LookName{ParticlesComponent::Look::Flame, "flame"},
-                                LookName{ParticlesComponent::Look::Spark, "spark"},
-                                LookName{ParticlesComponent::Look::Drop, "drop"},
-                                LookName{ParticlesComponent::Look::Picture, "picture"}};
+constexpr std::array look_names{LookName{SimpleParticles::Look::Glow, "glow"},
+                                LookName{SimpleParticles::Look::Smoke, "smoke"},
+                                LookName{SimpleParticles::Look::Flame, "flame"},
+                                LookName{SimpleParticles::Look::Spark, "spark"},
+                                LookName{SimpleParticles::Look::Drop, "drop"},
+                                LookName{SimpleParticles::Look::Picture, "picture"}};
 struct EasingName {
     Easing easing;
     std::string_view name;
@@ -126,23 +126,62 @@ std::string text_of(const geometry::PolyMesh& mesh) {
     return text + "\n        ]\n      }";
 }
 
+/// The name of a choice in files: "When it dies" is "when_it_dies".
+std::string key_of(std::string_view choice) {
+    std::string key(choice);
+    std::ranges::transform(key, key.begin(), [](char c) {
+        return c == ' ' ? '_' : c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return key;
+}
+
+std::string text_of(const ModuleValue& value, std::size_t components) {
+    const auto one = [components](Vec3 v) { return components == 1 ? text_of(v.x) : text_of(v); };
+    switch (value.mode) {
+    case ModuleValue::Mode::Constant:
+        return one(value.value);
+    case ModuleValue::Mode::Random:
+        return std::format("{{ \"random\": [{}, {}] }}", one(value.value), one(value.other));
+    case ModuleValue::Mode::Curve: {
+        std::string text = "{ \"curve\": [";
+        for (const CurveKey& key : value.curve) {
+            text += std::format("{}[{}, {}]", &key == value.curve.data() ? "" : ", ",
+                                text_of(key.time), one(key.value));
+        }
+        return text + std::format("], \"smooth\": {} }}", value.smooth);
+    }
+    case ModuleValue::Mode::Formula:
+        return std::format("{{ \"formula\": {} }}", Json(value.formula).dump());
+    }
+    return "0";
+}
+
 std::string text_of(const ParticlesComponent& particles) {
-    const auto look = std::ranges::find(look_names, particles.look, &LookName::look);
-    std::string text = std::format("{{\n        \"type\": \"{}\"", look->name);
-    text +=
-        std::format(",\n        \"enabled\": {},\n        \"repeat\": {},\n        \"ground\": {}",
-                    particles.enabled, particles.repeat, particles.ground);
-    if (particles.picture) {
-        text += std::format(",\n        \"picture\": \"{}\"", particles.picture->to_string());
+    std::string text =
+        std::format("{{\n        \"enabled\": {},\n        \"modules\": [", particles.enabled);
+    for (const ParticleModule& module : particles.modules) {
+        const ModuleInfo& info = info_of(module.type);
+        text += std::format("{}\n          {{ \"type\": \"{}\"",
+                            &module == particles.modules.data() ? "" : ",", info.key);
+        if (!module.enabled) {
+            text += ", \"enabled\": false";
+        }
+        if (!info.choices.empty()) {
+            text += std::format(", \"choice\": \"{}\"", key_of(info.choices[module.choice]));
+        }
+        if (module.picture) {
+            text += std::format(", \"picture\": \"{}\"", module.picture->to_string());
+        }
+        if (!module.source.empty()) {
+            text += std::format(", \"source\": {}", Json(module.source).dump());
+        }
+        for (std::size_t i = 0; i < info.inputs.size(); ++i) {
+            text += std::format(",\n            \"{}\": {}", info.inputs[i].key,
+                                text_of(module.inputs[i], info.inputs[i].components()));
+        }
+        text += " }";
     }
-    text += std::format(",\n        \"area\": {}", text_of(particles.area));
-    for (const ParticleColour& colour : particle_colours()) {
-        text += std::format(",\n        \"{}\": {}", colour.name, text_of(particles.*colour.value));
-    }
-    for (const ParticleNumber& number : particle_numbers()) {
-        text += std::format(",\n        \"{}\": {}", number.name, text_of(particles.*number.value));
-    }
-    return text + "\n      }";
+    return text + "\n        ]\n      }";
 }
 
 /// Bones with where they are at rest, and for each point pairs of a bone and its weight.
@@ -367,6 +406,123 @@ Status read_environment(const Json& object, const std::string& where, Components
     return {};
 }
 
+Status read_vector(const Json& value, const std::string& where, std::size_t components, Vec3& out) {
+    if (components == 1 ? !value.is_number()
+                        : !value.is_array() || value.size() != 3 || !value[0].is_number() ||
+                              !value[1].is_number() || !value[2].is_number()) {
+        return problem(where, components == 1 ? "should be a number" : "should be 3 numbers");
+    }
+    const auto one = [](const Json& number) { return static_cast<float>(number.get<double>()); };
+    out = components == 1 ? Vec3{one(value), one(value), one(value)}
+                          : Vec3{one(value[0]), one(value[1]), one(value[2])};
+    return {};
+}
+
+Status read_value(const Json& json, const std::string& where, std::size_t components,
+                  ModuleValue& out) {
+    using Mode = ModuleValue::Mode;
+    if (!json.is_object()) {
+        out.mode = Mode::Constant;
+        NF_RETURN_IF_ERROR(read_vector(json, where, components, out.value));
+        out.other = out.value;
+        return {};
+    }
+    NF_RETURN_IF_ERROR(check_fields(json, where, {"random", "curve", "smooth", "formula"}));
+    if (const auto random = json.find("random"); random != json.end()) {
+        if (!random->is_array() || random->size() != 2) {
+            return problem(where + ".random", "should be two values");
+        }
+        out.mode = Mode::Random;
+        NF_RETURN_IF_ERROR(read_vector((*random)[0], where + ".random", components, out.value));
+        return read_vector((*random)[1], where + ".random", components, out.other);
+    }
+    if (const auto curve = json.find("curve"); curve != json.end()) {
+        if (!curve->is_array() || curve->empty() || curve->size() > max_curve_keys) {
+            return problem(where + ".curve", "should be a list of 1 to 32 points");
+        }
+        out.mode = Mode::Curve;
+        for (const Json& point : *curve) {
+            CurveKey& key = out.curve.emplace_back();
+            if (!point.is_array() || point.size() != 2 || !point[0].is_number()) {
+                return problem(where + ".curve", "should have points of a time and a value");
+            }
+            key.time = static_cast<float>(point[0].get<double>());
+            NF_RETURN_IF_ERROR(read_vector(point[1], where + ".curve", components, key.value));
+        }
+        out.value = out.other = out.curve.front().value;
+        return read_flag(json, "smooth", where, out.smooth);
+    }
+    const auto formula = json.find("formula");
+    if (formula == json.end() || !formula->is_string()) {
+        return problem(where, "should have \"random\", \"curve\" or \"formula\"");
+    }
+    out.mode = Mode::Formula;
+    out.formula = formula->get<std::string>();
+    return {};
+}
+
+Status read_modules(const Json& object, const std::string& where, ParticlesComponent& out) {
+    NF_RETURN_IF_ERROR(check_fields(object, where, {"enabled", "modules"}));
+    NF_RETURN_IF_ERROR(read_flag(object, "enabled", where, out.enabled));
+    const Json& list = object["modules"];
+    if (!list.is_array() || list.size() > max_modules) {
+        return problem(where + ".modules", "should be a list of modules");
+    }
+    out.modules.clear();
+    for (const Json& json : list) {
+        const std::string place = std::format("{}.modules[{}]", where, out.modules.size());
+        const auto type = json.is_object() ? json.find("type") : json.end();
+        const auto info = std::ranges::find_if(module_catalogue(), [&](const ModuleInfo& known) {
+            return json.is_object() && type != json.end() && type->is_string() &&
+                   type->get_ref<const std::string&>() == known.key;
+        });
+        if (info == module_catalogue().end()) {
+            return problem(place + ".type", "is not a module that this version knows");
+        }
+        ParticleModule module = make_module(info->type);
+        for (const auto& [key, value] : json.items()) {
+            const std::string at = place + "." + key;
+            if (key == "type") {
+                continue;
+            }
+            if (key == "enabled") {
+                NF_RETURN_IF_ERROR(read_flag(json, "enabled", place, module.enabled));
+            } else if (key == "choice" && !info->choices.empty()) {
+                const auto choice = std::ranges::find_if(info->choices, [&](const char* name) {
+                    return value.is_string() && value.get_ref<const std::string&>() == key_of(name);
+                });
+                if (choice == info->choices.end()) {
+                    return problem(at, "is not one of the choices");
+                }
+                module.choice = static_cast<std::uint8_t>(choice - info->choices.begin());
+            } else if (key == "picture" && info->type == ModuleType::Sprite) {
+                const auto id = read_id<AssetId>(json, "picture", place);
+                if (!id) {
+                    return id.error();
+                }
+                module.picture = id.value();
+            } else if (key == "source" && info->type == ModuleType::SpawnFromOther) {
+                if (!value.is_string()) {
+                    return problem(at, "should be a name");
+                }
+                module.source = value.get<std::string>();
+            } else {
+                const auto input = std::ranges::find_if(
+                    info->inputs, [&](const InputInfo& known) { return key == known.key; });
+                if (input == info->inputs.end()) {
+                    return problem(place, std::format("has an unknown field \"{}\"", key));
+                }
+                ModuleValue& target =
+                    module.inputs[static_cast<std::size_t>(input - info->inputs.begin())];
+                target = {};
+                NF_RETURN_IF_ERROR(read_value(value, at, input->components(), target));
+            }
+        }
+        out.modules.push_back(std::move(module));
+    }
+    return {};
+}
+
 Status read_particles(const Json& object, const std::string& where, Components& out) {
     const auto found = object.find("particles");
     if (found == object.end()) {
@@ -376,6 +532,10 @@ Status read_particles(const Json& object, const std::string& where, Components& 
     if (!found->is_object()) {
         return problem(place, "should be an object");
     }
+    if (found->contains("modules")) {
+        return read_modules(*found, place, out.particles.emplace());
+    }
+    // Up to format 12.
     for (const auto& [key, value] : found->items()) {
         const std::string_view name = key;
         if (name != "type" && name != "repeat" && name != "ground" && name != "area" &&
@@ -392,7 +552,8 @@ Status read_particles(const Json& object, const std::string& where, Components& 
         return problem(place + ".type",
                        R"(should be "glow", "smoke", "flame", "spark", "drop" or "picture")");
     }
-    ParticlesComponent& particles = out.particles.emplace();
+    SimpleParticles particles;
+    bool enabled = true;
     particles.look = look->look;
     if (found->contains("picture")) {
         const auto id = read_id<AssetId>(*found, "picture", place);
@@ -401,7 +562,7 @@ Status read_particles(const Json& object, const std::string& where, Components& 
         }
         particles.picture = id.value();
     }
-    NF_RETURN_IF_ERROR(read_flag(*found, "enabled", place, particles.enabled));
+    NF_RETURN_IF_ERROR(read_flag(*found, "enabled", place, enabled));
     NF_RETURN_IF_ERROR(read_flag(*found, "repeat", place, particles.repeat));
     NF_RETURN_IF_ERROR(read_flag(*found, "ground", place, particles.ground));
     NF_RETURN_IF_ERROR(read_numbers(*found, "area", place,
@@ -413,7 +574,12 @@ Status read_particles(const Json& object, const std::string& where, Components& 
     }
     for (const ParticleNumber& number : particle_numbers()) {
         NF_RETURN_IF_ERROR(read_number(*found, number.name, place, particles.*number.value));
+        if (!(particles.*number.value >= number.low && particles.*number.value <= number.high)) {
+            return problem(place + "." + number.name,
+                           std::format("has to be from {} to {}", number.low, number.high));
+        }
     }
+    out.particles.emplace(modules_from(particles)).enabled = enabled;
     return {};
 }
 
@@ -648,6 +814,13 @@ Status read_components(const Json& object, const std::string& where, Components&
     NF_RETURN_IF_ERROR(read_environment(object, where, out));
     NF_RETURN_IF_ERROR(read_particles(object, where, out));
     NF_RETURN_IF_ERROR(read_water(object, where, out));
+    if (object.contains("effect")) {
+        const auto id = read_id<AssetId>(object, "effect", where);
+        if (!id) {
+            return id.error();
+        }
+        out.effect = EffectComponent{id.value()};
+    }
     NF_RETURN_IF_ERROR(read_skeleton(object, where, out));
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
@@ -666,9 +839,9 @@ struct EntityRecord {
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
     NF_RETURN_IF_ERROR(
         check_fields(object, where,
-                     {"id", "name", "parent", "position", "rotation", "scale", "shape", "light",
-                      "model", "material", "body", "animation", "sky", "clouds", "fog", "particles",
-                      "bone", "skin", "water"}));
+                     {"id",    "name",      "parent",   "position", "rotation",  "scale", "shape",
+                      "light", "model",     "material", "body",     "animation", "sky",   "clouds",
+                      "fog",   "particles", "bone",     "skin",     "water",     "effect"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -876,6 +1049,9 @@ Result<std::string> scene_to_text(const Scene& scene) {
         }
         if (const auto& particles = components.particles) {
             text += ",\n      \"particles\": " + text_of(*particles);
+        }
+        if (const auto& effect = components.effect) {
+            text += std::format(",\n      \"effect\": \"{}\"", effect->effect.to_string());
         }
         if (const auto& water = components.water) {
             text += std::format(",\n      \"water\": {{ \"endless\": {}, \"ripples\": {}, "

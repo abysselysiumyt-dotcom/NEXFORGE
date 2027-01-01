@@ -178,18 +178,31 @@ and a mirror image. `underwater.frag` covers the picture when the camera is in t
 
 ### Nex particles
 
-`particle.vert` calculates where a particle is from nothing but its number and its age. There is
-no state from frame to frame: the CPU only says how many could be alive (`schedule()`), and which
-one is the newest. The movement under gravity and drag has an exact solution, and wobbling is a sum
-of sines. The colour is multiplied with the opacity before blending, so one emitter can do
-anything between covering (smoke) and adding light (fire). Emitters are sorted by distance, the
-particles within one are not.
+An emitter is a list of modules (`scene/particles.hpp`). `SceneRenderer` turns them into operations,
+curves into tables and formulas into steps for a small calculator (`formula.hpp`), which the CPU can run
+as well, to test them. `schedule()` says which particles could be alive. The compute shader
+`particles.comp` then works out where each is, by going through its life from the beginning, and
+writes the result into a buffer. `particle.vert` makes small pictures and trails out of that. There is no
+state from frame to frame, see ADR-0049.
 
-An effect is an entity with emitters below it. A template is a scene file with one such entity
-(`effects.hpp`), so everything that reads, writes and checks scenes works for effects too. Studio
-draws the pictures of templates and emitters with the ordinary renderer (`effect_previews.hpp`), each
+The colour is multiplied with the opacity before blending, so one emitter can do anything between
+covering (smoke) and adding light (fire). Emitters are sorted by distance, the particles within one
+are not.
+
+An effect is an entity with emitters below it. Its file is a scene with one such entity (`effects.hpp`),
+so everything that reads, writes and checks scenes works for effects too. `EffectCache` loads those that
+scenes refer to. In Studio, an open effect is a `Document` like the scene. The panels work on whichever
+of both is shown (`Studio::edited_document()`).
+
+Studio draws the pictures of templates and emitters with the ordinary renderer (`effect_previews.hpp`), each
 at its best moment. At most three new ones are drawn per frame, and only the one under the mouse or
 selected moves.
+
+### Files of a project
+
+`FilesPanel` only says what should happen to files. Studio does it, because open ones may be concerned.
+`project/file_actions.hpp` moves, copies and deletes files together with the records of their IDs, and
+finds out which files use another one.
 
 ### Sky, clouds, fog and shadows
 

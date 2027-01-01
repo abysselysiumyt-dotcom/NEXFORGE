@@ -71,7 +71,7 @@ export one from Blender as GLB. In Studio, create a project and choose Create > 
 | `editor` | NEXFORGE Studio |
 | `examples` | Small programs that use the engine |
 | `tests` | Unit, GPU and window tests |
-| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md), [projects](docs/project-format.md) |
+| `docs` | [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [building](docs/building.md), [scene files](docs/scene-format.md), [particles](docs/nex-particles.md), [projects](docs/project-format.md) |
 
 ## Contributing
 

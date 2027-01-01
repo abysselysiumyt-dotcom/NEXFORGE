@@ -15,6 +15,7 @@
 namespace nf::editor {
 
 class Command;
+class Subtree;
 
 /// What the animation of an entity becomes. Nothing removes it.
 struct AnimationChange {
@@ -75,6 +76,13 @@ class Document {
     /// Empty until the scene was saved for the first time.
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
     [[nodiscard]] Status save(const std::filesystem::path& path);
+    /// The file is somewhere else now.
+    void follow(const std::filesystem::path& path) { path_ = path; }
+
+    /// From now on, everything belongs below this entity, which cannot be deleted. New things and
+    /// things that are moved to the top level go there. This is how files of effects work, which
+    /// have exactly one entity at the top level.
+    void keep_together(scene::EntityId root) { root_ = root; }
     /// False again when changes since the last save were undone.
     [[nodiscard]] bool has_unsaved_changes() const { return revision() != saved_revision_; }
 
@@ -185,7 +193,16 @@ class Document {
     void select_subjects(const Command& command);
     /// Puts animated entities where they belong, after anything may have changed.
     void pose();
+    /// Where things without a parent go.
+    [[nodiscard]] scene::EntityId home(scene::EntityId parent) const {
+        return parent.valid() ? parent : root_;
+    }
+    /// Adds something at this place of the world.
+    scene::EntityId add(Subtree subtree, const std::string& name, Vec3 place);
+    [[nodiscard]] Status refuse_root(const std::vector<scene::EntityId>& ids) const;
+
     scene::Scene scene_;
+    scene::EntityId root_; ///< See keep_together().
     std::filesystem::path path_;
     std::vector<scene::EntityId> selected_;
     std::vector<Entry> history_;

@@ -48,6 +48,8 @@ class Studio {
     [[nodiscard]] Result<ray::FrameInput> frame(ray::Extent extent, float seconds);
 
     [[nodiscard]] Document& document();
+    /// What the panels work on right now: the scene, or an effect that is open in its tab.
+    [[nodiscard]] Document& edited_document();
     /// Opens a scene, a project file or a project's folder, without asking about unsaved
     /// changes.
     [[nodiscard]] Status open(const std::filesystem::path& path);

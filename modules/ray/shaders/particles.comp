@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "particle.glsl"
+#include "particle_motion.glsl"
+
+// Works out where all particles of an emitter are now, and where they were, for their trails.
+
+layout(local_size_x = 64) in;
+layout(set = 1, binding = 0, std430) writeonly buffer Points { vec4 particle_points[]; };
+
+// Which particle this is, and how old.
+void find(Emitter e, uint i, out uvec3 name, out float age) {
+    for (uint k = 0u; k < e.places.w; ++k) {
+        const uvec4 row = floatBitsToUint(particle_data[e.places.z + k * 2u]);
+        const vec4 ages = particle_data[e.places.z + k * 2u + 1u];
+        if (i >= row.x) {
+            i -= row.x;
+            continue;
+        }
+        if (row.y == 0u) { // A stream.
+            name = uvec3(row.z - i, 0u, 0u);
+            age = ages.x + float(i) * ages.y;
+        } else {
+            const uint back = i / row.y;
+            name = uvec3(i % row.y, (row.z - back) * 16u + row.w + 1u, 0u);
+            age = ages.x + float(back) * ages.y;
+        }
+        return;
+    }
+    name = uvec3(0u);
+    age = -1.0;
+}
+
+void main() {
+    const Emitter e = emitters[constants.emitter_index];
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= e.sizes.z) {
+        return;
+    }
+    const uint place = e.places.x + i * e.places.y;
+    const uint trail = e.sizes.w;
+    const bool follows = e.source.x != 0u;
+    const uint child = follows ? i % e.source.z : 0u;
+    uvec3 name;
+    float age;
+    find(e, follows ? i / e.source.z : i, name, age);
+
+    // One that follows another emitter begins where a particle of that was. So the first round is
+    // about that particle, and the second about its own. Both share the same code, since a second
+    // copy of it would take long to compile.
+    vec3 origin = vec3(0.0);
+    vec3 pushed = vec3(0.0);
+    for (uint round = follows ? 0u : 1u; round < 2u; ++round) {
+        const bool own = round == 1u;
+        const Emitter who = emitters[own ? constants.emitter_index : max(e.source.x, 1u) - 1u];
+        Frame frame = frame_of(who);
+        if (own && follows) {
+            frame.origin = origin;
+            pushed = transpose(frame.turn) * pushed / frame.scale * e.inherit.y;
+            name = uvec3(child + name.x * 4099u, name.y * 31u + 17u, 0u);
+        }
+        name.z = who.sizes.y;
+        const float begun = who.clock.z - age;
+        Particle p = born(who, frame, name, begun);
+        p.velocity += pushed;
+        if (own && (age < 0.0 || age >= p.life)) {
+            break;
+        }
+        // When the other one makes this one. If only its end does, that is later than any life.
+        const float when = e.source.y != 0u ? (float(child) + 0.5) * e.inherit.x : 1e9;
+        const float end = own ? age : min(when, age);
+        // The trail first, from its oldest point on. Each one is a moment that it comes by.
+        for (uint k = own ? max(trail, 1u) : 1u; k-- > 0u;) {
+            const float back =
+                k > 0u ? who.trail.x * float(k) / float(max(trail, 2u) - 1u) : 0.0;
+            Particle then = live(who, frame, p, max(end - back, 0.0), begun);
+            const bool dead = then.dead;
+            const float lived = then.age;
+            finish(who, then, begun + lived);
+            const vec3 position = in_world(frame, then.place);
+            if (!own) {
+                // Not along a way that it never went, and not before it is dead.
+                const bool gone = dead || lived >= then.life - 1e-5;
+                const bool never =
+                    age < 0.0 || (e.source.y != 0u ? lived < when - 1e-5 || gone : !gone);
+                age = never ? -1.0 : age - lived;
+                origin = position;
+                pushed = frame.turn * then.velocity * frame.scale;
+                break;
+            }
+            const float size = max(then.size, 0.0) * frame.scale;
+            if (trail > 0u) {
+                particle_points[place + points_per_particle + k] = vec4(position, size);
+            }
+            if (k > 0u) {
+                continue;
+            }
+            if (dead) {
+                break;
+            }
+            const vec3 r = random(name + uvec3(0u, 0u, 3u));
+            particle_points[place] = vec4(position, size);
+            particle_points[place + 1u] = vec4(max(then.colour, 0.0), clamp(then.opacity, 0.0, 1.0));
+            particle_points[place + 2u] =
+                vec4(frame.turn * then.velocity * frame.scale, then.angle);
+            particle_points[place + 3u] = vec4(r.xy * 64.0, age / then.life, 0.0);
+            return;
+        }
+    }
+    particle_points[place] = vec4(0.0, 0.0, 0.0, -1.0);
+}
