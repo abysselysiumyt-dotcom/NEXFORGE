@@ -84,7 +84,7 @@ These block a public launch, not development.
   shape slightly, since a transform cannot express shear.
 - Scene files with a repeated field are accepted, and the last one counts.
 - The Windows program in Wine sometimes does not close when told to with Alt+F4: seen twice on
-  2026-12-31, once for at least 12 seconds, in about 50 tries. Never seen on Linux. The scene had
+  2026-12-31, in about 50 tries, and once on 2027-01-01, in 10. It was waited for up to 12 seconds. Never seen on Linux. The scene had
   been saved before. The cause is not known. A script waited with a debugger for it, but
   it did not happen again. Ask whoever sees it on a real PC for the log file.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
