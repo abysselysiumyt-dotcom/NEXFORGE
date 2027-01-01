@@ -37,6 +37,8 @@ of step 12. The founder then put a new look and effects first.
   from solid to glass, eight shading models, refraction, moving surfaces, pictures, patterns, a live preview, templates, and files in the project that several objects share.
 - Rigging of shapes and imported models: ready-made skeletons for people, animals and chains, joints to
   drag, automatic weights, a brush for weights on both sides, and posing with keys on the timeline.
+- Water: pools, lakes and an endless sea, with waves, foam, reflections of what is in the picture, and a view
+  from below. While a scene is played, light things float, heavy ones sink, and both make ripples.
 - Tabs for scene, modeling, rigging, materials, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
@@ -46,10 +48,16 @@ of step 12. The founder then put a new look and effects first.
 
 ## What does not exist yet
 
-Everything else. In particular: reflections of
-other objects, skeletons from imported files, scripting and plugins.
+Everything else. In particular: reflections of other objects anywhere but in water, liquids that are
+poured, skeletons from imported files, scripting and plugins.
 
 ## Sessions
+
+**2027-01-01, nineteenth.** Water. The founder's PC has an NVIDIA RTX 3060. Pictures of the first version
+showed what no test had: seas like a comb, holes at the edge of a lake, ghosts of objects beside
+themselves, and ripples that were too weak to see. A test now compares the drawn surface with the one
+that physics uses. The speed display had one part too few for the new one, which would have written
+outside of its memory. The compiler checks that now.
 
 **2027-01-01, eighteenth.** Rigging and weight painting. Bones are entities. The GPU bends meshes, and
 tests compare it with the CPU. Using the real program showed that a brush stroke beside the object

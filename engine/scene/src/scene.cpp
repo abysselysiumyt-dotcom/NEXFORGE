@@ -2,6 +2,7 @@
 #include "nexforge/scene/scene.hpp"
 
 #include "nexforge/scene/effects.hpp"
+#include "nexforge/scene/water.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -200,6 +201,18 @@ Status Components::check() const {
             return make_error(ErrorCode::InvalidArgument,
                               "The colours of particles cannot be negative, and their area has to "
                               "be from 0 to 10000 m");
+        }
+    }
+    if (water) {
+        for (const WaterNumber& number : water_numbers()) {
+            if (!within((*water).*number.value, number.low, number.high)) {
+                return make_error(ErrorCode::InvalidArgument,
+                                  "The {} of water has to be from {} to {}", number.name,
+                                  number.low, number.high);
+            }
+        }
+        if (!positive(water->colour)) {
+            return make_error(ErrorCode::InvalidArgument, "The colour of water cannot be negative");
         }
     }
     if (bone && !within(bone->length, min_bone_length, max_bone_length)) {

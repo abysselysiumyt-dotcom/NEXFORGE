@@ -46,8 +46,8 @@ button. [All controls](editor/README.md). If it does not start,
 `nexforge_shapes --list-gpus` says which GPUs were found
 and why any of them cannot be used.
 
-Open `examples/projects/tower` or `examples/projects/lift` as a project and press F5 to see
-physics and animation.
+Open `examples/projects/tower`, `examples/projects/lift` or `examples/projects/harbour` as a project
+and press F5 to see physics, animation and water.
 
 If it is slow, press F8 and run the speed test. Its result is the best start for a bug report.
 

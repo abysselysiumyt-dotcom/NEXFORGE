@@ -43,6 +43,7 @@ line, so that Git can show and merge changes.
 | `clouds` | `coverage` from 0 to 1; `density`, usually 1; `height` and `thickness` in metres; `wind` in metres per second; `wind_direction` in degrees, where 0 is -Z and 90 is +X; `shadows` on the ground from 0 to 1. Needs a `sky` in the scene | No clouds |
 | `fog` | `colour`; `density` per metre at a height of 0; `height` in metres at which about a third is left | No fog |
 | `particles` | A particle emitter, see below | No particles |
+| `water` | A pool, a lake or the sea, see below. Its `scale` is the size in metres, and Y the depth | No water |
 | `bone` | `length` in metres. Part of a skeleton, along the entity's +Y axis | No bone |
 | `skin` | Which bones bend the shape or model, see below | Not bent |
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
@@ -112,6 +113,23 @@ missing stays with the entity itself. With another number of points, all are ign
 | `opacity`, `glow`, `additive` | `additive` is 0 for smoke, which covers, and 1 for light | 1 |
 | `lifetime_spread`, `speed_spread`, `size_spread` | How much they differ, from 0 to 1 | 0.3 |
 
+## Water
+
+The surface is where the entity is. It is always level, whatever the entity's rotation around X and Z.
+No field is needed.
+
+| Field | Meaning | If left out |
+| --- | --- | --- |
+| `endless` | Reaches the horizon on all sides, and has no bottom | `false` |
+| `wave_height`, `wave_length` | In metres. 0 to 30, and 0.1 to 1000 | 0.3, 8 |
+| `wave_direction` | In degrees, where 0 is -Z and 90 is +X | 30 |
+| `wave_speed` | 1 is as in nature | 1 |
+| `colour` | Of deep water, as linear light | Dark blue |
+| `clarity` | After so many metres, about a third of the light is left | 5 |
+| `foam` | From 0 to 1 | 0.5 |
+| `ripples` | Whether things that move in it make ripples while the scene is played | `true` |
+| `density` | In kg per cubic metre. What is lighter floats | 1000 |
+
 ## Versions
 
 | Version | Since | Change |
@@ -127,6 +145,7 @@ missing stays with the entity itself. With another number of points, all are ign
 | 9 | Foundation 0.1, step 12 | `enabled`, `picture`, `columns`, `rows` and `spin` of `particles`, and their type `picture` |
 | 10 | Foundation 0.1, step 12 | `material` of shapes and models |
 | 11 | Foundation 0.1, step 12 | `bone`, `skin` |
+| 12 | Foundation 0.1, step 12 | `water` |
 
 ## Effects
 

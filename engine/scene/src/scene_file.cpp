@@ -4,6 +4,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/core/log.hpp"
 #include "nexforge/scene/effects.hpp"
+#include "nexforge/scene/water.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -416,6 +417,33 @@ Status read_particles(const Json& object, const std::string& where, Components& 
     return {};
 }
 
+Status read_water(const Json& object, const std::string& where, Components& out) {
+    const auto found = object.find("water");
+    if (found == object.end()) {
+        return {};
+    }
+    const std::string place = where + ".water";
+    if (!found->is_object()) {
+        return problem(place, "should be an object");
+    }
+    for (const auto& [key, value] : found->items()) {
+        const std::string_view name = key;
+        if (name != "endless" && name != "ripples" && name != "colour" &&
+            std::ranges::find(water_numbers(), name, &WaterNumber::name) == water_numbers().end()) {
+            return problem(place, std::format("has an unknown field \"{}\"", key));
+        }
+    }
+    WaterComponent& water = out.water.emplace();
+    NF_RETURN_IF_ERROR(read_flag(*found, "endless", place, water.endless));
+    NF_RETURN_IF_ERROR(read_flag(*found, "ripples", place, water.ripples));
+    NF_RETURN_IF_ERROR(
+        read_numbers(*found, "colour", place, {&water.colour.x, &water.colour.y, &water.colour.z}));
+    for (const WaterNumber& number : water_numbers()) {
+        NF_RETURN_IF_ERROR(read_number(*found, number.name, place, water.*number.value));
+    }
+    return {};
+}
+
 Result<geometry::PolyMesh> read_mesh(const Json& object, const std::string& where) {
     NF_RETURN_IF_ERROR(check_fields(object, where, {"points", "faces"}));
     geometry::PolyMesh mesh;
@@ -619,6 +647,7 @@ Status read_components(const Json& object, const std::string& where, Components&
     }
     NF_RETURN_IF_ERROR(read_environment(object, where, out));
     NF_RETURN_IF_ERROR(read_particles(object, where, out));
+    NF_RETURN_IF_ERROR(read_water(object, where, out));
     NF_RETURN_IF_ERROR(read_skeleton(object, where, out));
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
@@ -635,10 +664,11 @@ struct EntityRecord {
 };
 
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
-    NF_RETURN_IF_ERROR(check_fields(object, where,
-                                    {"id", "name", "parent", "position", "rotation", "scale",
-                                     "shape", "light", "model", "material", "body", "animation",
-                                     "sky", "clouds", "fog", "particles", "bone", "skin"}));
+    NF_RETURN_IF_ERROR(
+        check_fields(object, where,
+                     {"id", "name", "parent", "position", "rotation", "scale", "shape", "light",
+                      "model", "material", "body", "animation", "sky", "clouds", "fog", "particles",
+                      "bone", "skin", "water"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -846,6 +876,15 @@ Result<std::string> scene_to_text(const Scene& scene) {
         }
         if (const auto& particles = components.particles) {
             text += ",\n      \"particles\": " + text_of(*particles);
+        }
+        if (const auto& water = components.water) {
+            text += std::format(",\n      \"water\": {{ \"endless\": {}, \"ripples\": {}, "
+                                "\"colour\": {}",
+                                water->endless, water->ripples, text_of(water->colour));
+            for (const WaterNumber& number : water_numbers()) {
+                text += std::format(", \"{}\": {}", number.name, text_of((*water).*number.value));
+            }
+            text += " }";
         }
         if (const auto& bone = components.bone) {
             text += std::format(",\n      \"bone\": {{ \"length\": {} }}", text_of(bone->length));

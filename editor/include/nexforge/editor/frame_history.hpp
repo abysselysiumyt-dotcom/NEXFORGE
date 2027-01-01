@@ -24,8 +24,9 @@ enum class Stage {
     GpuBackground,
     GpuParticles,
     GpuInterface,
+    GpuWater,
 };
-inline constexpr std::size_t stage_count = 11;
+inline constexpr std::size_t stage_count = 12;
 inline constexpr std::size_t cpu_stage_count = 4;
 
 [[nodiscard]] const char* name_of(Stage stage);

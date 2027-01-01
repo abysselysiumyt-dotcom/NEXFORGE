@@ -2,6 +2,7 @@
 #include "imgui_layer.hpp"
 #include "nexforge/core/file.hpp"
 #include "nexforge/scene/effects.hpp"
+#include "nexforge/scene/shape_mesh.hpp"
 #include "nexforge/scene/sky.hpp"
 #include "panels/materials_panel.hpp"
 #include "panels/panels.hpp"
@@ -42,6 +43,41 @@ bool edit_colour(Vec3& linear) {
 }
 
 /// A slider from 0 to 1 whose filled part shows the value.
+/// Chooses a mass by what something is made of, and says whether it floats.
+bool draw_matter(scene::BodyComponent& body, float volume) {
+    struct Matter {
+        const char* name;
+        float density; ///< In kilograms per cubic metre.
+    };
+    static constexpr std::array matters{Matter{"Foam", 50.0F}, Matter{"Wood", 600.0F},
+                                        Matter{"Ice", 917.0F}, Matter{"Stone", 2600.0F},
+                                        Matter{"Metal", 7800.0F}};
+    bool changed = false;
+    row("Made of");
+    const auto same = std::ranges::find_if(matters, [&](const Matter& matter) {
+        return std::abs(body.mass / volume - matter.density) < matter.density * 0.005F;
+    });
+    if (ImGui::BeginCombo("##matter", same != matters.end() ? same->name : "Something else")) {
+        for (const Matter& matter : matters) {
+            if (ImGui::Selectable(matter.name)) {
+                body.mass = std::clamp(matter.density * volume, 0.001F, 1.0e6F);
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Works out the mass from the size");
+    const float part = body.mass / volume / 1000.0F;
+    row("In water");
+    ImGui::AlignTextToFramePadding();
+    if (part < 1.0F) {
+        ImGui::TextDisabled("Floats, %.0f%% below", std::max(part * 100.0F, 5.0F));
+    } else {
+        ImGui::TextDisabled("Sinks");
+    }
+    return changed;
+}
+
 bool edit_fraction(const char* label, const char* id, float& number, const char* help) {
     row(label);
     ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.0F, 0.0F, 0.0F, 0.0F});
@@ -162,6 +198,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_light(document, entity);
             draw_sky(document, entity);
             draw_particles(document, entity, files);
+            draw_water(document, entity);
             draw_body(document, entity);
             draw_bones(document, entity);
             draw_add_button(document, entity);
@@ -340,6 +377,13 @@ void InspectorPanel::draw_body(Document& document, Entity entity) {
             row("Mass");
             changed |= ImGui::DragFloat("##mass", &body->mass, 0.05F, 0.001F, 1.0e6F, "%.2f kg",
                                         ImGuiSliderFlags_AlwaysClamp);
+            const float volume =
+                components.shape
+                    ? scene::volume_of(*components.shape, document.scene().world_matrix(entity))
+                    : 0.0F;
+            if (volume > 1e-6F) {
+                changed |= draw_matter(*body, volume);
+            }
         }
         changed |= edit_fraction("Friction", "##friction", body->friction,
                                  "0 is like ice, 1 is like rubber");
@@ -698,6 +742,68 @@ void InspectorPanel::draw_particles(Document& document, Entity entity, const Mod
     }
 }
 
+void InspectorPanel::draw_water(Document& document, Entity entity) {
+    using W = scene::WaterComponent;
+    scene::Components components = document.scene().components(entity);
+    if (!components.water) {
+        return;
+    }
+    W& water = *components.water;
+    bool removed = false;
+    bool changed = false;
+    const auto number = [&](const char* label, float W::*value, float speed, const char* format,
+                            const char* help) {
+        const auto known =
+            std::ranges::find(scene::water_numbers(), value, &scene::WaterNumber::value);
+        row(label);
+        ImGui::PushID(known->name);
+        const float step = std::max(speed, std::abs(water.*value) * 0.01F);
+        changed |= ImGui::DragFloat("##number", &(water.*value), step, known->low, known->high,
+                                    format, ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("%s", help);
+        ImGui::PopID();
+    };
+    const auto flag = [&](const char* label, bool& value, const char* help) {
+        row(label);
+        ImGui::PushID(label);
+        changed |= ImGui::Checkbox("##flag", &value);
+        ImGui::SetItemTooltip("%s", help);
+        ImGui::PopID();
+    };
+    if (ui::begin_card(icon::water, "Water", &removed)) {
+        flag("Endless", water.endless, "Reaches the horizon on all sides, like the sea");
+        number("Wave height", &W::wave_height, 0.01F, "%.2f m",
+               "From the lowest to the highest place of the larger waves. 0 is flat");
+        number("Wave length", &W::wave_length, 0.05F, "%.1f m",
+               "From one large wave to the next. Short and high ones get foam");
+        number("Direction", &W::wave_direction, 0.5F, "%.0f\xC2\xB0", "Where the waves go");
+        number("Speed", &W::wave_speed, 0.01F, "%.2f", "1 is as fast as in nature, 0 stands still");
+        row("Colour");
+        Vec3 shown = srgb_from_linear(water.colour);
+        if (ImGui::ColorEdit3("##water colour", &shown.x,
+                              ImGuiColorEditFlags_DisplayHex | ImGuiColorEditFlags_InputRGB)) {
+            water.colour = linear_from_srgb(shown);
+            changed = true;
+        }
+        ImGui::SetItemTooltip("Of deep water");
+        number("Clarity", &W::clarity, 0.02F, "%.2f m",
+               "How far one sees in it. After so many metres, a third of the light is left");
+        changed |= edit_fraction("Foam", "##foam", water.foam,
+                                 "On steep waves and where things touch the water");
+        flag("Ripples", water.ripples, "While playing, things that move in the water make ripples");
+        number("Density", &W::density, 1.0F, "%.0f kg/m\xC2\xB3",
+               "What is lighter than that floats. 1000 is fresh water");
+        ui::end_card();
+    }
+    if (removed) {
+        components.water.reset();
+        changed = true;
+    }
+    if (changed) {
+        report(document.set_components(edited_, components));
+    }
+}
+
 void InspectorPanel::draw_bones(Document& document, Entity entity) {
     scene::Components components = document.scene().components(entity);
     if (components.bone && ui::begin_card(icon::bone, "Bone")) {
@@ -726,7 +832,7 @@ void InspectorPanel::draw_bones(Document& document, Entity entity) {
 void InspectorPanel::draw_add_button(Document& document, Entity entity) {
     scene::Components components = document.scene().components(entity);
     if (components.shape && components.light && components.body && components.sky &&
-        components.clouds && components.fog && components.particles) {
+        components.clouds && components.fog && components.particles && components.water) {
         return;
     }
     ImGui::Dummy({0.0F, ui::px(2.0F)});
@@ -750,6 +856,7 @@ void InspectorPanel::draw_add_button(Document& document, Entity entity) {
         item(icon::clouds, "Clouds", components.clouds, scene::CloudsComponent{});
         item(icon::fog, "Fog", components.fog, scene::FogComponent{});
         item(icon::fire, "Particles", components.particles, scene::ParticlesComponent{});
+        item(icon::water, "Water", components.water, scene::WaterComponent{});
         if (changed) {
             report(document.set_components(edited_, components));
         }

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Water: pools, lakes and an endless sea in the Create menu, with settings for waves, colour, clarity and
+  foam. It bends and colours what is in it, mirrors the sky and what is in the picture, and can be seen
+  from below. Scene format 12.
+- While playing, things float, sink, drift with the waves and make ripples. The inspector says whether
+  an object floats, and works out its mass from what it is made of.
+- An example project, `examples/projects/harbour`.
 - Studio: a tab for rigging. Ready-made skeletons for people, animals and chains that fit the object,
   joints to drag, copying from left to right, automatic weights, posing with keys on the timeline, and
   a brush that paints weights, also on both sides. Works with shapes and imported models.

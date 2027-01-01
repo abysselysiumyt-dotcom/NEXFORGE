@@ -48,6 +48,9 @@ const char* icon_of(const scene::Components& components) {
     if (components.fog) {
         return icon::fog;
     }
+    if (components.water) {
+        return icon::water;
+    }
     if (components.particles) {
         return icon::fire;
     }
@@ -186,6 +189,20 @@ std::optional<NewEntity> draw_create_items() {
         }
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu((std::string(icon::water) + "   Water").c_str())) {
+        static constexpr std::array help{"With walls and a floor, filled with water",
+                                         "60 x 60 m. Its scale changes the size and the depth",
+                                         "Reaches the horizon on all sides"};
+        for (const scene::WaterKind kind : scene::all_water_kinds) {
+            const std::string label = std::string(icon::water) + "   " + scene::name_of(kind);
+            if (ImGui::MenuItem(label.c_str())) {
+                chosen = NewEntity{};
+                chosen->water = kind;
+            }
+            ImGui::SetItemTooltip("%s", help.at(static_cast<std::size_t>(kind)));
+        }
+        ImGui::EndMenu();
+    }
     item({"Empty", {}, {}});
     return chosen;
 }
@@ -197,6 +214,14 @@ void create(Document& document, NewEntity what, EntityId parent) {
     }
     if (what.effect) {
         document.create_effect(*what.effect, {});
+        return;
+    }
+    if (what.water) {
+        // Lakes and seas a little below the ground, so that it looks out of them.
+        const Vec3 place = *what.water == scene::WaterKind::Pool   ? Vec3{0.0F, 0.0F, -6.0F}
+                           : *what.water == scene::WaterKind::Lake ? Vec3{0.0F, -0.25F, 0.0F}
+                                                                   : Vec3{0.0F, -0.5F, 0.0F};
+        document.create_water(*what.water, place);
         return;
     }
     const auto& shape = what.components.shape;

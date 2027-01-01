@@ -49,6 +49,8 @@ const char* name_of(Stage stage) {
         return "Particles";
     case Stage::GpuInterface:
         return "Interface";
+    case Stage::GpuWater:
+        return "Water";
     }
     return "";
 }

@@ -250,6 +250,12 @@ EntityId Document::create_effect(scene::Effect effect, Vec3 place) {
     return insert(made, place);
 }
 
+EntityId Document::create_water(scene::WaterKind kind, Vec3 place) {
+    scene::Scene made;
+    scene::add_water(made, kind, {});
+    return insert(made, place);
+}
+
 EntityId Document::insert(const scene::Scene& from, Vec3 place) {
     NF_VERIFY(!from.children({}).empty(), "there is nothing to insert");
     const Entity root = from.children({}).front();
@@ -555,6 +561,7 @@ Status Document::set_components(EntityId id, const scene::Components& components
                            : components.clouds != before.clouds       ? "clouds"
                            : components.fog != before.fog             ? "fog"
                            : components.particles != before.particles ? "particles"
+                           : components.water != before.water         ? "water"
                            : components.bone != before.bone           ? "bone"
                            : components.skin != before.skin           ? "weights"
                                                                       : "model";

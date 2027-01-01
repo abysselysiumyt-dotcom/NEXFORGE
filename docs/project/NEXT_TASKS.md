@@ -20,9 +20,10 @@ work can really be done.
 Done: tabs, the new look, Nex particles, and effects of one's own with templates, and
 materials made of nodes, also with
 the blend modes, shading models and inputs of Unreal. Bones as entities, skinning on the GPU,
-ready-made skeletons, automatic weights and weight painting.
+ready-made skeletons, automatic weights and weight painting. Water with waves, floating things and ripples.
 
-1. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
+1. **Liquid.** A small simulated volume that is poured, splashes and fills things, next to the water
+   surfaces that exist already. First a prototype with a few thousand particles, to measure it.
 2. **Characters from files.** Skeletons, weights and animations from glTF, so that animated characters
    can be used. Done when an animated Khronos sample model matches a reference.
 3. **Easier posing.** Inverse kinematics, and keeping and mirroring poses.
@@ -47,6 +48,8 @@ ready-made skeletons, automatic weights and weight painting.
   models into shapes.
 - Animate colours, lights and glow. Copy and paste keys. Import animations from glTF.
 - Animate clouds and fog.
+- Water: rivers that flow, drops that fly up when something falls in, a shore that slows waves down,
+  and boats that are driven.
 - Materials: settings of a material that each object can change (instances), and nodes that somebody
   puts together from others.
 - Particles: curves for size, colour and speed over their life, trails, shapes other than a box to

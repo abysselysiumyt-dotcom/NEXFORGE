@@ -39,6 +39,7 @@ These block a public launch, not development.
 - After a crash, up to a minute of work is missing. The history for undo is not recovered.
 - The files panel cannot rename or delete yet. Use the system's file manager.
 - With several objects selected, the inspector shows and changes only the last one.
+- Objects in clear water can be selected through its surface, deeper ones only in the hierarchy.
 - Entities that show nothing and are no lights can only be selected in the hierarchy.
 - Uploading a mesh or texture waits for the GPU. This is fine while loading, but not during play.
 - Only position, rotation and scale can be animated, not colours or lights. Animations in glTF
@@ -68,7 +69,13 @@ These block a public launch, not development.
   not been measured. A button above the viewport hides them.
 - The first picture with a sky takes longer, since its shaders are prepared then.
 - Clouds, fog and light do not follow an animation other than through the rotation of Sky.
-- Reflections show the sky, but no other objects.
+- Reflections show the sky, but no other objects. Only water mirrors those, and only what is in the
+  picture and not hidden. At the edges of what it mirrors, single pixels can be wrong.
+- Water: no rivers, no drops that fly up, no waves that break on a shore, and no boats to drive. It is
+  not poured and does not run out: a pool whose wall is removed keeps its water.
+- Ripples pass through fixed things in the water, and large water has them only 20 m around its middle.
+- Water lies also inside of hollow things that float in it, such as a boat.
+- See-through things under water are not drawn, and those in front of it are not mirrored by it.
 - Every light is calculated for every object, so many lights are slow.
 - Transparent materials are drawn solid or cut out. Animations, skeletons that models bring along, morph targets,
   texture transforms, second texture coordinates and compressed glTF files are not

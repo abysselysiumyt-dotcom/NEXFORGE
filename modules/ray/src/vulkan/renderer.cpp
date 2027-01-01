@@ -23,6 +23,7 @@
 #include "vulkan/texture_store.hpp"
 #include "vulkan/ui_pass.hpp"
 #include "vulkan/uploader.hpp"
+#include "vulkan/water_pass.hpp"
 
 #include <algorithm>
 #include <array>
@@ -85,7 +86,10 @@ struct Picture {
     std::span<const ParticleEmitter> particles;
     std::vector<ParticleDraw> particle_draws;
     float time = 0.0F;   ///< For materials.
-    bool behind = false; ///< One of them looks at what is behind it.
+    bool behind = false; ///< One of them, or water, looks at what is behind it.
+    bool glass = false;  ///< One of them does.
+    std::span<const Water> waters;
+    std::vector<WaterDraw> water_draws;
     std::optional<Vec3> grid_eye;
     float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
@@ -165,6 +169,32 @@ void add_particles(Picture& picture, std::vector<EmitterData>& all, const Textur
         if (own == nullptr && one.emitter->look == ParticleLook::Picture) {
             all.back().look[0] = static_cast<std::uint32_t>(ParticleLook::Glow);
         }
+    }
+}
+
+/// Adds the water of this picture, the farthest first.
+void add_waters(Picture& picture, std::vector<WaterData>& all, std::vector<Vec4>& ripples,
+                bool slow) {
+    std::vector<const Water*> shown;
+    for (const Water& water : picture.waters) {
+        if (water.endless || water.half_size.x * water.half_size.y > 0.0F) {
+            shown.push_back(&water);
+        }
+    }
+    const Vec3 eye{picture.view.eye.x, picture.view.eye.y, picture.view.eye.z};
+    std::ranges::stable_sort(shown, [&](const Water* a, const Water* b) {
+        return a->endless != b->endless ? a->endless
+                                        : length(a->centre - eye) > length(b->centre - eye);
+    });
+    for (const Water* water : shown) {
+        WaterData data = water_data(*water, picture.view.eye, slow);
+        if (data.counts[2] > 0) {
+            data.ripple_first = static_cast<std::uint32_t>(ripples.size());
+            ripples.insert(ripples.end(), water->ripples.begin(), water->ripples.end());
+        }
+        picture.water_draws.push_back(
+            {static_cast<std::uint32_t>(all.size()), data.counts[0], water->endless});
+        all.push_back(data);
     }
 }
 
@@ -287,6 +317,7 @@ class Renderer::Impl {
         std::unique_ptr<MeshPass> meshes;
         std::unique_ptr<GridPass> grid;
         std::unique_ptr<ParticlePass> particles;
+        std::unique_ptr<WaterPass> water;
     };
     std::vector<Passes> passes_;
     std::unique_ptr<UiPass> ui_pass_;
@@ -471,9 +502,8 @@ Result<bool> Renderer::Impl::prepare_target(Extent extent) {
     const Target target = current_target();
 
     depth_.reset();
-    auto depth =
-        GpuImage::create(*device_, target.extent, depth_format,
-                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+    auto depth = GpuImage::create(*device_, target.extent, depth_format,
+                                  depth_usage(VK_SAMPLE_COUNT_1_BIT), VK_IMAGE_ASPECT_DEPTH_BIT);
     if (!depth) {
         return depth.error();
     }
@@ -577,6 +607,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.draws = std::move(draws).value();
         picture.lighting = &view.lighting;
         picture.particles = view.particles;
+        picture.waters = view.waters;
         picture.time = view.time;
         picture.grid_eye = view.grid_eye;
         picture.grid_line_width = view.grid_line_width;
@@ -682,9 +713,11 @@ void Renderer::Impl::prepare_sky(Picture& picture, const Lighting& lighting,
 Status Renderer::Impl::prepare_environment(std::span<Picture* const> pictures) {
     Environment::Needs needs;
     for (Picture* picture : pictures) {
-        picture->behind = std::ranges::any_of(picture->draws, [](const ResolvedDraw& draw) {
+        picture->glass = std::ranges::any_of(picture->draws, [](const ResolvedDraw& draw) {
             return draw.material->program != nullptr && draw.material->program->options.behind;
         });
+        picture->behind = picture->glass || !picture->waters.empty();
+        needs.water |= !picture->waters.empty();
         if (picture->behind) {
             needs.behind = {std::max(needs.behind.width, picture->extent.width),
                             std::max(needs.behind.height, picture->extent.height)};
@@ -714,6 +747,8 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
     std::vector<ViewData> views;
     DrawListBuilder builder;
     std::vector<EmitterData> emitters;
+    std::vector<WaterData> waters;
+    std::vector<Vec4> ripples;
     std::vector<LightData> lights;
     for (Picture* picture : pictures) {
         picture->view_index = static_cast<std::uint32_t>(views.size());
@@ -755,6 +790,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         }
         views.push_back(view);
         add_particles(*picture, emitters, *textures_, materials_->white());
+        add_waters(*picture, waters, ripples, device_->gpu().info.type == GpuType::Software);
         picture->lists = builder.add(picture->draws, *picture->view_projection,
                                      picture->cascades ? &*picture->cascades : nullptr);
     }
@@ -775,8 +811,8 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         }
         objects.push_back(object_data(*draw, first));
     }
-    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters,
-                          values);
+    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters, values,
+                          waters, ripples);
 }
 
 Status Renderer::Impl::prepare_materials(std::span<Picture* const> pictures) {
@@ -816,8 +852,13 @@ Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits sam
     if (!particles) {
         return particles.error();
     }
+    auto water =
+        WaterPass::create(*device_, *scene_, environment_->descriptor_layout(), format, samples);
+    if (!water) {
+        return water.error();
+    }
     passes_.push_back({format, samples, std::move(meshes).value(), std::move(grid).value(),
-                       std::move(particles).value()});
+                       std::move(particles).value(), std::move(water).value()});
     return {};
 }
 
@@ -894,23 +935,47 @@ void Renderer::Impl::record_picture(VkCommandBuffer commands, const Picture& pic
     if (picture.background) {
         environment_->record_background(commands, picture.target.format, job);
     }
-    if (picture.grid_eye) {
+    const auto draw_grid = [&] {
         passes->grid->record(commands, *picture.view_projection, *picture.grid_eye,
                              picture.grid_line_width);
+    };
+    if (picture.grid_eye && picture.water_draws.empty()) {
+        draw_grid();
+    }
+    // An image of a window that cannot be read keeps glass and water empty. We know of no such
+    // computer.
+    const bool can_copy = !swapchain_ || picture.ui == nullptr || swapchain_->can_capture();
+    const auto copy_behind = [&](bool with_depth) {
+        vk.vkCmdEndRendering(commands);
+        environment_->copy_behind(commands, picture.target.image, picture.target.extent);
+        if (picture.samples != nullptr) {
+            transition(vk, commands, picture.samples->handle(), use::drawing, use::redrawing);
+        }
+        if (with_depth) {
+            environment_->copy_depth(commands, picture.depth, picture.depth_view,
+                                     picture.target.extent, job.samples, testing);
+        } else {
+            transition(vk, commands, picture.depth, testing, testing, VK_IMAGE_ASPECT_DEPTH_BIT);
+        }
+        attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        vk.vkCmdBeginRendering(commands, &rendering);
+    };
+    if (!picture.water_draws.empty() && can_copy) {
+        profiler_->mark(commands, GpuPart::Background);
+        copy_behind(true);
+        passes->water->record(commands, scene_->descriptor(frame_index_),
+                              environment_->descriptor(), picture.view_index, picture.water_draws,
+                              *profiler_);
+        profiler_->mark(commands, GpuPart::Water);
+    }
+    if (picture.grid_eye && !picture.water_draws.empty()) {
+        draw_grid(); // Or else one would see it in the water, and mirrored by it.
     }
     if (!picture.lists.transparent.empty()) {
         profiler_->mark(commands, GpuPart::Background);
-        // An image of a window that cannot be read keeps glass empty. We know of no such computer.
-        if (picture.behind && (!swapchain_ || picture.ui == nullptr || swapchain_->can_capture())) {
-            vk.vkCmdEndRendering(commands);
-            environment_->copy_behind(commands, picture.target.image, picture.target.extent);
-            if (picture.samples != nullptr) {
-                transition(vk, commands, picture.samples->handle(), use::drawing, use::redrawing);
-            }
-            transition(vk, commands, picture.depth, testing, testing, VK_IMAGE_ASPECT_DEPTH_BIT);
-            attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-            depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-            vk.vkCmdBeginRendering(commands, &rendering);
+        if (picture.glass && can_copy) {
+            copy_behind(false);
         }
         passes->meshes->record(commands, picture.target.extent, scene_->descriptor(frame_index_),
                                environment_->descriptor(), picture.view_index,
@@ -1061,6 +1126,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     main.view_projection = &input.view_projection;
     main.lighting = &input.lighting;
     main.particles = input.particles;
+    main.waters = input.waters;
     main.time = input.time;
     main.extent = {input.extent.width, input.extent.height};
     main.clear_colour = input.clear_colour;

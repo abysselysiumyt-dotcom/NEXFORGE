@@ -175,9 +175,8 @@ Result<TextureHandle> TextureStore::add_render_target(VkExtent2D extent, bool sm
         return colour.error();
     }
     const VkSampleCountFlagBits samples = smooth_edges ? smooth_samples : VK_SAMPLE_COUNT_1_BIT;
-    auto depth =
-        GpuImage::create(device_, extent, depth_format, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-                         VK_IMAGE_ASPECT_DEPTH_BIT, 1, samples);
+    auto depth = GpuImage::create(device_, extent, depth_format, depth_usage(samples),
+                                  VK_IMAGE_ASPECT_DEPTH_BIT, 1, samples);
     if (!depth) {
         return depth.error();
     }

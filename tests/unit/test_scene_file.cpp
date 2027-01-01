@@ -2,6 +2,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene_file.hpp"
+#include "nexforge/scene/water.hpp"
 
 #include <doctest/doctest.h>
 
@@ -242,6 +243,13 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
             number.high * static_cast<float>(&number - particle_numbers().data() + 1) / 64.0F;
     }
     all.particles->colour_middle = {0.125F, 0.25F, 0.5F};
+    all.water.emplace().endless = true;
+    all.water->ripples = false;
+    all.water->colour = {0.5F, 0.25F, 0.125F};
+    for (const WaterNumber& number : water_numbers()) {
+        (*all.water).*number.value =
+            number.high * static_cast<float>(&number - water_numbers().data() + 1) / 64.0F;
+    }
     const Entity entity = scene.create("Everything");
     REQUIRE(scene.set_components(entity, all).ok());
     const auto again = scene_from_text(scene_to_text(scene).value());
@@ -280,6 +288,11 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
           std::pair{R"(, "particles": {"type": "picture", "columns": 0})", "entities[0]"},
           std::pair{R"(, "particles": {"type": "glow", "enabled": 1})", "particles.enabled"},
           std::pair{R"(, "particles": 7)", "particles"},
+          std::pair{R"(, "water": {"clarity": 0})", "entities[0]"},
+          std::pair{R"(, "water": {"colour": [0, -1, 0]})", "entities[0]"},
+          std::pair{R"(, "water": {"endless": 1})", "water.endless"},
+          std::pair{R"(, "water": {"wet": true})", "wet"},
+          std::pair{R"(, "water": 7)", "water"},
           std::pair{R"(, "light": 4)", "light"},
           std::pair{R"(, "model": "rock.glb")", "model"}}) {
         CAPTURE(field);

@@ -31,7 +31,8 @@ add_library(nexforge_ray STATIC
   src/vulkan/texture_store.cpp
   src/vulkan/ui_pass.cpp
   src/vulkan/uploader.cpp
-  src/vulkan/vulkan_common.cpp)
+  src/vulkan/vulkan_common.cpp
+  src/vulkan/water_pass.cpp)
 add_library(nexforge::ray ALIAS nexforge_ray)
 
 target_include_directories(nexforge_ray PUBLIC include PRIVATE src)
@@ -42,7 +43,7 @@ nexforge_configure_target(nexforge_ray)
 nexforge_embed_shaders(nexforge_ray
   shaders/atmosphere.frag shaders/cloud_noise.comp shaders/clouds.frag shaders/fullscreen.vert
   shaders/material_shadow.vert shaders/shadow.vert shaders/shadow.frag shaders/sky.frag
-  shaders/grid.vert shaders/grid.frag shaders/particle.vert shaders/particle.frag shaders/skin.comp shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)
+  shaders/grid.vert shaders/grid.frag shaders/particle.vert shaders/particle.frag shaders/skin.comp shaders/underwater.vert shaders/underwater.frag shaders/water.vert shaders/water.frag shaders/mesh.vert shaders/mesh.frag shaders/ui.vert shaders/ui.frag)
 # Materials made of nodes are compiled while the program runs, and need these then.
 foreach(shader cloud_shape environment lighting material material_inputs material_vertex mesh_inputs
         scene surface)

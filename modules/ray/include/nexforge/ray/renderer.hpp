@@ -270,6 +270,43 @@ struct ParticleEmitter {
     std::uint32_t rows = 1;
 };
 
+/// One of the waves of Water. They are lines without an end.
+struct WaterWave {
+    Vec2 turn;           ///< Radians per metre along X and Z. Points to where it goes.
+    float height = 0.0F; ///< Above the middle, in metres.
+    float phase = 0.0F;  ///< At the origin of the world, in radians.
+};
+
+/// A level surface with waves, and the water below it. One sees what is solid through it. Works
+/// out what it mirrors from the sky and from the picture itself, so things outside of the picture
+/// are missing there.
+struct Water {
+    /// The longest come first. The first tall_wave_count move the surface.
+    static constexpr std::size_t wave_count = 24;
+    static constexpr std::size_t tall_wave_count = 12;
+
+    Vec3 centre;           ///< Of the surface, without waves.
+    Vec2 axis{1.0F, 0.0F}; ///< Where its own X axis points to, along X and Z. Length 1.
+    Vec2 half_size{5.0F, 5.0F};
+    float depth = 2.0F;
+    bool endless = false; ///< Everywhere, and without a bottom.
+
+    std::array<WaterWave, wave_count> waves;
+    float pinch = 1.0F;       ///< How far water moves to the side, compared with its way up.
+    float wave_height = 0.0F; ///< From trough to crest of the larger waves.
+
+    Vec3 colour{0.01F, 0.09F, 0.13F}; ///< Of deep water. Linear light.
+    float clarity = 5.0F;             ///< After so many metres, about a third is left.
+    float foam = 0.5F;                ///< From 0 to 1.
+    float light_net = 1.0F;           ///< The bright lines on the ground, from 0 to 1.
+
+    /// Height, slopes along X and Z, and foam, in rows along its own X axis. May be empty.
+    std::span<const Vec4> ripples = {};
+    std::uint32_t ripple_columns = 0;
+    std::uint32_t ripple_rows = 0;
+    Vec2 ripple_size; ///< Half of the area around the middle that has them.
+};
+
 /// Draws a scene into a texture, which the interface can then show.
 struct OffscreenView {
     TextureHandle target; ///< From create_render_texture().
@@ -282,6 +319,7 @@ struct OffscreenView {
     std::optional<Lighting> lighting = {}; ///< See FrameInput.
     float grid_line_width = 1.0F;          ///< In pixels.
     std::span<const ParticleEmitter> particles = {};
+    std::span<const Water> waters = {};
     float time = 0.0F; ///< In seconds, for materials that move.
 };
 
@@ -326,6 +364,7 @@ struct FrameInput {
     /// Without this, a fixed light makes shapes readable.
     std::optional<Lighting> lighting = {};
     std::span<const ParticleEmitter> particles = {};
+    std::span<const Water> waters = {};
     float time = 0.0F; ///< In seconds, for materials that move.
 };
 
@@ -355,8 +394,9 @@ enum class GpuPart {
     Background, ///< The sky behind them, the grid, and smoothing the edges.
     Particles,
     Interface,
+    Water, ///< Including the copy of the picture that it looks at.
 };
-inline constexpr std::size_t gpu_part_count = 7;
+inline constexpr std::size_t gpu_part_count = 8;
 
 /// Where the time of one frame went. All times are in milliseconds.
 struct FrameReport {

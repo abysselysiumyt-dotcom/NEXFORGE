@@ -34,8 +34,9 @@ struct NewEntity {
     scene::Components components;
     /// Seen from the parent, or in the world. Shapes look for a free place there.
     scene::Transform place;
-    bool whole_sky = false;                   ///< Several entities instead. Ignores the rest.
-    std::optional<scene::Effect> effect = {}; ///< The same.
+    bool whole_sky = false;                     ///< Several entities instead. Ignores the rest.
+    std::optional<scene::Effect> effect = {};   ///< The same.
+    std::optional<scene::WaterKind> water = {}; ///< The same.
 };
 [[nodiscard]] const char* icon_of(scene::Effect effect);
 /// Draws the menu items for all of them. Returns the one that was chosen.
@@ -109,6 +110,7 @@ class InspectorPanel {
     /// Sky, clouds and fog.
     void draw_sky(Document& document, scene::Entity entity);
     void draw_particles(Document& document, scene::Entity entity, const ModelFiles& files);
+    void draw_water(Document& document, scene::Entity entity);
     /// Returns whether the picture was removed.
     bool draw_picture_choice(const scene::ParticlesComponent& particles, const ModelFiles& files);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);

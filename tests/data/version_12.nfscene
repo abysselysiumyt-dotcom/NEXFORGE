@@ -1,0 +1,18 @@
+{
+  "format": "nexforge-scene",
+  "version": 12,
+  "entities": [
+    {
+      "id": "000000000000000a000000000000000b",
+      "name": "Pond",
+      "position": [1, 2, 3],
+      "scale": [20, 3, 10],
+      "water": { "ripples": false, "colour": [0.25, 0.5, 1], "wave_height": 0.5, "wave_length": 6, "clarity": 2, "density": 1025 }
+    },
+    {
+      "id": "000000000000000c000000000000000d",
+      "name": "Sea",
+      "water": { "endless": true }
+    }
+  ]
+}

@@ -7,6 +7,7 @@
 #include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/skinned_model.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -47,6 +48,29 @@ ray::ParticleEmitter emitter_of(const scene::ParticlesComponent& from) {
     to.spin = radians(from.spin);
     to.columns = static_cast<std::uint32_t>(from.columns);
     to.rows = static_cast<std::uint32_t>(from.rows);
+    return to;
+}
+
+ray::Water water_of(const scene::WaterComponent& from, const Mat4& world, double seconds) {
+    static_assert(ray::Water::wave_count == scene::wave_count);
+    static_assert(ray::Water::tall_wave_count == scene::tall_wave_count);
+    const scene::WaterArea area = scene::water_area(from, world);
+    ray::Water to;
+    to.centre = area.centre;
+    to.axis = area.axis;
+    to.half_size = area.half_size;
+    to.depth = area.depth;
+    to.endless = area.endless;
+    const scene::Waves waves = scene::waves_of(from, area.depth, seconds);
+    for (std::size_t i = 0; i < scene::wave_count; ++i) {
+        const scene::Wave& wave = waves.waves.at(i);
+        to.waves.at(i) = {wave.turn, wave.height, wave.phase};
+    }
+    to.pinch = waves.pinch;
+    to.wave_height = from.wave_height;
+    to.colour = from.colour;
+    to.clarity = from.clarity;
+    to.foam = from.foam;
     return to;
 }
 
@@ -203,6 +227,7 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
                                               double effect_seconds) {
     draws_.clear();
     particles_.clear();
+    waters_.clear();
     lights_.clear();
     ray::Lighting lighting;
     ray::Sky sky;
@@ -264,6 +289,17 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             emitter.time = effect_seconds;
             emitter.seed = static_cast<std::uint32_t>(scene.id(entity).low);
         }
+        if (components.water) {
+            ray::Water& water =
+                waters_.emplace_back(water_of(*components.water, world, effect_seconds));
+            const auto moved = std::ranges::find(ripples, scene.id(entity), &scene::Ripples::water);
+            if (moved != ripples.end()) {
+                water.ripples = moved->points;
+                water.ripple_columns = moved->columns;
+                water.ripple_rows = moved->rows;
+                water.ripple_size = moved->half_size;
+            }
+        }
         if (const auto& light = components.light) {
             using Type = scene::LightComponent::Type;
             const bool point = light->type == Type::Point;
@@ -297,8 +333,12 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
         }
     });
-    Picture picture{draws_, std::nullopt, particles_, static_cast<float>(effect_seconds),
-                    moves || !particles_.empty()};
+    Picture picture{draws_,
+                    std::nullopt,
+                    particles_,
+                    waters_,
+                    static_cast<float>(effect_seconds),
+                    moves || !particles_.empty() || !waters_.empty()};
     modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     std::erase_if(bent_, [this](auto& entry) {
         const bool unused = !std::exchange(entry.second.used, false);

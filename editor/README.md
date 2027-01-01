@@ -66,6 +66,22 @@ the viewport hides it.
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Change a number | Drag it, or double-click it to type |
 
+## Water
+
+Choose Create > Water:
+
+- **Pool** comes with walls and a floor.
+- **Lake** is 60 x 60 m. Its scale is its size, and Y its depth. Turn it, but it always stays level.
+- **Sea** reaches the horizon. Model the ground higher or lower than it to make islands and beaches.
+
+The inspector has the waves, the colour, how far one sees in the water, and the foam. Short and high waves
+get foam. To see the water move, leave the flame button above the viewport on. Move the camera below the
+surface to dive.
+
+Press F5, and everything with Physics on Moving falls in, floats or sinks, and makes ripples. Under
+"Made of", choose wood, ice, stone or metal. That works out the mass from the size, and below it says how
+deep the object floats. `examples/projects/harbour` shows all of it.
+
 ## Rigging
 
 Select a shape or an imported model and open the tab Rigging. The panel at the left leads through it.

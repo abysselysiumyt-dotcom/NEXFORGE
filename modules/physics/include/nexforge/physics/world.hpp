@@ -45,6 +45,14 @@ struct BodyDesc {
 struct BodyTag;
 using BodyHandle = Handle<BodyTag>;
 
+/// Water around a body, or another liquid.
+struct Fluid {
+    Vec3 surface; ///< A place on its surface, near the body.
+    Vec3 normal{0.0F, 1.0F, 0.0F};
+    Vec3 velocity;           ///< Of the water there.
+    float density = 1000.0F; ///< In kilograms per cubic metre.
+};
+
 /// A world with gravity along -Y, in metres, kilograms and seconds.
 ///
 /// The same bodies, added in the same order and moved by the same steps, always give the
@@ -69,6 +77,13 @@ class World {
     [[nodiscard]] Pose pose(BodyHandle body) const;
     [[nodiscard]] Vec3 velocity(BodyHandle body) const;
     void set_velocity(BodyHandle body, Vec3 velocity);
+    /// How much room it takes, in cubic metres. 0 for the shape of a mesh.
+    [[nodiscard]] float volume(BodyHandle body) const;
+    /// How much of that is below this surface.
+    [[nodiscard]] float volume_below(BodyHandle body, const Fluid& fluid) const;
+    /// Lets the fluid carry a moving body and slow it down, in the next step of this length. It
+    /// wakes up if `wake`. Gives volume_below().
+    float float_in(BodyHandle body, const Fluid& fluid, float seconds, bool wake);
     /// It has come to rest, and costs nothing until something touches it.
     [[nodiscard]] bool sleeping(BodyHandle body) const;
 

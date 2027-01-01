@@ -406,3 +406,25 @@ its weights are ignored until it is bound again.
 Automatic weights spread like heat from the nearest bone (Baran and Popović, "Automatic Rigging and
 Animation of 3D Characters", 2007). Instead of testing what a bone can see, bones outside of the
 surface count as farther away, which is much faster.
+
+## ADR-0048: Water is a surface made of waves, with ripples on top
+
+The sea could be calculated with an FFT (Tessendorf, "Simulating Ocean Water", 2001), which looks richer
+from high up. Here 24 waves with different directions are added up (Gerstner waves). The same few lines
+run on the CPU, so physics knows the exact height anywhere at any time without asking the GPU, and the
+same scene plays the same way everywhere. Only the 12 longest move the surface, the others change how
+it reflects light. Waves that are smaller than a pixel become roughness instead of flickering.
+
+Ripples cannot be known in advance, so they are simulated on the CPU as a grid of up to 160 x 160
+columns that pull at their neighbours. Water that is larger than 40 m has them only around its middle.
+The waves do not feel the ripples, and floating things do not either: both would make it easier for
+the simulation to rock itself up, for little that one can see.
+
+Water is drawn after solid things, from a copy of the picture and its depth, as in ADR-0045. So it knows how deep
+it is at each pixel. Reflections look for objects in the same picture. What is outside of it, or behind
+something, cannot be mirrored, and the sky is shown instead. Drawing the scene a second time
+for each water would solve that at twice the cost.
+
+Buoyancy comes from the part of each shape that is below the surface (Jolt). Things with less than a
+twentieth of the density of water are treated as if they had that much, because at 60 steps per second
+they would be thrown out of the water.

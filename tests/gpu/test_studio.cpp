@@ -1282,6 +1282,43 @@ TEST_CASE("A cube gets bones, bends and is painted, all with the mouse") {
     check_no_validation_messages(*session.renderer);
 }
 
+TEST_CASE("A sea is created, floats a cube while playing, and is undone") {
+    Session session;
+    const std::size_t entities = session.entity_count();
+    session.document().create_water(scene::WaterKind::Sea, {0, 2, 0});
+    const scene::Scene& scene = session.document().scene();
+    CHECK(session.entity_count() == entities + 1);
+    CHECK(session.document().undo_label() == "Create Sea");
+    session.frames(3); // With its settings in the inspector.
+    const auto view = [&] {
+        const auto input = session.studio->frame(session.extent, 1.0F / 60.0F);
+        REQUIRE(input.ok());
+        return input.value().offscreen_views.front();
+    };
+    REQUIRE(view().waters.size() == 1);
+    CHECK(view().waters[0].endless);
+    CHECK(session.studio->animating());
+
+    scene::EntityId cube;
+    scene.visit([&](scene::Entity e, const Mat4&) {
+        if (scene.name(e) == "Cube") {
+            cube = scene.id(e);
+        }
+    });
+    session.document().select(cube);
+    session.frames(3); // Says whether it floats.
+    CHECK(view().waters[0].ripples.empty());
+    session.press({Key::F5});
+    session.frames(40);
+    CHECK_FALSE(view().waters[0].ripples.empty());
+    session.press({Key::F5});
+    CHECK(view().waters[0].ripples.empty());
+    session.document().undo();
+    CHECK(session.entity_count() == entities);
+    CHECK(view().waters.empty());
+    check_no_validation_messages(*session.renderer);
+}
+
 TEST_CASE("Every tab can be shown without a project") {
     Session session;
     for (const float x : {290.0F, 372.0F, 463.0F, 555.0F, 652.0F, 743.0F, 823.0F, 463.0F, 290.0F}) {

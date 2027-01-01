@@ -67,6 +67,21 @@ struct EmitterData {
 };
 static_assert(sizeof(EmitterData) == 240);
 
+/// Must match shaders/water.glsl.
+struct WaterData {
+    Vec4 centre;
+    Vec4 area;
+    Vec4 colour;
+    Vec4 look;
+    Vec4 grid;
+    Vec2 ripple_size;
+    std::uint32_t ripple_first = 0;
+    std::uint32_t mirror_steps = 0;
+    std::array<std::uint32_t, 4> counts{};
+    std::array<Vec4, Water::wave_count> waves;
+};
+static_assert(sizeof(WaterData) == 496);
+
 struct LightData {
     Vec4 position;
     Vec4 strength;
@@ -89,10 +104,12 @@ class SceneBuffers {
     ~SceneBuffers();
 
     /// `frame` must have finished its previous use.
-    [[nodiscard]] Status
-    upload(std::size_t frame, std::span<const ViewData> views, std::span<const ObjectData> objects,
-           std::span<const LightData> lights, std::span<const std::uint32_t> numbers,
-           std::span<const EmitterData> emitters, std::span<const Vec4> values);
+    [[nodiscard]] Status upload(std::size_t frame, std::span<const ViewData> views,
+                                std::span<const ObjectData> objects,
+                                std::span<const LightData> lights,
+                                std::span<const std::uint32_t> numbers,
+                                std::span<const EmitterData> emitters, std::span<const Vec4> values,
+                                std::span<const WaterData> waters, std::span<const Vec4> ripples);
 
     [[nodiscard]] VkDescriptorSet descriptor(std::size_t frame) const {
         return frames_[frame].descriptor;
@@ -101,7 +118,7 @@ class SceneBuffers {
 
   private:
     struct PerFrame {
-        std::array<std::optional<Buffer>, 6> buffers;
+        std::array<std::optional<Buffer>, 8> buffers;
         VkDescriptorSet descriptor = VK_NULL_HANDLE;
     };
 

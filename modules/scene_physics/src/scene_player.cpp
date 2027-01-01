@@ -238,7 +238,82 @@ Status ScenePlayer::build(const ModelFinder& models) {
             driven_.push_back({plan.entity, body.value()});
         }
     }
+    scene_.visit([&](Entity entity, const Mat4& world) {
+        const auto& water = scene_.components(entity).water;
+        if (!water) {
+            return;
+        }
+        Water& added = waters_.emplace_back();
+        added.entity = entity;
+        const scene::WaterArea area = scene::water_area(*water, world);
+        if (water->ripples) {
+            added.ripples.emplace(area.half_size, area.endless, area.depth);
+        }
+    });
     return {};
+}
+
+void ScenePlayer::simulate_water() {
+    const auto handle = [this](Water& water, physics::BodyHandle body, bool moving) {
+        const scene::WaterComponent& component = *scene_.components(water.entity).water;
+        const scene::WaterArea area =
+            scene::water_area(component, scene_.world_matrix(water.entity));
+        const Vec3 place = world_->pose(body).position;
+        const float volume = world_->volume(body);
+        if (!area.covers(place) || volume <= 0.0F) {
+            return;
+        }
+        // Like a ball of the same volume. Good enough to know what is far away.
+        const float radius = std::cbrt(volume * 0.2387F);
+        const float highest = component.wave_height * 2.0F;
+        if (place.y - 4.0F * radius > area.centre.y + highest ||
+            (!area.endless && place.y + radius < area.centre.y - area.depth)) {
+            return;
+        }
+        const scene::WaterPoint point =
+            scene::water_at(scene::waves_of(component, area.depth, time()), {place.x, place.z});
+        // Far below, the water does not follow the waves any more.
+        const float deep = std::max(area.centre.y + point.height - place.y, 0.0F);
+        const float calm = std::exp(-deep * 6.2832F / component.wave_length);
+        const physics::Fluid fluid{{place.x, area.centre.y + point.height, place.z},
+                                   point.normal,
+                                   point.velocity * calm,
+                                   component.density};
+        const bool wake = component.wave_height > 0.005F && component.wave_speed > 0.0F;
+        const float below = moving ? world_->float_in(body, fluid, step_seconds, wake)
+                                   : world_->volume_below(body, fluid);
+        if (below > 0.0F && water.ripples) {
+            // Deep down, nobody sees anything of it.
+            const float seen = std::clamp(1.5F - deep / (4.0F * radius), 0.0F, 1.0F);
+            if (seen > 0.0F) {
+                water.bodies.push_back({area.local(place), radius * 1.25F, below * seen});
+            }
+        }
+    };
+    for (Water& water : waters_) {
+        water.bodies.clear();
+        for (const Moving& moving : moving_) {
+            handle(water, moving.body, true);
+        }
+        for (const Driven& driven : driven_) {
+            handle(water, driven.body, false);
+        }
+        if (water.ripples) {
+            water.ripples->step(water.bodies, step_seconds);
+        }
+    }
+}
+
+std::vector<scene::Ripples> ScenePlayer::ripples() const {
+    std::vector<scene::Ripples> all;
+    for (const Water& water : waters_) {
+        if (water.ripples && !water.ripples->still()) {
+            const RippleField& field = *water.ripples;
+            all.push_back({scene_.id(water.entity), field.half_size(), field.columns(),
+                           field.rows(), field.points()});
+        }
+    }
+    return all;
 }
 
 void ScenePlayer::simulate() {
@@ -258,6 +333,7 @@ void ScenePlayer::simulate() {
             }
         }
     }
+    simulate_water();
     world_->step(step_seconds);
     for (Moving& moving : moving_) {
         moving.before = moving.now;

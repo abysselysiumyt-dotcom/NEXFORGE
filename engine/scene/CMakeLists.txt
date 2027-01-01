@@ -9,7 +9,8 @@ add_library(nexforge_scene STATIC
   src/shape_mesh.cpp
   src/skin.cpp
   src/sky.cpp
-  src/transform.cpp)
+  src/transform.cpp
+  src/water.cpp)
 add_library(nexforge::scene ALIAS nexforge_scene)
 target_include_directories(nexforge_scene PUBLIC include)
 target_link_libraries(nexforge_scene

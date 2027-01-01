@@ -146,13 +146,13 @@ Result<std::unique_ptr<Environment>> Environment::create(const Device& device,
     result->slow_ = device.gpu().info.type == GpuType::Software;
     NF_RETURN_IF_ERROR(result->create_layouts(scene, materials));
     NF_RETURN_IF_ERROR(result->create_samplers());
-    NF_RETURN_IF_ERROR(result->create_images({1, 1}, 1, 1, {1, 1}, {1, 1}));
+    NF_RETURN_IF_ERROR(result->create_images({1, 1}, 1, 1, {1, 1}, {1, 1}, {1, 1}));
     return result;
 }
 
 Status Environment::create_layouts(const SceneBuffers& scene, const MaterialStore& materials) {
     const VolkDeviceTable& vk = device_.vk();
-    std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
     for (std::uint32_t i = 0; i < bindings.size(); ++i) {
         bindings.at(i).binding = i;
         bindings.at(i).descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -234,6 +234,12 @@ Status Environment::create_samplers() {
     info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.magFilter = VK_FILTER_NEAREST;
+    info.minFilter = VK_FILTER_NEAREST;
+    NF_RETURN_IF_ERROR(check(vk.vkCreateSampler(device_.handle(), &info, nullptr, &exact_sampler_),
+                             "vkCreateSampler"));
+    info.magFilter = smooth ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    info.minFilter = info.magFilter;
     info.compareEnable = VK_TRUE;
     info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     return check(vk.vkCreateSampler(device_.handle(), &info, nullptr, &shadow_sampler_),
@@ -241,7 +247,7 @@ Status Environment::create_samplers() {
 }
 
 Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
-                                  VkExtent2D clouds, VkExtent2D behind) {
+                                  VkExtent2D clouds, VkExtent2D behind, VkExtent2D depth) {
     const VolkDeviceTable& vk = device_.vk();
     constexpr VkImageUsageFlags drawn_and_read =
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -317,6 +323,19 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
         behind_.emplace(std::move(image).value());
         fresh.emplace_back(behind_->handle(), VK_IMAGE_ASPECT_COLOR_BIT);
     }
+    if (depth.width > 0) {
+        auto image =
+            GpuImage::create(device_, depth, depth_format,
+                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                             VK_IMAGE_ASPECT_DEPTH_BIT);
+        if (!image) {
+            return image.error();
+        }
+        behind_depth_.reset();
+        behind_depth_.emplace(std::move(image).value());
+        fresh.emplace_back(behind_depth_->handle(), VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
     forget();
     write_descriptors();
     // Shaders may look at them before anything was painted.
@@ -338,14 +357,15 @@ Status Environment::create_images(VkExtent2D sky, std::uint32_t noise, std::uint
 }
 
 void Environment::write_descriptors() const {
-    const std::array<VkDescriptorImageInfo, 5> images{{
+    const std::array<VkDescriptorImageInfo, 6> images{{
         {sky_sampler_, sky_->view(), use::sampling.layout},
         {repeat_sampler_, noise_->view(), use::sampling.layout},
         {shadow_sampler_, shadow_->view(), use::sampling.layout},
         {sky_sampler_, clouds_->view(), use::sampling.layout},
         {clamp_sampler_, behind_->view(), use::sampling.layout},
+        {exact_sampler_, behind_depth_->view(), use::sampling.layout},
     }};
-    std::array<VkWriteDescriptorSet, 5> writes{};
+    std::array<VkWriteDescriptorSet, 6> writes{};
     for (std::uint32_t i = 0; i < writes.size(); ++i) {
         writes.at(i).sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes.at(i).dstSet = set_;
@@ -370,7 +390,7 @@ Environment::~Environment() {
     vk.vkDestroyPipelineLayout(device_.handle(), layout_, nullptr);
     vk.vkDestroyPipelineLayout(device_.handle(), shadow_layout_, nullptr);
     for (const VkSampler sampler :
-         {sky_sampler_, repeat_sampler_, clamp_sampler_, shadow_sampler_}) {
+         {sky_sampler_, repeat_sampler_, clamp_sampler_, shadow_sampler_, exact_sampler_}) {
         vk.vkDestroySampler(device_.handle(), sampler, nullptr);
     }
     vk.vkDestroyDescriptorPool(device_.handle(), pool_, nullptr);
@@ -419,7 +439,7 @@ Status Environment::prepare(const Needs& needs) {
         }
         cloud_pipeline_ = pipeline.value();
     }
-    if (cloudy && noise_->extent().width == 1) {
+    if ((cloudy || needs.water) && noise_->extent().width == 1) {
         noise = slow_ ? 64 : 128;
     }
     // In steps, so that enlarging a window does not make a new one every frame.
@@ -438,17 +458,22 @@ Status Environment::prepare(const Needs& needs) {
     if (needs.behind.width > 0) {
         behind = enlarged(needs.behind, behind_->extent());
     }
+    VkExtent2D depth{};
+    if (needs.water) {
+        depth = enlarged(needs.behind, behind_depth_->extent());
+    }
     if (needs.shadows && shadow_pipeline_ == VK_NULL_HANDLE) {
         NF_RETURN_IF_ERROR(create_shadow_pipelines());
     }
     if (needs.shadows && shadow_size_ == 1) {
         shadow = slow_ ? 2048 : 4096;
     }
-    if (sky.width == 0 && clouds.width == 0 && noise == 0 && shadow == 0 && behind.width == 0) {
+    if (sky.width == 0 && clouds.width == 0 && noise == 0 && shadow == 0 && behind.width == 0 &&
+        depth.width == 0) {
         return {};
     }
     NF_RETURN_IF_ERROR(device_.wait_idle());
-    NF_RETURN_IF_ERROR(create_images(sky, noise, shadow, clouds, behind));
+    NF_RETURN_IF_ERROR(create_images(sky, noise, shadow, clouds, behind, depth));
     return noise > 0 ? paint_noise() : Status();
 }
 
@@ -751,6 +776,55 @@ void Environment::copy_behind(VkCommandBuffer commands, VkImage picture, VkExten
                      use::transfer_source);
     transition(vk, commands, image, use::transfer_source, use::sampling);
     transition(vk, commands, picture, use::transfer_source, use::redrawing);
+}
+
+void Environment::copy_depth(VkCommandBuffer commands, VkImage depth, VkImageView view,
+                             VkExtent2D extent, VkSampleCountFlagBits samples, ImageUse use) const {
+    const VolkDeviceTable& vk = device_.vk();
+    const VkImage image = behind_depth_->handle();
+    constexpr VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    if (samples == VK_SAMPLE_COUNT_1_BIT) {
+        transition(vk, commands, depth, use, use::transfer_source, aspect);
+        transition(vk, commands, image, sampled_before, use::transfer_target, aspect);
+        VkImageCopy part{};
+        part.srcSubresource = {aspect, 0, 0, 1};
+        part.dstSubresource = {aspect, 0, 0, 1};
+        part.extent = {extent.width, extent.height, 1};
+        vk.vkCmdCopyImage(commands, depth, use::transfer_source.layout, image,
+                          use::transfer_target.layout, 1, &part);
+        transition(vk, commands, image, use::transfer_target, use::sampling, aspect);
+        transition(vk, commands, depth, use::transfer_source, use, aspect);
+        return;
+    }
+    // Several samples for each pixel. The first one is enough, and every GPU can give it.
+    // Vulkan counts this as writing colours, even though it is depth.
+    constexpr ImageUse resolving{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | depth_stages,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                                     VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT};
+    ImageUse reading = use;
+    reading.stage |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    reading.access |= VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT;
+    transition(vk, commands, depth, use, reading, aspect);
+    transition(vk, commands, image, sampled_before, resolving, aspect);
+    VkRenderingAttachmentInfo attachment{};
+    attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    attachment.imageView = view;
+    attachment.imageLayout = use.layout;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+    attachment.resolveImageView = behind_depth_->view();
+    attachment.resolveImageLayout = resolving.layout;
+    VkRenderingInfo rendering{};
+    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea = {{0, 0}, extent};
+    rendering.layerCount = 1;
+    rendering.pDepthAttachment = &attachment;
+    vk.vkCmdBeginRendering(commands, &rendering);
+    vk.vkCmdEndRendering(commands);
+    transition(vk, commands, image, resolving, use::sampling, aspect);
+    transition(vk, commands, depth, reading, use, aspect);
 }
 
 void Environment::record_shadows(VkCommandBuffer commands, const Job& job,

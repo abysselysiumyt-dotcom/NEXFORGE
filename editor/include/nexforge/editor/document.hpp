@@ -3,6 +3,7 @@
 
 #include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene.hpp"
+#include "nexforge/scene/water.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -114,6 +115,8 @@ class Document {
     scene::EntityId create_sky();
     /// Adds a ready-made effect at this place, and selects it.
     scene::EntityId create_effect(scene::Effect effect, Vec3 place);
+    /// The same for water.
+    scene::EntityId create_water(scene::WaterKind kind, Vec3 place);
     /// Adds a copy of the first entity of another scene with everything below it, and selects it.
     /// The scene must have one.
     scene::EntityId insert(const scene::Scene& from, Vec3 place);

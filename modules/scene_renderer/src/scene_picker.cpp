@@ -4,6 +4,7 @@
 #include "nexforge/geometry/primitives.hpp"
 #include "nexforge/scene/shape_mesh.hpp"
 #include "nexforge/scene/skin.hpp"
+#include "nexforge/scene/water.hpp"
 #include "nexforge/scene_renderer/skinned_model.hpp"
 
 #include <algorithm>
@@ -38,9 +39,21 @@ ScenePicker::ScenePicker(ModelCache* models)
 std::optional<ScenePicker::Hit>
 ScenePicker::pick(const scene::Scene& scene, const geometry::Ray& ray, scene::Entity only) const {
     std::optional<Hit> nearest;
+    std::optional<Hit> water;
+    float clarity = 0.0F;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         if (only != scene::Entity{} && entity != only) {
             return;
+        }
+        if (const auto& component = scene.components(entity).water) {
+            const scene::WaterArea area = scene::water_area(*component, world);
+            const auto distance =
+                geometry::intersect_plane(ray, area.centre, Vec3{0.0F, 1.0F, 0.0F});
+            if (distance && area.covers(ray.at(*distance)) &&
+                (!water || *distance < water->distance)) {
+                water = Hit{entity, *distance};
+                clarity = component->clarity;
+            }
         }
         const auto look = [&](const geometry::MeshData& mesh, const Mat4& place, bool both_sides) {
             const auto distance = geometry::intersect(ray, mesh, place, both_sides);
@@ -67,7 +80,8 @@ ScenePicker::pick(const scene::Scene& scene, const geometry::Ray& ray, scene::En
             }
         }
     });
-    return nearest;
+    // One sees through water, so what is not too deep in it counts instead.
+    return water && (!nearest || nearest->distance > water->distance + clarity) ? water : nearest;
 }
 
 const ScenePicker::Bent* ScenePicker::find_bent(const scene::Scene& scene,
@@ -179,6 +193,20 @@ std::vector<std::pair<Vec3, Vec3>> ScenePicker::outline(const scene::Scene& scen
             lines = modeled->silhouette.find(world, eye);
         } else if (shape->shape != scene::Shape::Custom) {
             lines = silhouettes_[index_of(shape->shape)].find(world, eye);
+        }
+    }
+    if (const auto& water = scene.components(entity).water; water && !water->endless) {
+        const scene::WaterArea area = scene::water_area(*water, world);
+        const auto corner = [&](int number, float down) {
+            const float x = number == 1 || number == 2 ? area.half_size.x : -area.half_size.x;
+            const float z = number >= 2 ? area.half_size.y : -area.half_size.y;
+            return area.centre + Vec3{x * area.axis.x - z * area.axis.y, -down,
+                                      x * area.axis.y + z * area.axis.x};
+        };
+        for (int i = 0; i < 4; ++i) {
+            lines.emplace_back(corner(i, 0.0F), corner((i + 1) % 4, 0.0F));
+            lines.emplace_back(corner(i, area.depth), corner((i + 1) % 4, area.depth));
+            lines.emplace_back(corner(i, 0.0F), corner(i, area.depth));
         }
     }
     const model::Model* model = find_model(scene, entity);

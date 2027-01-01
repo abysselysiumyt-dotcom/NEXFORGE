@@ -3,6 +3,7 @@
 
 #include "vulkan/allocator.hpp"
 #include "vulkan/atmosphere.hpp"
+#include "vulkan/image_use.hpp"
 #include "vulkan/mesh_pass.hpp"
 #include "vulkan/profiler.hpp"
 #include "vulkan/scene_buffers.hpp"
@@ -36,6 +37,7 @@ class Environment {
         VkExtent2D clouds{};
         /// The largest picture with a material that looks at what is behind it.
         VkExtent2D behind{};
+        bool water = false; ///< Needs the depth of that picture as well.
     };
     /// Makes the images that are still missing. Waits for the GPU if it has to.
     [[nodiscard]] Status prepare(const Needs& needs);
@@ -74,6 +76,9 @@ class Environment {
     /// Keeps a copy of a picture, with blurred ones of smaller sizes, for materials that look at
     /// it. It must be readable. It is in the state for drawing before and afterwards.
     void copy_behind(VkCommandBuffer commands, VkImage picture, VkExtent2D extent) const;
+    /// The same for its depth, for water. `use` is what the depth is used for before and after.
+    void copy_depth(VkCommandBuffer commands, VkImage depth, VkImageView view, VkExtent2D extent,
+                    VkSampleCountFlagBits samples, ImageUse use) const;
     /// For ViewData::behind.
     [[nodiscard]] Vec4 behind_part(VkExtent2D extent) const;
 
@@ -94,7 +99,7 @@ class Environment {
     [[nodiscard]] Status create_layouts(const SceneBuffers& scene, const MaterialStore& materials);
     [[nodiscard]] Status create_samplers();
     [[nodiscard]] Status create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
-                                       VkExtent2D clouds, VkExtent2D behind);
+                                       VkExtent2D clouds, VkExtent2D behind, VkExtent2D depth);
     [[nodiscard]] Status create_shadow_pipelines();
     /// Without a fragment shader, it leaves no holes.
     [[nodiscard]] Result<VkPipeline>
@@ -122,6 +127,7 @@ class Environment {
     VkSampler repeat_sampler_ = VK_NULL_HANDLE;
     VkSampler clamp_sampler_ = VK_NULL_HANDLE;
     VkSampler shadow_sampler_ = VK_NULL_HANDLE;
+    VkSampler exact_sampler_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;        ///< Scene and environment.
     VkPipelineLayout shadow_layout_ = VK_NULL_HANDLE; ///< Scene and material.
     VkPipeline sky_pipeline_ = VK_NULL_HANDLE;
@@ -140,6 +146,7 @@ class Environment {
     std::optional<GpuImage> clouds_;
     std::optional<GpuImage> behind_;
     std::uint32_t behind_levels_ = 1;
+    std::optional<GpuImage> behind_depth_;
 
     /// What the images show now. The clouds are painted more often than the sky.
     std::optional<ViewData> painted_sky_;

@@ -639,6 +639,7 @@ std::optional<ray::OffscreenView> ViewportPanel::view(const SceneRenderer::Pictu
         texture_, {0.045F, 0.055F, 0.075F, 1.0F}, camera_.view_projection(aspect), picture.draws};
     view.lighting = picture.lighting;
     view.particles = picture.particles;
+    view.waters = picture.waters;
     view.time = picture.time;
     if (view.lighting && !show_sky) {
         view.lighting->sky.reset();

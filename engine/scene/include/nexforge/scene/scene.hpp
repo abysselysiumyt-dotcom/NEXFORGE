@@ -164,6 +164,23 @@ struct ParticlesComponent {
     friend bool operator==(const ParticlesComponent&, const ParticlesComponent&) = default;
 };
 
+/// A pool, a lake or the sea. The surface is where the entity is, and its scale is the size in
+/// metres: X and Z along the surface, Y down to the bottom. Water is always level.
+struct WaterComponent {
+    bool endless = false;             ///< Reaches the horizon on all sides, like the sea.
+    float wave_height = 0.3F;         ///< From trough to crest of the larger waves, in metres.
+    float wave_length = 8.0F;         ///< From crest to crest, in metres.
+    float wave_direction = 30.0F;     ///< In degrees, where they go: 0 to -Z, 90 to +X.
+    float wave_speed = 1.0F;          ///< 1 is as fast as in nature.
+    Vec3 colour{0.01F, 0.09F, 0.13F}; ///< Of deep water. Linear light.
+    float clarity = 5.0F;             ///< After so many metres, about a third of the light is left.
+    float foam = 0.5F;                ///< On crests and where things touch the water, from 0 to 1.
+    bool ripples = true;     ///< While playing, things that move in the water make ripples.
+    float density = 1000.0F; ///< In kilograms per cubic metre. What is lighter floats.
+
+    friend bool operator==(const WaterComponent&, const WaterComponent&) = default;
+};
+
 /// Shows an imported model.
 struct ModelComponent {
     AssetId model;
@@ -250,6 +267,7 @@ struct Components {
     std::optional<ParticlesComponent> particles;
     std::optional<BoneComponent> bone;
     std::optional<SkinComponent> skin;
+    std::optional<WaterComponent> water;
 
     /// Fails if a number is not finite or out of its range, or an ID is not valid.
     [[nodiscard]] Status check() const;

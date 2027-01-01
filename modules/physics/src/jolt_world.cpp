@@ -10,6 +10,7 @@
 #include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <tuple>
 
 namespace nf::physics {
 namespace {
@@ -279,6 +281,7 @@ class World::Impl {
         return *id;
     }
     JPH::BodyInterface& bodies() { return system_.GetBodyInterface(); }
+    const JPH::BodyLockInterface& locks() const { return system_.GetBodyLockInterface(); }
 
   private:
     // The system keeps references to the first three.
@@ -335,6 +338,75 @@ Vec3 World::velocity(BodyHandle body) const {
 
 void World::set_velocity(BodyHandle body, Vec3 velocity) {
     impl_->bodies().SetLinearVelocity(impl_->find(body), to_jolt(velocity));
+}
+
+float World::volume(BodyHandle body) const {
+    const JPH::RefConst<JPH::Shape> shape = impl_->bodies().GetShape(impl_->find(body));
+    return shape->MustBeStatic() ? 0.0F : std::max(shape->GetVolume(), 0.0F);
+}
+
+namespace {
+
+/// Total and below the surface.
+std::pair<float, float> volumes(const JPH::Body& body, const Fluid& fluid, JPH::Vec3& centre) {
+    float total = 0.0F;
+    float below = 0.0F;
+    if (!body.GetShape()->MustBeStatic()) {
+        body.GetSubmergedVolume(to_jolt(fluid.surface), to_jolt(normalise(fluid.normal)), total,
+                                below, centre);
+    }
+    return {total, std::clamp(below, 0.0F, std::max(total, 0.0F))};
+}
+
+} // namespace
+
+float World::volume_below(BodyHandle body, const Fluid& fluid) const {
+    const JPH::BodyLockRead lock(impl_->locks(), impl_->find(body));
+    JPH::Vec3 centre = JPH::Vec3::sZero();
+    return lock.Succeeded() ? volumes(lock.GetBody(), fluid, centre).second : 0.0F;
+}
+
+float World::float_in(BodyHandle handle, const Fluid& fluid, float seconds, bool wake) {
+    const JPH::BodyID id = impl_->find(handle);
+    float below = 0.0F;
+    {
+        const JPH::BodyLockWrite lock(impl_->locks(), id);
+        if (!lock.Succeeded()) {
+            return 0.0F;
+        }
+        JPH::Body& body = lock.GetBody();
+        JPH::Vec3 centre = JPH::Vec3::sZero();
+        float total = 0.0F;
+        std::tie(total, below) = volumes(body, fluid, centre);
+        if (below <= 0.0F || !body.IsDynamic()) {
+            return below;
+        }
+        if (body.IsActive()) {
+            // Very light things would jump out of the water in one step. So they float as if
+            // they had at least a twentieth of its density.
+            constexpr float most = 20.0F;
+            const float lift = std::min(
+                fluid.density * total * body.GetMotionProperties()->GetInverseMass(), most);
+            constexpr float linear_drag = 0.5F;
+            constexpr float angular_drag = 0.05F;
+            body.ApplyBuoyancyImpulse(total, below, centre, lift, linear_drag, angular_drag,
+                                      to_jolt(fluid.velocity), {0.0F, -gravity, 0.0F}, seconds);
+            // Waves that it makes carry its energy away. Without this it would bob for minutes.
+            const float part = below / total;
+            if (lift > 1.0F && std::abs(lift * part - 1.0F) > 0.02F) {
+                // It floats, but at the turning point of its way up or down, and may look at rest.
+                body.ResetSleepTimer();
+            }
+            const float slower = std::exp(-0.9F * part * seconds);
+            const JPH::Vec3 flow = to_jolt(fluid.velocity);
+            body.SetLinearVelocity(flow + (body.GetLinearVelocity() - flow) * slower);
+            body.SetAngularVelocity(body.GetAngularVelocity() * std::exp(-1.5F * part * seconds));
+        }
+    }
+    if (wake) {
+        impl_->bodies().ActivateBody(id);
+    }
+    return below;
 }
 
 bool World::sleeping(BodyHandle body) const { return !impl_->bodies().IsActive(impl_->find(body)); }

@@ -3,6 +3,7 @@
 
 #include "nexforge/ray/renderer.hpp"
 #include "nexforge/scene/scene.hpp"
+#include "nexforge/scene/water.hpp"
 #include "nexforge/scene_renderer/material_cache.hpp"
 #include "nexforge/scene_renderer/model_cache.hpp"
 #include "nexforge/scene_renderer/picture_cache.hpp"
@@ -34,6 +35,7 @@ class SceneRenderer {
         /// that a scene without lights is not dark.
         std::optional<ray::Lighting> lighting;
         std::span<const ray::ParticleEmitter> particles;
+        std::span<const ray::Water> waters;
         float time = 0.0F;  ///< For materials that move.
         bool moves = false; ///< Something looks different a moment later.
     };
@@ -51,6 +53,9 @@ class SceneRenderer {
     std::optional<WeightView> weight_view;
     /// This one is not bent, for example while its shape is being modeled.
     scene::EntityId at_rest;
+
+    /// On the water, while a scene is played.
+    std::vector<scene::Ripples> ripples;
 
     /// Where the models come from. Without a finder, none are shown.
     [[nodiscard]] ModelCache& models() { return models_; }
@@ -93,6 +98,7 @@ class SceneRenderer {
     std::vector<ray::DrawItem> draws_;
     std::vector<ray::Light> lights_;
     std::vector<ray::ParticleEmitter> particles_;
+    std::vector<ray::Water> waters_;
 };
 
 /// Where a directional light with this world matrix shines to.

@@ -44,7 +44,9 @@ layout(set = 0, binding = 2, std430) readonly buffer Lights { Light lights[]; };
 // Which object each instance is.
 layout(set = 0, binding = 3, std430) readonly buffer Numbers { uint numbers[]; };
 
+#ifndef OWN_CONSTANTS
 layout(push_constant) uniform Constants {
     uint view_index;
     uint cascade; // Only for shadows.
 } constants;
+#endif

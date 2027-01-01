@@ -27,7 +27,8 @@ add_executable(nexforge_unit_tests
   unit/test_scene_file.cpp
   unit/test_skin.cpp
   unit/test_sky.cpp
-  unit/test_swapchain_policy.cpp)
+  unit/test_swapchain_policy.cpp
+  unit/test_water.cpp)
 target_link_libraries(nexforge_unit_tests
   PRIVATE nexforge::material nexforge::model nexforge::project nexforge::scene_physics nexforge::scene_renderer volk doctest::doctest)
 target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
@@ -38,8 +39,8 @@ add_test(NAME unit COMMAND nexforge_unit_tests)
 
 add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_batches.cpp gpu/test_material_cache.cpp gpu/test_material_settings.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
   gpu/test_particles.cpp gpu/test_profiler.cpp gpu/test_programmed_materials.cpp gpu/test_scene_renderer.cpp gpu/test_skin.cpp gpu/test_sky.cpp
-  gpu/test_ui.cpp)
-target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::material nexforge::scene_renderer doctest::doctest)
+  gpu/test_ui.cpp gpu/test_water.cpp)
+target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::scene_physics nexforge::material nexforge::scene_renderer doctest::doctest)
 nexforge_configure_target(nexforge_gpu_tests)
 add_test(NAME gpu COMMAND nexforge_gpu_tests)
 

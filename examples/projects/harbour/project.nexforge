@@ -1,0 +1,6 @@
+{
+  "format": "nexforge-project",
+  "version": 1,
+  "name": "Harbour",
+  "start_scene": "scenes/main.nfscene"
+}

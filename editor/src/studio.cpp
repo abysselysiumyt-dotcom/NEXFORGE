@@ -320,6 +320,7 @@ void Studio::Impl::measure(float seconds) {
         sample[Stage::Prepare] = report->prepare_time;
         if (report->gpu_parts) {
             sample.gpu_measured = true;
+            static_assert(cpu_stage_count + ray::gpu_part_count == stage_count);
             std::ranges::copy(*report->gpu_parts, sample.stages.begin() + cpu_stage_count);
         }
     }
@@ -631,6 +632,7 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         scene_renderer_->weight_view = SceneRenderer::WeightView{
             rig.object(), rig.weight_number(document_.scene()).value_or(none)};
     }
+    scene_renderer_->ripples = player_ ? player_->ripples() : std::vector<scene::Ripples>{};
     const SceneRenderer::Picture picture =
         scene_renderer_->collect(shown_scene(), seconds_shown, effects_shown);
     effects_running_ = own_time && picture.moves;

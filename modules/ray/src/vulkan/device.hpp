@@ -39,6 +39,12 @@ struct PhysicalGpu {
 /// How many points of each pixel are looked at for smooth edges. Every GPU can do four.
 inline constexpr VkSampleCountFlagBits smooth_samples = VK_SAMPLE_COUNT_4_BIT;
 inline constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
+/// For depth images of pictures. Those with one sample are copied for water, others are resolved.
+[[nodiscard]] constexpr VkImageUsageFlags depth_usage(VkSampleCountFlagBits samples) {
+    return VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+           (samples == VK_SAMPLE_COUNT_1_BIT ? VkImageUsageFlags{VK_IMAGE_USAGE_TRANSFER_SRC_BIT}
+                                             : 0U);
+}
 
 /// `surface` may be null, in which case presenting is not required.
 [[nodiscard]] Result<std::vector<PhysicalGpu>> find_gpus(const Instance& instance,

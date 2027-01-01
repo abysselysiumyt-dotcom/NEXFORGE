@@ -118,6 +118,7 @@ inline constexpr const char* subtract = "\xEE\x84\x9C"; // minus
 
 // Effects.
 inline constexpr const char* bomb = "\xEE\x8B\xBF";       // bomb
+inline constexpr const char* water = "\xEE\x8A\x83";      // waves
 inline constexpr const char* drops = "\xEE\x82\xB5";      // droplets
 inline constexpr const char* fire = "\xEE\x83\x92";       // flame
 inline constexpr const char* flies = "\xEE\x87\x82";      // lightbulb

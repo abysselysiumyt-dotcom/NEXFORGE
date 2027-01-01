@@ -167,6 +167,15 @@ that moves the surface brings its own vertex shaders, for the picture and for sh
 
 A wrong graph still gives code that works, and a list of what is wrong with which node.
 
+### Water
+
+`scene::waves_of` turns the settings of water and a time into 24 waves. `scene::water_at` gives the height,
+slope and speed of the surface at a place, which `ScenePlayer` uses to let things float. `water.vert` does the same for
+the picture, and a test compares both. Its grid has small cells near the camera and large ones far away.
+`RippleField` in `modules/scene_physics` simulates ripples, and `SceneRenderer::ripples` hands them to Ray.
+`water.frag` mixes a copy of the picture, bent and coloured by the way through the water, with the sky
+and a mirror image. `underwater.frag` covers the picture when the camera is in the water.
+
 ### Nex particles
 
 `particle.vert` calculates where a particle is from nothing but its number and its age. There is
