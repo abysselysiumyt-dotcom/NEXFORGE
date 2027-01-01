@@ -17,6 +17,7 @@
 #include "panels/materials_panel.hpp"
 #include "panels/panels.hpp"
 #include "panels/performance_panel.hpp"
+#include "panels/rig_panel.hpp"
 #include "panels/timeline_panel.hpp"
 #include "start_screen.hpp"
 #include "ui/logo.hpp"
@@ -259,6 +260,7 @@ class Studio::Impl {
     EffectsPanel effects_;
     EmittersPanel emitters_;
     MaterialsPanel materials_;
+    RigPanel rig_;
     scene::EntityId picture_for_;   ///< Gets the picture that is being imported.
     bool picture_for_node_ = false; ///< Or the selected nodes of a material do.
     FileBrowser file_browser_;
@@ -430,6 +432,9 @@ void Studio::Impl::enter(Workspace workspace) {
         front != nullptr && wanted_frames_ == 0) {
         bring_to_front(front);
     }
+    if (workspace == Workspace::Rigging && !player_) {
+        viewport_.frame_rig(document_);
+    }
     if (workspace == Workspace::Modeling && !viewport_.modeling() && !player_) {
         const scene::Entity entity = document_.scene().find(document_.selection());
         if (entity != scene::Entity{} && document_.scene().shape(entity)) {
@@ -526,7 +531,12 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         if (working_on({Effects})) {
             draw_effects();
         }
-        if (working_on({Scene, Animation, Effects})) {
+        if (working_on({Rigging})) {
+            ImGui::BeginDisabled(playing());
+            rig_.draw(document_, viewport_);
+            ImGui::EndDisabled();
+        }
+        if (working_on({Scene, Rigging, Animation, Effects})) {
             timeline_.draw(document_, player_ ? std::optional(player_->time()) : std::nullopt);
         } else {
             timeline_.hide();
@@ -543,6 +553,8 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         }
         if (workspace_ != Materials) {
             viewport_.clean = workspace_ == Game;
+            viewport_.rigging = workspace_ == Rigging;
+            viewport_.show_bones = working_on({Rigging, Animation});
             viewport_.statistics = show_statistics_ ? statistics() : std::vector<std::string>{};
             viewport = viewport_.draw(document_, playing());
         }
@@ -608,6 +620,16 @@ Result<ray::FrameInput> Studio::Impl::frame(ray::Extent extent, float seconds) {
         input.offscreen_views = views_;
         measured_[Stage::Scene] = milliseconds_since(scene_start);
         return input;
+    }
+    scene_renderer_->at_rest = player_ ? scene::EntityId{} : viewport_.modeled();
+    scene_renderer_->weight_view.reset();
+    if (RigEditor& rig = viewport_.rig(); workspace_ == Workspace::Rigging && !player_ &&
+                                          rig.object().valid() &&
+                                          rig.mode() == RigEditor::Mode::Paint) {
+        // A bone without weights is blue everywhere.
+        constexpr std::uint32_t none = 0xFFFF;
+        scene_renderer_->weight_view = SceneRenderer::WeightView{
+            rig.object(), rig.weight_number(document_.scene()).value_or(none)};
     }
     const SceneRenderer::Picture picture =
         scene_renderer_->collect(shown_scene(), seconds_shown, effects_shown);
@@ -1625,8 +1647,14 @@ bool Studio::Impl::handle_shortcuts() {
         return !typing;
     }
     if (!typing && !ImGui::IsAnyItemActive()) {
+        const bool rigging = workspace_ == Workspace::Rigging;
+        if (rigging) {
+            viewport_.rig_keys(document_);
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
-            if (timeline_.focused()) {
+            if (rigging && !timeline_.focused() && viewport_.rig().bone().valid()) {
+                viewport_.tell(viewport_.rig().remove_bone(document_)); // And not all below it.
+            } else if (timeline_.focused()) {
                 timeline_.delete_selected_keys(document_);
             } else {
                 delete_selected();
@@ -1651,6 +1679,9 @@ bool Studio::Impl::handle_shortcuts() {
             }
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+            if (workspace_ == Workspace::Rigging) {
+                viewport_.frame_rig(document_);
+            }
             viewport_.focus_on(document_, document_.selection());
         }
     }
@@ -1803,8 +1834,14 @@ void Studio::Impl::draw_layout() {
             ImGui::DockBuilderDockWindow("Hierarchy", upper);
             ImGui::DockBuilderDockWindow("Inspector", lower);
         }
-        if (working_on({Scene, Animation, Effects})) {
+        if (workspace_ == Rigging) {
+            const ImGuiID left = ImGui::DockBuilderSplitNode(
+                centre, ImGuiDir_Left, part(270.0F, total - 310.0F), nullptr, &centre);
+            ImGui::DockBuilderDockWindow("Rig", left);
+        }
+        if (working_on({Scene, Rigging, Animation, Effects})) {
             const float height = workspace_ == Animation ? 0.34F
+                                 : workspace_ == Rigging ? 0.22F
                                  : workspace_ == Effects ? 0.31F
                                                          : 0.25F;
             ImGuiID bottom =

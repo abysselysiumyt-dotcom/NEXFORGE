@@ -18,6 +18,7 @@
 #include "vulkan/readback.hpp"
 #include "vulkan/scene_buffers.hpp"
 #include "vulkan/shader_store.hpp"
+#include "vulkan/skin_pass.hpp"
 #include "vulkan/swapchain.hpp"
 #include "vulkan/texture_store.hpp"
 #include "vulkan/ui_pass.hpp"
@@ -184,6 +185,18 @@ class Renderer::Impl {
     [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data) {
         return meshes_->add(data);
     }
+    [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data,
+                                                 std::span<const geometry::PointWeights> weights) {
+        return meshes_->add(data, weights);
+    }
+    [[nodiscard]] Status set_pose(MeshHandle mesh, std::span<const Mat4> bones,
+                                  std::optional<std::uint32_t> shown_bone) {
+        return meshes_->set_pose(mesh, bones, shown_bone);
+    }
+    [[nodiscard]] Status set_weights(MeshHandle mesh,
+                                     std::span<const geometry::PointWeights> weights) {
+        return meshes_->set_weights(mesh, weights, submitted_frames_);
+    }
     [[nodiscard]] Status destroy_mesh(MeshHandle mesh) {
         return meshes_->remove(mesh, submitted_frames_);
     }
@@ -257,6 +270,7 @@ class Renderer::Impl {
     std::unique_ptr<vulkan::Surface> surface_;
     std::unique_ptr<Device> device_;
     std::unique_ptr<Uploader> uploader_;
+    std::unique_ptr<SkinPass> skins_;
     std::unique_ptr<MeshStore> meshes_;
     std::unique_ptr<TextureStore> textures_;
     std::unique_ptr<ShaderStore> shaders_;
@@ -325,7 +339,12 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return uploader.error();
     }
     uploader_ = std::move(uploader).value();
-    meshes_ = std::make_unique<MeshStore>(*device_, *uploader_);
+    auto skins = SkinPass::create(*device_);
+    if (!skins) {
+        return skins.error();
+    }
+    skins_ = std::move(skins).value();
+    meshes_ = std::make_unique<MeshStore>(*device_, *uploader_, *skins_);
     auto textures = TextureStore::create(*device_, *uploader_);
     if (!textures) {
         return textures.error();
@@ -926,6 +945,10 @@ Status Renderer::Impl::record(const Frame& frame, std::span<const Picture> views
         check(vk.vkBeginCommandBuffer(commands, &begin_info), "vkBeginCommandBuffer"));
 
     profiler_->begin(commands, frame_index_);
+    if (const auto jobs = meshes_->jobs(); !jobs.empty()) {
+        skins_->record(commands, frame_index_, jobs);
+        profiler_->mark(commands, GpuPart::Objects);
+    }
     for (const Picture& view : views) {
         record_picture(commands, view);
         transition(vk, commands, view.target.image, use::drawing, use::sampling);
@@ -1049,6 +1072,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     pictures.push_back(&main);
     NF_RETURN_IF_ERROR(prepare_environment(pictures));
     NF_RETURN_IF_ERROR(upload_scene(pictures));
+    NF_RETURN_IF_ERROR(skins_->upload(frame_index_, meshes_->jobs()));
 
     // While a window is being resized the swapchain can go out of date between
     // creating it and using it. Try twice, then leave it for the next frame.
@@ -1117,6 +1141,7 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         check(vk.vkResetFences(device_->handle(), 1, &frame.finished), "vkResetFences"));
     NF_RETURN_IF_ERROR(submit(frame));
     frame.number = ++submitted_frames_;
+    meshes_->forget_jobs();
 
     if (readback) {
         // Wait before anything below can return and destroy the buffer.
@@ -1182,6 +1207,20 @@ Result<std::unique_ptr<Renderer>> Renderer::create(const RendererDesc& desc) {
 
 Result<MeshHandle> Renderer::create_mesh(const geometry::MeshData& data) {
     return impl_->create_mesh(data);
+}
+
+Result<MeshHandle> Renderer::create_mesh(const geometry::MeshData& data,
+                                         std::span<const geometry::PointWeights> weights) {
+    return impl_->create_mesh(data, weights);
+}
+
+Status Renderer::set_pose(MeshHandle mesh, std::span<const Mat4> bones,
+                          std::optional<std::uint32_t> shown_bone) {
+    return impl_->set_pose(mesh, bones, shown_bone);
+}
+
+Status Renderer::set_weights(MeshHandle mesh, std::span<const geometry::PointWeights> weights) {
+    return impl_->set_weights(mesh, weights);
 }
 
 Status Renderer::destroy_mesh(MeshHandle mesh) { return impl_->destroy_mesh(mesh); }

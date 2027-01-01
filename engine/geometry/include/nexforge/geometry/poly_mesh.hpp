@@ -66,8 +66,9 @@ class EdgeMap {
 [[nodiscard]] std::vector<std::uint32_t> triangulate(const PolyMesh& mesh, std::uint32_t face);
 
 /// What the renderer draws. With `smooth`, edges look round unless they are sharper than
-/// about 50 degrees.
-[[nodiscard]] MeshData to_mesh_data(const PolyMesh& mesh, bool smooth);
+/// about 50 degrees. `origins` gets the number of the point that each vertex comes from.
+[[nodiscard]] MeshData to_mesh_data(const PolyMesh& mesh, bool smooth,
+                                    std::vector<std::uint32_t>* origins = nullptr);
 
 /// Makes the mesh rounder and finer: a Catmull-Clark subdivision surface. Every level has
 /// about four times as many faces.

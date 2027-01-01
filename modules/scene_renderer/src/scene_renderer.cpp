@@ -3,9 +3,12 @@
 
 #include "nexforge/core/log.hpp"
 #include "nexforge/scene/shape_mesh.hpp"
+#include "nexforge/scene/skin.hpp"
 #include "nexforge/scene_renderer/scene_picker.hpp"
+#include "nexforge/scene_renderer/skinned_model.hpp"
 
 #include <cmath>
+#include <utility>
 
 namespace nf {
 namespace {
@@ -72,6 +75,9 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(ray::Renderer& rend
 }
 
 SceneRenderer::~SceneRenderer() {
+    for (const auto& [id, bent] : bent_) {
+        release(bent);
+    }
     modeled_.sweep(); // Marks all as unused, and the second one removes them.
     modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     for (const ray::MeshHandle mesh : meshes_) {
@@ -95,6 +101,104 @@ std::optional<ray::MeshHandle> SceneRenderer::mesh_for(const scene::ShapeCompone
     return mesh != nullptr ? std::optional(*mesh) : std::nullopt;
 }
 
+void SceneRenderer::release(const Bent& bent) {
+    for (const ray::MeshHandle mesh : bent.meshes) {
+        (void)renderer_.destroy_mesh(mesh);
+    }
+}
+
+const SceneRenderer::Bent* SceneRenderer::bent_for(const scene::Scene& scene, scene::Entity entity,
+                                                   const ModelCache::Model* model) {
+    const scene::Components& components = scene.components(entity);
+    const scene::EntityId id = scene.id(entity);
+    if (!components.skin || !components.skin->weights || id == at_rest) {
+        return nullptr;
+    }
+    const scene::SkinComponent& skin = *components.skin;
+    const bool colours = weight_view && weight_view->object == id;
+    const std::vector<Mat4> pose = scene::pose_of(scene, entity);
+    if (pose.empty() && !colours) {
+        return nullptr; // The ordinary mesh shows the same.
+    }
+    const auto& shape = components.shape;
+    Bent wanted;
+    wanted.weights = skin.weights;
+    wanted.used = true;
+    if (shape) {
+        if (shape->shape != scene::Shape::Custom || !shape->mesh ||
+            shape->mesh->points.size() != skin.weights->size()) {
+            return nullptr;
+        }
+        wanted.shape = shape->mesh;
+        wanted.smooth = shape->smooth;
+        wanted.rounding = shape->rounding;
+    } else if (model != nullptr) {
+        wanted.model = model->meshes;
+    } else {
+        return nullptr;
+    }
+
+    const auto [entry, is_new] = bent_.try_emplace(id);
+    Bent& bent = entry->second;
+    bent.used = true;
+    const bool same_shape = !is_new && bent.shape.get() == wanted.shape.get() &&
+                            bent.smooth == wanted.smooth && bent.rounding == wanted.rounding &&
+                            bent.model == wanted.model;
+    if (!same_shape || bent.weights.get() != wanted.weights.get()) {
+        // The weights of each mesh, one after the other.
+        std::vector<scene::SkinnedMesh> parts;
+        if (shape) {
+            parts.push_back(scene::skinned_mesh_of(*shape, *skin.weights));
+        } else {
+            std::size_t first = 0;
+            for (geometry::MeshData& mesh : parts_in_place(model->data)) {
+                const std::size_t count = mesh.vertices.size();
+                if (first + count > skin.weights->size()) {
+                    break;
+                }
+                const auto begin = skin.weights->begin() + static_cast<std::ptrdiff_t>(first);
+                parts.push_back(
+                    {std::move(mesh), {begin, begin + static_cast<std::ptrdiff_t>(count)}});
+                first += count;
+            }
+            if (first != skin.weights->size() || parts.size() != model->data.parts.size()) {
+                parts.clear(); // The file has changed since.
+            }
+        }
+        const bool repaint = same_shape && parts.size() == bent.meshes.size();
+        if (repaint) {
+            wanted.meshes = bent.meshes;
+        } else {
+            release(bent);
+        }
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            Status done;
+            if (repaint) {
+                done = renderer_.set_weights(wanted.meshes[i], parts[i].weights);
+            } else if (const auto made = renderer_.create_mesh(parts[i].mesh, parts[i].weights)) {
+                wanted.meshes.push_back(made.value());
+            } else {
+                done = made.error();
+            }
+            if (!done) {
+                log::error("scene", done.error());
+                release(wanted);
+                wanted.meshes.clear();
+                break;
+            }
+        }
+        bent = std::move(wanted);
+    }
+    for (const ray::MeshHandle mesh : bent.meshes) {
+        const Status posed = renderer_.set_pose(
+            mesh, pose, colours ? std::optional(weight_view->bone) : std::nullopt);
+        if (!posed) {
+            log::error("scene", posed.error());
+        }
+    }
+    return bent.meshes.empty() ? nullptr : &bent;
+}
+
 SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float seconds,
                                               double effect_seconds) {
     draws_.clear();
@@ -110,6 +214,8 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
         moves |= found != nullptr && found->moves;
         return found;
     };
+    ray::Surface plain; // For weights as colours.
+    plain.roughness = 0.9F;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         const scene::Components& components = scene.components(entity);
         if (const auto& shape = components.shape) {
@@ -117,16 +223,34 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             surface.metallic = shape->metallic;
             surface.roughness = shape->roughness;
             surface.emission = shape->colour * shape->glow;
-            if (const auto mesh = mesh_for(*shape)) {
+            const Bent* bent = bent_for(scene, entity, nullptr);
+            const auto mesh = bent != nullptr ? std::optional(bent->meshes[0]) : mesh_for(*shape);
+            if (mesh) {
                 draws_.push_back({*mesh, world, shape->colour, true, surface});
-                if (const auto* material = material_for(shape->material)) {
+                if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
+                    draws_.back().colour = {1.0F, 1.0F, 1.0F};
+                    draws_.back().surface = plain;
+                } else if (const auto* material = material_for(shape->material)) {
                     use(*material, draws_.back());
                 }
             }
         }
         if (components.model) {
             if (const ModelCache::Model* model = models_.get(components.model->model)) {
-                add_model(*model, world, material_for(components.model->material));
+                // With a shape, the skin is for that.
+                const Bent* bent = components.shape ? nullptr : bent_for(scene, entity, model);
+                add_model(*model, world, material_for(components.model->material), bent);
+                if (bent != nullptr && weight_view && weight_view->object == scene.id(entity)) {
+                    for (std::size_t i = draws_.size() - model->data.parts.size();
+                         i < draws_.size(); ++i) {
+                        draws_[i].colour = {1.0F, 1.0F, 1.0F};
+                        const bool both_sides = draws_[i].surface.double_sided;
+                        draws_[i].surface = plain;
+                        draws_[i].surface.double_sided = both_sides;
+                        draws_[i].material = {};
+                        draws_[i].lit = true;
+                    }
+                }
             }
         }
         if (components.particles && components.particles->enabled) {
@@ -176,6 +300,13 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
     Picture picture{draws_, std::nullopt, particles_, static_cast<float>(effect_seconds),
                     moves || !particles_.empty()};
     modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
+    std::erase_if(bent_, [this](auto& entry) {
+        const bool unused = !std::exchange(entry.second.used, false);
+        if (unused) {
+            release(entry.second);
+        }
+        return unused;
+    });
     if (has_sky) {
         lighting.sky = sky;
     }
@@ -187,12 +318,13 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
 }
 
 void SceneRenderer::add_model(const ModelCache::Model& model, const Mat4& world,
-                              const MaterialCache::Material* own) {
-    for (const model::Part& part : model.data.parts) {
+                              const MaterialCache::Material* own, const Bent* bent) {
+    for (std::size_t i = 0; i < model.data.parts.size(); ++i) {
+        const model::Part& part = model.data.parts[i];
         const model::Material& material = model.data.materials[part.material];
         ray::DrawItem& item = draws_.emplace_back();
-        item.mesh = model.meshes[part.mesh];
-        item.transform = world * part.transform;
+        item.mesh = bent != nullptr ? bent->meshes[i] : model.meshes[part.mesh];
+        item.transform = bent != nullptr ? world : world * part.transform;
         item.colour = material.colour;
         item.lit = material.lit;
         item.surface = {material.metallic,           material.roughness,

@@ -23,6 +23,9 @@ constexpr int max_depth = 200;
 
 /// A symbol for what an entity mainly is.
 const char* icon_of(const scene::Components& components) {
+    if (components.bone) {
+        return icon::bone;
+    }
     if (components.model) {
         return icon::model;
     }

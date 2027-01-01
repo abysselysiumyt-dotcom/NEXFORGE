@@ -9,6 +9,7 @@ put them.
 | --- | --- |
 | Scene | Building the world. The files of the project are at the bottom |
 | Modeling | Changing a shape. Starts right away if one is selected |
+| Rigging | Giving shapes and models bones, and painting which place follows which bone |
 | Materials | Making surfaces out of connected nodes |
 | Animation | The timeline, with more space |
 | Effects | Fire, explosions, rain and more with Nex particles |
@@ -64,6 +65,34 @@ the viewport hides it.
 | Open a scene of the project | Double-click it in the Project panel |
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
 | Change a number | Drag it, or double-click it to type |
+
+## Rigging
+
+Select a shape or an imported model and open the tab Rigging. The panel at the left leads through it.
+
+1. **Bones.** Choose a skeleton: Human, Animal, Chain, or one bone to begin your own. Human looks for
+   the hands and feet by itself. The model should stand upright and look along the blue Z axis. Drag
+   the round joints to where the object bends. Joints of bones that end in .L and .R move together.
+   E adds a bone to the selected one, Del removes it and keeps its children.
+2. **More points.** A simple shape has few points, and can only bend there. A cube needs this three
+   times.
+3. **Bind** works out which point follows which bone.
+
+Then turn the bones in **Pose**. K puts a key on the timeline, "Key for all" does it for every bone.
+
+**Paint** shows how strongly each place follows the selected bone, from blue for not at all to red
+for completely.
+
+| Brush | How |
+| --- | --- |
+| Paint | Drag |
+| The opposite | Hold Ctrl |
+| Smooth | Hold Shift |
+| Size | [ and ] |
+| Another bone | Alt + click it, or choose it in the list |
+
+"Bones" puts the object back to rest, so that the skeleton can be changed. That is not possible while
+bones have keys. Modeling goes on with a shape at rest, and new points get weights from around them.
 
 ## Modeling
 

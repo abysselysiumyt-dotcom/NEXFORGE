@@ -38,6 +38,8 @@ class OrbitCamera {
     void zoom(float steps);
 
     void set_target(Vec3 target) { target_ = target; }
+    /// Stays within the limits above.
+    void set_distance(float distance);
 
     [[nodiscard]] Vec3 target() const { return target_; }
     [[nodiscard]] float distance() const { return distance_; }

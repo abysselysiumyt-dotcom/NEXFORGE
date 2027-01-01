@@ -29,6 +29,10 @@ void ViewportPanel::toggle_modeling(Document& document) {
     if (modeling()) {
         mesh_editor_.leave(document);
     } else {
+        if (const auto id = document.selection();
+            id.valid() && document.scene().components(document.scene().find(id)).bone) {
+            document.select(rig_.object()); // With a bone, its object is meant.
+        }
         tell(mesh_editor_.enter(document, document.selection()));
     }
 }
@@ -39,7 +43,7 @@ void ViewportPanel::tell(const Status& status) {
     }
     message_ = status.error().message;
     message_until_ = ImGui::GetTime() + 4.0;
-    log::info("modeling", "{}", message_);
+    log::info("studio", "{}", message_);
 }
 
 void ViewportPanel::draw_message() const {

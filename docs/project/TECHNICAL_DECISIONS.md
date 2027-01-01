@@ -388,3 +388,21 @@ Unreal has more entries than are offered here. An entry that does nothing would 
 are missing until what they need exists: tessellation, hair, eyes, water as a shading model,
 subsurface profiles, decals, materials for the whole picture, and material instances. Inputs that
 the present settings do not use are grey, keep their connection, and make no code.
+
+## ADR-0047: Bones are entities, and bend meshes before drawing
+
+A skeleton could be a file of its own with its own editor. As entities, bones get everything that
+Studio has already: the hierarchy, handles, keys and undo. A skeleton hangs below its object. Its
+root undoes the object's scale, or turning a bone would shear a stretched object.
+
+Meshes are bent by a compute shader into ordinary vertex buffers. The other way, doing it in every
+vertex shader, would need a second version of each, also of those made from materials. The price is
+memory for a second copy of the vertices of each bent object.
+
+Weights belong to the object in the scene and not to the shape or the model file. So imported models
+can be bound without changing their files. If a file changes so that it has another number of points,
+its weights are ignored until it is bound again.
+
+Automatic weights spread like heat from the nearest bone (Baran and Popović, "Automatic Rigging and
+Animation of 3D Characters", 2007). Instead of testing what a bone can see, bones outside of the
+surface count as farther away, which is much faster.

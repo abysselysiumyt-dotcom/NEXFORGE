@@ -163,6 +163,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_sky(document, entity);
             draw_particles(document, entity, files);
             draw_body(document, entity);
+            draw_bones(document, entity);
             draw_add_button(document, entity);
             ImGui::PopID();
         }
@@ -693,6 +694,31 @@ void InspectorPanel::draw_particles(Document& document, Entity entity, const Mod
         changed = true;
     }
     if (changed) {
+        report(document.set_components(edited_, components));
+    }
+}
+
+void InspectorPanel::draw_bones(Document& document, Entity entity) {
+    scene::Components components = document.scene().components(entity);
+    if (components.bone && ui::begin_card(icon::bone, "Bone")) {
+        row("Length");
+        if (ImGui::DragFloat("##length", &components.bone->length, 0.005F, scene::min_bone_length,
+                             scene::max_bone_length, "%.3f m", ImGuiSliderFlags_AlwaysClamp)) {
+            report(document.set_components(edited_, components));
+        }
+        ui::end_card();
+    }
+    bool removed = false;
+    if (components.skin && ui::begin_card(icon::link, "Bones", &removed)) {
+        const std::size_t points = components.skin->weights ? components.skin->weights->size() : 0;
+        ImGui::PushTextWrapPos(0.0F);
+        ImGui::TextDisabled("%zu bones bend %zu points. The tab Rigging changes them.",
+                            components.skin->bones.size(), points);
+        ImGui::PopTextWrapPos();
+        ui::end_card();
+    }
+    if (removed) {
+        components.skin.reset();
         report(document.set_components(edited_, components));
     }
 }

@@ -35,7 +35,9 @@ of step 12. The founder then put a new look and effects first.
   tiles show what each effect looks like.
 - Materials made of connected nodes, for shapes and models: almost 90 kinds of nodes, six blend modes
   from solid to glass, eight shading models, refraction, moving surfaces, pictures, patterns, a live preview, templates, and files in the project that several objects share.
-- Tabs for scene, modeling, materials, animation, effects and game, and the speed in the viewport.
+- Rigging of shapes and imported models: ready-made skeletons for people, animals and chains, joints to
+  drag, automatic weights, a brush for weights on both sides, and posing with keys on the timeline.
+- Tabs for scene, modeling, rigging, materials, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
@@ -45,9 +47,14 @@ of step 12. The founder then put a new look and effects first.
 ## What does not exist yet
 
 Everything else. In particular: reflections of
-other objects, skeletons, scripting and plugins.
+other objects, skeletons from imported files, scripting and plugins.
 
 ## Sessions
+
+**2027-01-01, eighteenth.** Rigging and weight painting. Bones are entities. The GPU bends meshes, and
+tests compare it with the CPU. Using the real program showed that a brush stroke beside the object
+selected the ground, that the object was too small to see its joints, and that Bind took 4 seconds for
+45,000 points. Now it is under one.
 
 **2027-01-01, seventeenth.** The founder asked for everything that the last node of Unreal's materials
 has. Blend modes, shading models, refraction, world position offset and the other inputs now work,

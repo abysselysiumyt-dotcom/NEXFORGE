@@ -43,6 +43,8 @@ line, so that Git can show and merge changes.
 | `clouds` | `coverage` from 0 to 1; `density`, usually 1; `height` and `thickness` in metres; `wind` in metres per second; `wind_direction` in degrees, where 0 is -Z and 90 is +X; `shadows` on the ground from 0 to 1. Needs a `sky` in the scene | No clouds |
 | `fog` | `colour`; `density` per metre at a height of 0; `height` in metres at which about a third is left | No fog |
 | `particles` | A particle emitter, see below | No particles |
+| `bone` | `length` in metres. Part of a skeleton, along the entity's +Y axis | No bone |
+| `skin` | Which bones bend the shape or model, see below | Not bent |
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
 | `animation` | Lists of keys for `position`, `rotation` and `scale`, in the order of their times. Until the next key, `easing` is `smooth`, `linear` or `hold`. | Not animated |
 | `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
@@ -66,6 +68,27 @@ A shape of type `mesh` has a `mesh` with `points`, each of three numbers in metr
 each a list of three or more numbers of points, counted from 0 and counter-clockwise as seen from
 outside. `smooth` makes edges look round unless they are sharper than about 50 degrees. `rounding`
 from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) when it is drawn.
+
+## Skin
+
+```json
+"skin": {
+  "bend": true,
+  "bones": [
+    { "id": "7d1f0c5e9a3b4486b2c81e6f05d794a1", "rest": [1, 0, 0, 0, 0, 1, 0, 0.5, 0, 0, 1, 0] }
+  ],
+  "weights": [
+    [0, 1], [0, 0.25], []
+  ]
+}
+```
+
+`id` is an entity of this scene with a `bone`. `rest` is the upper three rows of the matrix from the
+bone to this entity where the bone changes nothing. `weights` has one list for each point of the
+`mesh`, or for each vertex of the model, part after part: pairs of a bone, counted from 0, and how
+strongly the point follows it. There are four pairs at most, and their sum is 1 at most. What is
+missing stays with the entity itself. With another number of points, all are ignored. `bend` is
+`false` while the skeleton is being changed.
 
 ## Particles
 
@@ -103,6 +126,7 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 | 8 | Foundation 0.1, step 12 | `particles` |
 | 9 | Foundation 0.1, step 12 | `enabled`, `picture`, `columns`, `rows` and `spin` of `particles`, and their type `picture` |
 | 10 | Foundation 0.1, step 12 | `material` of shapes and models |
+| 11 | Foundation 0.1, step 12 | `bone`, `skin` |
 
 ## Effects
 

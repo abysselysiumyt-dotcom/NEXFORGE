@@ -41,8 +41,11 @@ class Subtree {
     [[nodiscard]] static Subtree single(std::string name, const scene::Transform& local,
                                         const scene::Components& components, scene::EntityId parent,
                                         std::size_t index);
-    /// Gives every entity a new ID, so that it can be added as a copy.
+    /// Gives every entity a new ID, so that it can be added as a copy. Bones that are part of it
+    /// then bend the copy.
     void renew_ids();
+    /// Gives the first entity this ID. Only for single().
+    void set_root(scene::EntityId id) { entities_.front().id = id; }
     void set_index(std::size_t index) { index_ = index; }
     /// Puts it at the top level, there.
     void place_at(Vec3 position) {

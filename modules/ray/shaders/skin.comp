@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+// Bends a mesh with bones, before anything draws it. geometry::bend() does the same on the CPU.
+#version 460
+
+layout(local_size_x = 64) in;
+
+// Plain numbers, because vec3 would leave gaps. In the order of geometry::Vertex.
+const uint vertex_size = 11;
+layout(set = 0, binding = 0, std430) readonly buffer Rest { float rest[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer Bent { float bent[]; };
+// As geometry::PointWeights: four numbers of bones with 16 bits each, and their weights.
+struct PointWeights {
+    uint bones[2];
+    float weights[4];
+};
+layout(set = 0, binding = 2, std430) readonly buffer Weights { PointWeights points[]; };
+layout(set = 1, binding = 0, std430) readonly buffer Bones { mat4 bones[]; };
+
+layout(push_constant) uniform Constants {
+    uint vertex_count;
+    uint first_bone;
+    uint bone_count;
+    int shown_bone; // Its weights are shown as colours. Below 0 for none.
+} constants;
+
+// Blue for nothing, over green, to red for everything. In linear light.
+vec3 heat(float weight) {
+    const float t = clamp(weight, 0.0, 1.0) * 4.0;
+    return pow(clamp(vec3(t - 2.0, min(t, 4.0 - t), 2.0 - t), 0.0, 1.0), vec3(2.2)) * 0.9 + 0.02;
+}
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= constants.vertex_count) {
+        return;
+    }
+    const uint at = i * vertex_size;
+    mat4 matrix = mat4(0.0);
+    float left = 1.0;
+    float shown = 0.0;
+    for (uint k = 0; k < 4; ++k) {
+        const uint bone = (points[i].bones[k / 2] >> (16 * (k % 2))) & 0xFFFFu;
+        const float weight = points[i].weights[k];
+        if (weight > 0.0 && bone < constants.bone_count) {
+            matrix += bones[constants.first_bone + bone] * weight;
+            left -= weight;
+        }
+        if (int(bone) == constants.shown_bone) {
+            shown += weight;
+        }
+    }
+    matrix += mat4(left); // The rest stays with the object.
+    const vec3 position =
+        (matrix * vec4(rest[at], rest[at + 1], rest[at + 2], 1.0)).xyz;
+    // Like the inverse transpose, but also defined for what is flat.
+    const mat3 m = mat3(matrix);
+    const mat3 normals = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+    const vec3 before = vec3(rest[at + 3], rest[at + 4], rest[at + 5]);
+    vec3 normal = normals * before * (determinant(m) < 0.0 ? -1.0 : 1.0);
+    normal = dot(normal, normal) > 1e-24 ? normalize(normal) : before;
+    const vec3 colour = constants.shown_bone >= 0
+                            ? heat(shown)
+                            : vec3(rest[at + 6], rest[at + 7], rest[at + 8]);
+    bent[at] = position.x;
+    bent[at + 1] = position.y;
+    bent[at + 2] = position.z;
+    bent[at + 3] = normal.x;
+    bent[at + 4] = normal.y;
+    bent[at + 5] = normal.z;
+    bent[at + 6] = colour.r;
+    bent[at + 7] = colour.g;
+    bent[at + 8] = colour.b;
+    bent[at + 9] = rest[at + 9];
+    bent[at + 10] = rest[at + 10];
+}

@@ -26,6 +26,7 @@ An arrow means "may use". Nothing may use something above it.
 - **engine/core** uses the standard library, and stb_image for reading pictures.
 - **engine/geometry** has mesh data, shape generators and the modeling tools, without any GPU
   code. A tool is a function from one mesh to another.
+  It also has the weights of bones: working them out, painting them, and bending a mesh.
 - **engine/model** reads glTF files into meshes, materials and pictures in main memory.
 - **engine/project** has project folders, the paths inside them, and the IDs of imported
   files. It does not know what is in the files.
@@ -150,6 +151,13 @@ a list of pictures and a list of numbers. Each number that somebody can change i
 list and not a part of the code. So only the list changes while a slider is dragged, and the
 shader stays. Only other connections need a new one, which takes some hundredths of a second.
 `MaterialCache` loads files and pictures and lets materials with the same code share a shader.
+
+Bones are entities, so the hierarchy, the handles, the timeline and undo work with them. `skin` of an
+object names its bones, where they are at rest, and the weights of its points. In each frame,
+`scene::pose_of` says how far each bone has moved from there. A compute shader (`skin.comp`) bends the
+vertices into a buffer before anything is drawn, so shadows and all materials work without knowing
+about bones. Every bent object has buffers of its own. `geometry::bend` does the same on the CPU, for
+clicks and outlines, and a test compares the two.
 
 The settings of a material become `#define`s, and `ray::ShaderOptions` for what the pipeline has to
 know. Ordinary pixels go first. Then things that are see-through follow, sorted from far to near.

@@ -70,7 +70,7 @@ These block a public launch, not development.
 - Clouds, fog and light do not follow an animation other than through the rotation of Sky.
 - Reflections show the sky, but no other objects.
 - Every light is calculated for every object, so many lights are slow.
-- Transparent materials are drawn solid or cut out. Animations, skeletons, morph targets,
+- Transparent materials are drawn solid or cut out. Animations, skeletons that models bring along, morph targets,
   texture transforms, second texture coordinates and compressed glTF files are not
   supported. Studio says so when a model has them.
 - glTF files that keep their data in other files cannot be imported. GLB files can.
@@ -87,6 +87,17 @@ These block a public launch, not development.
   2026-12-31, in about 50 tries, and once on 2027-01-01, in 10. It was waited for up to 12 seconds. Never seen on Linux. The scene had
   been saved before. The cause is not known. A script waited with a debugger for it, but
   it did not happen again. Ask whoever sees it on a real PC for the log file.
+- Rigging: bones are turned one by one. There is no inverse kinematics (pulling a hand and the arm
+  follows), no limits for joints, and poses cannot be kept or mirrored.
+- Skeletons and weights of imported files are not read. A model comes in at rest and can get new bones.
+- A skeleton cannot be changed while its bones have keys.
+- Patterns in materials that depend on "Object position" swim over a bent object. Those that use
+  pictures do not.
+- While a scene is played, a bent object is as solid as at rest: its collider does not bend.
+- Joints that are bent far get thinner, as with every engine that mixes matrices.
+- Bind stops Studio until it is done: 0.8 s for 45,000 points and 20 bones, and 6 s for 180,000 (two
+  cores).
+- Painting on both sides needs a model that is the same on both, with its middle at X = 0.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
   they move along instead of leaving a trail. They throw no shadows.
 - Materials made of nodes: all objects with a material have the same settings; only "Object colour"

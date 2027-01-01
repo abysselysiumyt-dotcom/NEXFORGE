@@ -3,6 +3,8 @@
 
 #include "nexforge/geometry/primitives.hpp"
 #include "nexforge/scene/shape_mesh.hpp"
+#include "nexforge/scene/skin.hpp"
+#include "nexforge/scene_renderer/skinned_model.hpp"
 
 #include <algorithm>
 
@@ -33,16 +35,23 @@ ScenePicker::ScenePicker(ModelCache* models)
       silhouettes_{geometry::SilhouetteFinder(meshes_[0]), geometry::SilhouetteFinder(meshes_[1]),
                    geometry::SilhouetteFinder(meshes_[2])} {}
 
-std::optional<ScenePicker::Hit> ScenePicker::pick(const scene::Scene& scene,
-                                                  const geometry::Ray& ray) const {
+std::optional<ScenePicker::Hit>
+ScenePicker::pick(const scene::Scene& scene, const geometry::Ray& ray, scene::Entity only) const {
     std::optional<Hit> nearest;
     scene.visit([&](scene::Entity entity, const Mat4& world) {
+        if (only != scene::Entity{} && entity != only) {
+            return;
+        }
         const auto look = [&](const geometry::MeshData& mesh, const Mat4& place, bool both_sides) {
             const auto distance = geometry::intersect(ray, mesh, place, both_sides);
             if (distance && (!nearest || *distance < nearest->distance)) {
                 nearest = Hit{entity, *distance};
             }
         };
+        if (const Bent* bent = find_bent(scene, entity)) {
+            look(bent->mesh, world, bent->both_sides);
+            return;
+        }
         if (const auto& shape = scene.shape(entity)) {
             const Modeled* modeled = find_modeled(*shape);
             if (modeled != nullptr) {
@@ -59,6 +68,76 @@ std::optional<ScenePicker::Hit> ScenePicker::pick(const scene::Scene& scene,
         }
     });
     return nearest;
+}
+
+const ScenePicker::Bent* ScenePicker::find_bent(const scene::Scene& scene,
+                                                scene::Entity entity) const {
+    const auto& skin = scene.components(entity).skin;
+    if (!skin) {
+        return nullptr;
+    }
+    std::vector<Mat4> pose = scene::pose_of(scene, entity);
+    const auto& shape = scene.shape(entity);
+    const model::Model* model = shape ? nullptr : find_model(scene, entity);
+    if (pose.empty() || (shape ? shape->shape != scene::Shape::Custom || !shape->mesh ||
+                                     shape->mesh->points.size() != skin->weights->size()
+                               : model == nullptr)) {
+        return nullptr;
+    }
+    std::erase_if(bent_, [&](const auto& entry) {
+        return scene.find(entry.first) == scene::Entity{}; // Also those of another scene.
+    });
+    Bent wanted;
+    wanted.shape = shape ? shape->mesh.get() : nullptr;
+    wanted.model = model;
+    wanted.model_size = model != nullptr ? model->bounds.max - model->bounds.min : Vec3{};
+    wanted.rounding = shape ? shape->rounding : 0;
+    wanted.smooth = shape && shape->smooth;
+    wanted.weights = skin->weights;
+    wanted.pose = std::move(pose);
+    Bent& bent = bent_[scene.id(entity)];
+    if (bent.shape == wanted.shape && bent.model == wanted.model &&
+        bent.model_size == wanted.model_size && bent.rounding == wanted.rounding &&
+        bent.smooth == wanted.smooth && bent.weights.get() == wanted.weights.get() &&
+        bent.pose == wanted.pose) {
+        return bent.mesh.vertices.empty() ? nullptr : &bent;
+    }
+    bent = std::move(wanted);
+    if (shape) {
+        scene::SkinnedMesh skinned = scene::skinned_mesh_of(*shape, *skin->weights);
+        bent.mesh = std::move(skinned.mesh);
+        geometry::bend(bent.mesh, skinned.weights, bent.pose);
+    } else {
+        for (const geometry::MeshData& part : parts_in_place(*model)) {
+            const auto first = static_cast<std::uint32_t>(bent.mesh.vertices.size());
+            bent.mesh.vertices.insert(bent.mesh.vertices.end(), part.vertices.begin(),
+                                      part.vertices.end());
+            for (const std::uint32_t index : part.indices) {
+                bent.mesh.indices.push_back(first + index);
+            }
+        }
+        if (bent.mesh.vertices.size() != skin->weights->size()) {
+            bent.mesh = {};
+        }
+        geometry::bend(bent.mesh, *skin->weights, bent.pose);
+        bent.both_sides = std::ranges::any_of(model->materials, &model::Material::double_sided);
+    }
+    if (bent.mesh.vertices.empty()) {
+        return nullptr;
+    }
+    bent.low = bent.high = bent.mesh.vertices.front().position;
+    for (const geometry::Vertex& vertex : bent.mesh.vertices) {
+        const Vec3 p = vertex.position;
+        bent.low = {std::min(bent.low.x, p.x), std::min(bent.low.y, p.y),
+                    std::min(bent.low.z, p.z)};
+        bent.high = {std::max(bent.high.x, p.x), std::max(bent.high.y, p.y),
+                     std::max(bent.high.z, p.z)};
+    }
+    constexpr std::size_t most_indices = 30'000; // Worked out again whenever a bone moves.
+    if (shape && bent.mesh.indices.size() <= most_indices) {
+        bent.silhouette.emplace(bent.mesh);
+    }
+    return &bent;
 }
 
 const ScenePicker::Modeled* ScenePicker::find_modeled(const scene::ShapeComponent& shape) const {
@@ -90,7 +169,11 @@ std::vector<std::pair<Vec3, Vec3>> ScenePicker::outline(const scene::Scene& scen
                                                         scene::Entity entity, Vec3 eye) const {
     std::vector<std::pair<Vec3, Vec3>> lines;
     const Mat4 world = scene.world_matrix(entity);
-    if (const auto& shape = scene.shape(entity)) {
+    const Bent* bent = find_bent(scene, entity);
+    if (bent != nullptr && bent->silhouette) {
+        return bent->silhouette->find(world, eye);
+    }
+    if (const auto& shape = scene.shape(entity); shape && bent == nullptr) {
         const Modeled* modeled = find_modeled(*shape);
         if (modeled != nullptr) {
             lines = modeled->silhouette.find(world, eye);
@@ -98,10 +181,12 @@ std::vector<std::pair<Vec3, Vec3>> ScenePicker::outline(const scene::Scene& scen
             lines = silhouettes_[index_of(shape->shape)].find(world, eye);
         }
     }
-    if (const model::Model* model = find_model(scene, entity)) {
+    const model::Model* model = find_model(scene, entity);
+    if (model != nullptr || bent != nullptr) {
         // The silhouette of a detailed model would be thousands of lines.
         const auto corner = [&](unsigned bits) {
-            const model::Bounds& b = model->bounds;
+            const model::Bounds b =
+                bent != nullptr ? model::Bounds{bent->low, bent->high} : model->bounds;
             return transform_point(world, {(bits & 1U) != 0 ? b.max.x : b.min.x,
                                            (bits & 2U) != 0 ? b.max.y : b.min.y,
                                            (bits & 4U) != 0 ? b.max.z : b.min.z});
@@ -118,6 +203,9 @@ std::vector<std::pair<Vec3, Vec3>> ScenePicker::outline(const scene::Scene& scen
 }
 
 Vec3 ScenePicker::centre(const scene::Scene& scene, scene::Entity entity) const {
+    if (const Bent* bent = find_bent(scene, entity)) {
+        return transform_point(scene.world_matrix(entity), (bent->low + bent->high) * 0.5F);
+    }
     const model::Model* model = find_model(scene, entity);
     Vec3 local = model != nullptr ? (model->bounds.min + model->bounds.max) * 0.5F : Vec3{};
     if (const auto& shape = scene.shape(entity); shape && model == nullptr) {

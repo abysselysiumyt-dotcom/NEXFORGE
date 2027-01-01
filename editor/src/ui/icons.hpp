@@ -105,6 +105,17 @@ inline constexpr const char* material = "\xEE\x87\x9D";  // palette
 inline constexpr const char* nodes = "\xEE\x95\x82";     // waypoints
 inline constexpr const char* use_here = "\xEE\x96\x9E";  // paint-roller
 
+// Rigging.
+inline constexpr const char* animal = "\xEE\x93\xB5";   // paw-print
+inline constexpr const char* bone = "\xEE\x8D\x98";     // bone
+inline constexpr const char* brush = "\xEE\x8B\xA7";    // paintbrush
+inline constexpr const char* chain = "\xEE\x95\x92";    // git-commit-vertical
+inline constexpr const char* link = "\xEE\x84\x82";     // link
+inline constexpr const char* mirror = "\xEE\x8D\x9D";   // flip-horizontal
+inline constexpr const char* person = "\xEE\x88\x9E";   // person-standing
+inline constexpr const char* smooth = "\xEE\x8A\x83";   // waves
+inline constexpr const char* subtract = "\xEE\x84\x9C"; // minus
+
 // Effects.
 inline constexpr const char* bomb = "\xEE\x8B\xBF";       // bomb
 inline constexpr const char* drops = "\xEE\x82\xB5";      // droplets

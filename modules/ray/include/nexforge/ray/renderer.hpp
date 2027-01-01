@@ -6,6 +6,7 @@
 #include "nexforge/core/math.hpp"
 #include "nexforge/core/result.hpp"
 #include "nexforge/geometry/mesh_data.hpp"
+#include "nexforge/geometry/skin.hpp"
 #include "nexforge/platform/vulkan_surface.hpp"
 
 #include <array>
@@ -386,6 +387,18 @@ class Renderer {
     /// Copies a mesh to the GPU and waits for it, so do this while loading rather
     /// than every frame.
     [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data);
+    /// The same for a mesh that bones bend, with the weights of each vertex. It can have only one
+    /// pose in each frame, so every object needs its own.
+    [[nodiscard]] Result<MeshHandle> create_mesh(const geometry::MeshData& data,
+                                                 std::span<const geometry::PointWeights> weights);
+    /// How far each bone moves its points from where they are in the mesh, from the next frame
+    /// on. With `shown_bone`, the colours of the vertices say how strongly they follow that bone,
+    /// from blue over green to red.
+    [[nodiscard]] Status set_pose(MeshHandle mesh, std::span<const Mat4> bones,
+                                  std::optional<std::uint32_t> shown_bone = {});
+    /// Replaces the weights. Waits for the GPU like create_mesh().
+    [[nodiscard]] Status set_weights(MeshHandle mesh,
+                                     std::span<const geometry::PointWeights> weights);
     /// Frames already being drawn may still use the mesh; its memory is freed after.
     [[nodiscard]] Status destroy_mesh(MeshHandle mesh);
 

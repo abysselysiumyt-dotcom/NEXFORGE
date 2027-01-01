@@ -165,7 +165,7 @@ std::vector<Index> triangulate(const PolyMesh& mesh, Index face) {
     return result;
 }
 
-MeshData to_mesh_data(const PolyMesh& mesh, bool smooth) {
+MeshData to_mesh_data(const PolyMesh& mesh, bool smooth, std::vector<Index>* origins) {
     const float sharp = std::cos(radians(50.0F));
     std::vector<Vec3> area_normals;
     std::vector<Vec3> normals;
@@ -200,6 +200,9 @@ MeshData to_mesh_data(const PolyMesh& mesh, bool smooth) {
             // One metre of surface is one copy of a texture.
             data.vertices.push_back(
                 {place, bent, {1.0F, 1.0F, 1.0F}, {dot(place, u), -dot(place, v)}});
+            if (origins != nullptr) {
+                origins->push_back(p);
+            }
         }
         for (const Index p : triangulate(mesh, f)) {
             const auto corner = std::ranges::find(corners, p) - corners.begin();

@@ -124,6 +124,7 @@ Status ViewportPanel::draw(Document& document, bool playing) {
             draw_hint("F5: play    WASD, Q, E: move    Right drag: look around");
         } else {
             mesh_editor_.sync(document);
+            sync_rig(document);
             if (modeling() && document.selection() != mesh_editor_.entity()) {
                 mesh_editor_.leave(document); // Something else was selected or created.
             }
@@ -132,8 +133,22 @@ Status ViewportPanel::draw(Document& document, bool playing) {
                 draw_mesh();
             } else {
                 accept_drop(document.scene());
-                use_mouse(document);
-                draw_overlay(document);
+                if (rigging && rig_.mode() == RigEditor::Mode::Paint && rig_.object().valid()) {
+                    draw_bones(document);
+                    paint_with_mouse(document);
+                    draw_hint(rig_hint());
+                } else {
+                    const bool joints =
+                        rigging && rig_.object().valid() && rig_.mode() == RigEditor::Mode::Build;
+                    // The handles of the whole object would be in the way of its joints.
+                    hide_gizmo_ = rigging && !rig_.bones().empty() && !rig_.bone().valid();
+                    if (!joints || !place_joints(document)) {
+                        use_mouse(document);
+                    } else {
+                        gizmo_.update(document, mapping());
+                    }
+                    draw_overlay(document);
+                }
             }
             draw_toolbar(document);
             draw_message();
@@ -182,7 +197,7 @@ void ViewportPanel::fly(bool allowed) {
     // With Ctrl these keys are shortcuts, such as Ctrl+S for saving.
     allowed = allowed && shown_ && !io.KeyCtrl && !io.KeyAlt && !gizmo_.dragging();
     // While modeling, these keys are tools, except while looking around.
-    if (modeling()) {
+    if (modeling() || (rigging && rig_.mode() == RigEditor::Mode::Build && !rig_.bones().empty())) {
         allowed = allowed && !tool_running() && ImGui::IsMouseDown(ImGuiMouseButton_Right);
     }
     const Vec3 direction = allowed
@@ -232,12 +247,16 @@ void ViewportPanel::use_mouse(Document& document) {
     gizmo_.update(document, mapping());
 
     if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        const Gizmo::Handle handle = gizmo_.handle_at({io.MousePos.x, io.MousePos.y});
+        const Gizmo::Handle handle =
+            hide_gizmo_ ? Gizmo::Handle::None : gizmo_.handle_at({io.MousePos.x, io.MousePos.y});
         if (handle != Gizmo::Handle::None) {
             (void)gizmo_.begin(document, handle, pointer());
         } else {
             // The symbols of lights are in front of everything.
             scene::EntityId id = light_at(document.scene(), {io.MousePos.x, io.MousePos.y});
+            if (!id.valid() && (show_bones || rig_.bone().valid())) {
+                id = bone_at(document.scene(), {io.MousePos.x, io.MousePos.y});
+            }
             if (!id.valid()) {
                 const auto hit = picker_.pick(document.scene(), pointer().ray);
                 id = hit ? document.scene().id(hit->entity) : scene::EntityId{};
@@ -376,6 +395,9 @@ void ViewportPanel::draw_overlay(const Document& document) const {
     const float unit = ImGui::GetFontSize() / 16.0F; // Follows the interface scale.
 
     for (const scene::EntityId id : document.selected()) {
+        if (rigging && id == rig_.object() && !rig_.bones().empty()) {
+            continue; // The bones are what matters, and say enough.
+        }
         const scene::Entity entity = document.scene().find(id);
         const ImU32 colour =
             id == document.selection() ? IM_COL32(255, 150, 40, 255) : IM_COL32(255, 150, 40, 150);
@@ -389,9 +411,13 @@ void ViewportPanel::draw_overlay(const Document& document) const {
     }
 
     draw_lights(document);
+    draw_bones(document);
 
-    draw_gizmo();
+    if (!hide_gizmo_) {
+        draw_gizmo();
+    }
     draw_hint(gizmo_.dragging() ? "Ctrl: even steps    Esc: cancel"
+              : rigging         ? rig_hint()
                                 : "WASD, Q, E: move (Shift: faster)    Right drag: look around    "
                                   "Wheel: zoom    F: focus    Click: select    Tab: model");
 }

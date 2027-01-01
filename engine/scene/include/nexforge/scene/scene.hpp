@@ -4,6 +4,7 @@
 #include "nexforge/core/handle_pool.hpp"
 #include "nexforge/core/result.hpp"
 #include "nexforge/geometry/poly_mesh.hpp"
+#include "nexforge/geometry/skin.hpp"
 #include "nexforge/scene/animation.hpp"
 #include "nexforge/scene/entity_id.hpp"
 #include "nexforge/scene/transform.hpp"
@@ -184,6 +185,58 @@ struct BodyComponent {
     friend bool operator==(const BodyComponent&, const BodyComponent&) = default;
 };
 
+/// Lengths of bones, in metres.
+inline constexpr float min_bone_length = 0.0001F;
+inline constexpr float max_bone_length = 10000.0F;
+
+/// Part of a skeleton. It begins where the entity is and goes along its +Y axis.
+struct BoneComponent {
+    float length = 0.3F;
+
+    friend bool operator==(const BoneComponent&, const BoneComponent&) = default;
+};
+
+/// Weights that never change: painting makes new ones. Cheap to copy, like MeshRef.
+class WeightsRef {
+  public:
+    WeightsRef() = default;
+    explicit WeightsRef(std::vector<geometry::PointWeights> weights)
+        : weights_(
+              std::make_shared<const std::vector<geometry::PointWeights>>(std::move(weights))) {}
+
+    [[nodiscard]] explicit operator bool() const { return weights_ != nullptr; }
+    [[nodiscard]] const std::vector<geometry::PointWeights>& operator*() const { return *weights_; }
+    [[nodiscard]] const std::vector<geometry::PointWeights>* operator->() const {
+        return weights_.get();
+    }
+    [[nodiscard]] const std::vector<geometry::PointWeights>* get() const { return weights_.get(); }
+
+    /// Whether the contents are the same.
+    friend bool operator==(const WeightsRef& a, const WeightsRef& b) {
+        return a.weights_ == b.weights_ || (a.weights_ && b.weights_ && *a.weights_ == *b.weights_);
+    }
+
+  private:
+    std::shared_ptr<const std::vector<geometry::PointWeights>> weights_;
+};
+
+/// Bones bend the shape or model of an entity.
+struct SkinComponent {
+    struct Bone {
+        EntityId bone;
+        Mat4 rest; ///< From the bone to this entity, where the bone does not change anything.
+
+        friend bool operator==(const Bone&, const Bone&) = default;
+    };
+    std::vector<Bone> bones;
+    /// One for each point of a modeled shape, or for each vertex of a model, part after part.
+    /// Any other number is ignored.
+    WeightsRef weights = {};
+    bool bend = true; ///< Off shows it at rest, for example while its bones are being placed.
+
+    friend bool operator==(const SkinComponent&, const SkinComponent&) = default;
+};
+
 /// What an entity is, apart from its name and place.
 struct Components {
     std::optional<ShapeComponent> shape;
@@ -195,6 +248,8 @@ struct Components {
     std::optional<CloudsComponent> clouds;
     std::optional<FogComponent> fog;
     std::optional<ParticlesComponent> particles;
+    std::optional<BoneComponent> bone;
+    std::optional<SkinComponent> skin;
 
     /// Fails if a number is not finite or out of its range, or an ID is not valid.
     [[nodiscard]] Status check() const;

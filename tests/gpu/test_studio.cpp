@@ -7,6 +7,7 @@
 #include "nexforge/editor/studio.hpp"
 #include "nexforge/material/material_file.hpp"
 #include "nexforge/scene/scene_file.hpp"
+#include "nexforge/scene/skin.hpp"
 
 #include <algorithm>
 #include <array>
@@ -695,7 +696,7 @@ TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
             platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
         session.frames(1);
     };
-    move(575.0F, 18.0F); // The tab for animation, with its larger timeline.
+    move(652.0F, 18.0F); // The tab for animation, with its larger timeline.
     button(true);
     button(false);
     session.frames(3);
@@ -994,7 +995,7 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     };
     const Mat4 before = view().view_projection;
     CHECK(view().grid_eye.has_value());
-    click(745.0F, 18.0F); // Game: a wider picture without the grid.
+    click(823.0F, 18.0F); // Game: a wider picture without the grid.
     CHECK_FALSE(view().grid_eye.has_value());
     CHECK(view().view_projection != before);
     click(290.0F, 18.0F); // Scene.
@@ -1004,23 +1005,23 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     // The panel that was in front is there again. The one for speed keeps pictures coming.
     session.press({Key::F8});
     CHECK(session.studio->animating());
-    click(668.0F, 18.0F);
+    click(743.0F, 18.0F);
     session.frames(8);
     CHECK_FALSE(session.studio->animating());
     click(290.0F, 18.0F);
     CHECK(session.studio->animating());
     click(40.0F, 597.0F); // The tab of the project.
     CHECK_FALSE(session.studio->animating());
-    click(668.0F, 18.0F);
+    click(743.0F, 18.0F);
     session.frames(8); // The pictures of the templates are drawn.
     click(290.0F, 18.0F);
     CHECK_FALSE(session.studio->animating());
 
     const std::size_t entities = session.entity_count();
-    click(668.0F, 18.0F);     // Effects.
+    click(743.0F, 18.0F);     // Effects.
     session.press({Key::F8}); // Goes to where that panel is.
     CHECK(session.studio->animating());
-    click(668.0F, 18.0F);
+    click(743.0F, 18.0F);
     session.frames(8);
     CHECK_FALSE(session.studio->animating());
     const auto window = session.studio->frame(session.extent, 0.1F);
@@ -1083,7 +1084,7 @@ TEST_CASE("An effect of one's own is built, kept as a template, and used again")
     };
     const scene::Scene& scene = session.document().scene();
     const std::size_t entities = scene.size();
-    click(668.0F, 18.0F); // Effects.
+    click(743.0F, 18.0F); // Effects.
     click(60.0F, 593.0F); // New effect.
     REQUIRE(scene.size() == entities + 2);
     const scene::EntityId effect = session.document().selection();
@@ -1143,7 +1144,7 @@ TEST_CASE("A material is made from a template, changed, and used on an object") 
     };
     session.document().select(cube.value());
 
-    click(458.0F, 18.0F); // Materials.
+    click(555.0F, 18.0F); // Materials.
     session.frames(8);
     click(572.0F, 150.0F); // Bricks.
     const auto file = folder.path / "Game" / "materials" / "Bricks.nfmaterial";
@@ -1196,7 +1197,7 @@ TEST_CASE("A material is made from a template, changed, and used on an object") 
     REQUIRE(material().has_value());
 
     // Somebody else deletes the file.
-    click(458.0F, 18.0F);
+    click(555.0F, 18.0F);
     std::filesystem::remove(file);
     session.frames(130);
     click(290.0F, 18.0F);
@@ -1204,9 +1205,86 @@ TEST_CASE("A material is made from a template, changed, and used on an object") 
     check_no_validation_messages(*session.renderer);
 }
 
+TEST_CASE("A cube gets bones, bends and is painted, all with the mouse") {
+    Session session;
+    session.extent = {1440, 860};
+    const auto at = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(2);
+    };
+    const auto button = [&](bool pressed) {
+        session.studio->on_event(
+            platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+        session.frames(2);
+    };
+    const auto click = [&](float x, float y) {
+        at(x, y);
+        button(true);
+        button(false);
+        session.frames(4);
+    };
+    const scene::Scene& scene = session.document().scene();
+    const scene::Entity cube = scene.children({})[1];
+    session.document().select(scene.id(cube));
+    click(463.0F, 18.0F); // Rigging.
+    session.frames(4);
+    click(75.0F, 245.0F); // Chain, with four bones.
+    REQUIRE(scene::bones_below(scene, cube).size() == 4);
+    for (int i = 0; i < 3; ++i) {
+        click(134.0F, 425.0F); // More points.
+    }
+    CHECK(scene.shape(cube)->mesh->faces.size() == 6U * 64U);
+    click(134.0F, 521.0F); // Bind.
+    REQUIRE(scene.components(cube).skin);
+    CHECK(scene.components(cube).skin->weights->size() == scene.shape(cube)->mesh->points.size());
+
+    click(98.0F, 339.0F); // The second bone in the list.
+    const scene::Entity bone = scene::bones_below(scene, cube)[1];
+    CHECK(session.document().selection() == scene.id(bone));
+    session.press({Key::K});
+    REQUIRE(scene.components(bone).animation);
+    session.press({Key::LeftControl, Key::Z});
+    CHECK_FALSE(scene.components(bone).animation);
+
+    click(210.0F, 105.0F); // Paint.
+    session.document().select(scene.id(bone));
+    session.frames(4);
+    const scene::WeightsRef before = scene.components(cube).skin->weights;
+    at(690.0F, 390.0F);
+    button(true);
+    at(700.0F, 440.0F);
+    at(705.0F, 470.0F);
+    button(false);
+    const scene::WeightsRef after = scene.components(cube).skin->weights;
+    CHECK_FALSE((after == before));
+    CHECK(session.document().selection() == scene.id(bone)); // The bone stays selected.
+    at(1000.0F, 600.0F);                                     // Beside the cube, nothing happens.
+    button(true);
+    button(false);
+    CHECK((scene.components(cube).skin->weights == after));
+    CHECK(session.document().selection() == scene.id(bone));
+    session.press({Key::LeftControl, Key::Z}); // All of the stroke.
+    CHECK((scene.components(cube).skin->weights == before));
+
+    // It bends while it is modeled at rest, while playing, and in the other tabs.
+    scene::Transform turned = scene.local(bone);
+    turned.rotation = turned.rotation * axis_angle({1.0F, 0.0F, 0.0F}, 0.8F);
+    REQUIRE(session.document().set_transform(scene.id(bone), turned).ok());
+    for (const float tab : {372.0F, 652.0F, 290.0F}) {
+        session.document().select(scene.id(cube));
+        click(tab, 18.0F);
+        session.frames(4);
+    }
+    session.press({Key::F5});
+    session.frames(20);
+    CHECK(session.studio->playing());
+    session.press({Key::F5});
+    check_no_validation_messages(*session.renderer);
+}
+
 TEST_CASE("Every tab can be shown without a project") {
     Session session;
-    for (const float x : {290.0F, 372.0F, 458.0F, 575.0F, 668.0F, 745.0F, 458.0F, 290.0F}) {
+    for (const float x : {290.0F, 372.0F, 463.0F, 555.0F, 652.0F, 743.0F, 823.0F, 463.0F, 290.0F}) {
         session.studio->on_event(platform::MouseMoved{x, 18.0F});
         session.frames(2);
         for (const bool pressed : {true, false}) {

@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace nf {
@@ -41,6 +42,16 @@ class SceneRenderer {
     [[nodiscard]] Picture collect(const scene::Scene& scene, float seconds = 0.0F,
                                   double effect_seconds = 0.0);
 
+    /// Shows how strongly the points of an object follow one of its bones, as colours. The number
+    /// is that of SkinComponent::bones.
+    struct WeightView {
+        scene::EntityId object;
+        std::uint32_t bone = 0;
+    };
+    std::optional<WeightView> weight_view;
+    /// This one is not bent, for example while its shape is being modeled.
+    scene::EntityId at_rest;
+
     /// Where the models come from. Without a finder, none are shown.
     [[nodiscard]] ModelCache& models() { return models_; }
     [[nodiscard]] MaterialCache& materials() { return materials_; }
@@ -48,10 +59,27 @@ class SceneRenderer {
     [[nodiscard]] PictureCache& pictures() { return pictures_; }
 
   private:
+    struct Bent;
     /// Nothing if the mesh does not fit into the GPU's memory.
     [[nodiscard]] std::optional<ray::MeshHandle> mesh_for(const scene::ShapeComponent& shape);
     void add_model(const ModelCache::Model& model, const Mat4& world,
-                   const MaterialCache::Material* material);
+                   const MaterialCache::Material* material, const Bent* bent);
+    /// The meshes of an object that bones bend.
+    struct Bent {
+        // What they were made of.
+        scene::MeshRef shape;
+        bool smooth = false;
+        int rounding = 0;
+        std::vector<ray::MeshHandle> model; ///< Those of the model at rest.
+        scene::WeightsRef weights;
+        /// One for a shape, or one for each part of a model. Empty if it could not be made.
+        std::vector<ray::MeshHandle> meshes;
+        bool used = false;
+    };
+    /// Null if the object is not bent, or cannot be.
+    [[nodiscard]] const Bent* bent_for(const scene::Scene& scene, scene::Entity entity,
+                                       const ModelCache::Model* model);
+    void release(const Bent& bent);
     explicit SceneRenderer(ray::Renderer& renderer)
         : renderer_(renderer), models_(renderer), materials_(renderer), pictures_(renderer) {}
 
@@ -61,6 +89,7 @@ class SceneRenderer {
     MaterialCache materials_;
     PictureCache pictures_;
     ShapeCache<ray::MeshHandle> modeled_;
+    std::unordered_map<scene::EntityId, Bent, scene::EntityIdHash> bent_;
     std::vector<ray::DrawItem> draws_;
     std::vector<ray::Light> lights_;
     std::vector<ray::ParticleEmitter> particles_;

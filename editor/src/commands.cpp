@@ -188,6 +188,15 @@ void Subtree::renew_ids() {
             entity.parent = parent->second;
         }
     }
+    for (Data& entity : entities_) {
+        if (entity.components.skin) {
+            for (scene::SkinComponent::Bone& bone : entity.components.skin->bones) {
+                if (const auto found = new_ids.find(bone.bone); found != new_ids.end()) {
+                    bone.bone = found->second;
+                }
+            }
+        }
+    }
 }
 
 void Subtree::add_to(Scene& scene) const {

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Studio: a tab for rigging. Ready-made skeletons for people, animals and chains that fit the object,
+  joints to drag, copying from left to right, automatic weights, posing with keys on the timeline, and
+  a brush that paints weights, also on both sides. Works with shapes and imported models.
+- Bones bend meshes on the GPU, with their shadows and materials. Scene format 11.
 - Materials: the blend modes Opaque, Masked, Translucent, Additive, Modulate and Alpha composite; the
   shading models Default lit, Unlit, Subsurface, Skin, Clear coat, Two sided foliage, Cloth and Thin
   translucent; refraction; 17 inputs of the last node, which are grey while they do nothing; whole

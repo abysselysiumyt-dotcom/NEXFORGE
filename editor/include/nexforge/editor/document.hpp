@@ -21,6 +21,26 @@ struct AnimationChange {
     std::optional<scene::AnimationComponent> animation;
 };
 
+/// Several changes that belong together. They are made in this order.
+struct SceneEdit {
+    /// With everything below them.
+    std::vector<scene::EntityId> destroy = {};
+    struct New {
+        scene::EntityId id;
+        scene::EntityId parent; ///< May be one that comes before in this list.
+        std::string name;
+        scene::Transform local;
+        scene::Components components;
+    };
+    std::vector<New> create = {};
+    struct Change {
+        scene::EntityId id;
+        scene::Transform local;
+        scene::Components components;
+    };
+    std::vector<Change> change = {};
+};
+
 /// An open scene file: the scene, what is selected, and everything that can be undone.
 ///
 /// Panels change the scene only through this class, so that every change can be undone.
@@ -108,10 +128,13 @@ class Document {
     [[nodiscard]] Status set_shape(scene::EntityId id,
                                    const std::optional<scene::ShapeComponent>& shape);
     [[nodiscard]] Status set_components(scene::EntityId id, const scene::Components& components);
-    /// Gives a shape another mesh, which makes it a modeled one. Changes with the same label
-    /// belong together until end_gesture().
+    /// Gives a shape another mesh, which makes it a modeled one. Its weights move along. Changes
+    /// with the same label belong together until end_gesture().
     [[nodiscard]] Status set_mesh(scene::EntityId id, scene::MeshRef mesh,
                                   const std::string& label);
+    /// As one step. The selection stays, apart from what is gone. Edits that only change the same
+    /// entities belong together until end_gesture().
+    [[nodiscard]] Status apply(const SceneEdit& edit, const std::string& label);
     /// Several at once, as one step. The verb is for the undo menu, for example "Rotate".
     [[nodiscard]] Status
     set_transforms(const std::vector<std::pair<scene::EntityId, scene::Transform>>& changes,

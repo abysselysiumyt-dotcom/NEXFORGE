@@ -144,6 +144,43 @@ std::string text_of(const ParticlesComponent& particles) {
     return text + "\n      }";
 }
 
+/// Bones with where they are at rest, and for each point pairs of a bone and its weight.
+std::string text_of(const SkinComponent& skin) {
+    std::string text = std::format("{{\n        \"bend\": {},\n        \"bones\": [", skin.bend);
+    for (std::size_t i = 0; i < skin.bones.size(); ++i) {
+        text += std::format("{}\n          {{ \"id\": \"{}\", \"rest\": [", i == 0 ? "" : ",",
+                            skin.bones[i].bone.to_string());
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t column = 0; column < 4; ++column) {
+                text += std::format("{}{}", row + column == 0 ? "" : ", ",
+                                    text_of(skin.bones[i].rest.at(row, column)));
+            }
+        }
+        text += "] }";
+    }
+    text += skin.bones.empty() ? "]" : "\n        ]";
+    if (skin.weights) {
+        constexpr std::size_t in_a_row = 8;
+        text += ",\n        \"weights\": [";
+        for (std::size_t i = 0; i < skin.weights->size(); ++i) {
+            text += i % in_a_row == 0 ? (i == 0 ? "\n          " : ",\n          ") : ", ";
+            text += "[";
+            const geometry::PointWeights& point = (*skin.weights)[i];
+            bool first = true;
+            for (std::size_t k = 0; k < geometry::bones_per_point; ++k) {
+                if (point.weights.at(k) > 0.0F) {
+                    text += std::format("{}{}, {}", first ? "" : ", ", point.bones.at(k),
+                                        text_of(point.weights.at(k)));
+                    first = false;
+                }
+            }
+            text += "]";
+        }
+        text += "\n        ]";
+    }
+    return text + "\n      }";
+}
+
 std::string_view name_of(Shape shape) {
     for (const ShapeName& entry : shape_names) {
         if (entry.shape == shape) {
@@ -422,6 +459,81 @@ Result<geometry::PolyMesh> read_mesh(const Json& object, const std::string& wher
     return mesh;
 }
 
+Result<geometry::PointWeights> read_weights(const Json& list, const std::string& where) {
+    geometry::PointWeights point;
+    bool fine =
+        list.is_array() && list.size() % 2 == 0 && list.size() <= 2 * geometry::bones_per_point;
+    for (std::size_t k = 0; fine && 2 * k < list.size(); ++k) {
+        const Json& bone = list[2 * k];
+        const Json& weight = list[2 * k + 1];
+        fine = bone.is_number_unsigned() && bone.get<std::uint64_t>() < geometry::max_bones &&
+               weight.is_number();
+        if (fine) {
+            point.bones.at(k) = bone.get<std::uint16_t>();
+            point.weights.at(k) = static_cast<float>(weight.get<double>());
+        }
+    }
+    if (!fine) {
+        return problem(where, "should be a list of up to four bones, each with its weight");
+    }
+    return point;
+}
+
+Status read_skeleton(const Json& object, const std::string& where, Components& out) {
+    if (const auto found = object.find("bone"); found != object.end()) {
+        NF_RETURN_IF_ERROR(check_fields(*found, where + ".bone", {"length"}));
+        out.bone.emplace();
+        NF_RETURN_IF_ERROR(read_number(*found, "length", where + ".bone", out.bone->length));
+    }
+    const auto found = object.find("skin");
+    if (found == object.end()) {
+        return {};
+    }
+    const std::string place = where + ".skin";
+    NF_RETURN_IF_ERROR(check_fields(*found, place, {"bend", "bones", "weights"}));
+    SkinComponent& skin = out.skin.emplace();
+    NF_RETURN_IF_ERROR(read_flag(*found, "bend", place, skin.bend));
+    const auto bones = found->find("bones");
+    if (bones == found->end() || !bones->is_array()) {
+        return problem(place + ".bones", "should be a list");
+    }
+    for (const Json& item : *bones) {
+        const std::string at = std::format("{}.bones[{}]", place, skin.bones.size());
+        NF_RETURN_IF_ERROR(check_fields(item, at, {"id", "rest"}));
+        const auto id = read_id<EntityId>(item, "id", at);
+        if (!id) {
+            return id.error();
+        }
+        if (!item.contains("rest")) {
+            return problem(at, "should have a \"rest\"");
+        }
+        Mat4 rest;
+        NF_RETURN_IF_ERROR(
+            read_numbers(item, "rest", at,
+                         {&rest.at(0, 0), &rest.at(0, 1), &rest.at(0, 2), &rest.at(0, 3),
+                          &rest.at(1, 0), &rest.at(1, 1), &rest.at(1, 2), &rest.at(1, 3),
+                          &rest.at(2, 0), &rest.at(2, 1), &rest.at(2, 2), &rest.at(2, 3)}));
+        skin.bones.push_back({id.value(), rest});
+    }
+    if (const auto weights = found->find("weights"); weights != found->end()) {
+        if (!weights->is_array()) {
+            return problem(place + ".weights", "should be a list");
+        }
+        std::vector<geometry::PointWeights> points;
+        points.reserve(weights->size());
+        for (const Json& item : *weights) {
+            const auto point =
+                read_weights(item, std::format("{}.weights[{}]", place, points.size()));
+            if (!point) {
+                return point.error();
+            }
+            points.push_back(point.value());
+        }
+        skin.weights = WeightsRef(std::move(points));
+    }
+    return {};
+}
+
 Status read_components(const Json& object, const std::string& where, Components& out) {
     if (const auto found = object.find("shape"); found != object.end()) {
         const std::string place = where + ".shape";
@@ -507,6 +619,7 @@ Status read_components(const Json& object, const std::string& where, Components&
     }
     NF_RETURN_IF_ERROR(read_environment(object, where, out));
     NF_RETURN_IF_ERROR(read_particles(object, where, out));
+    NF_RETURN_IF_ERROR(read_skeleton(object, where, out));
     const Status valid = out.check();
     return valid ? valid : problem(where, valid.error().message);
 }
@@ -525,7 +638,7 @@ Result<EntityRecord> read_entity(const Json& object, std::string where) {
     NF_RETURN_IF_ERROR(check_fields(object, where,
                                     {"id", "name", "parent", "position", "rotation", "scale",
                                      "shape", "light", "model", "material", "body", "animation",
-                                     "sky", "clouds", "fog", "particles"}));
+                                     "sky", "clouds", "fog", "particles", "bone", "skin"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -733,6 +846,12 @@ Result<std::string> scene_to_text(const Scene& scene) {
         }
         if (const auto& particles = components.particles) {
             text += ",\n      \"particles\": " + text_of(*particles);
+        }
+        if (const auto& bone = components.bone) {
+            text += std::format(",\n      \"bone\": {{ \"length\": {} }}", text_of(bone->length));
+        }
+        if (const auto& skin = components.skin) {
+            text += ",\n      \"skin\": " + text_of(*skin);
         }
         if (const auto& animation = components.animation; animation && !animation->empty()) {
             text += ",\n      \"animation\": " + text_of(*animation);

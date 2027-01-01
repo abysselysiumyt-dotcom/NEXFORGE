@@ -77,6 +77,42 @@ Status Scene::set_local(Entity entity, const Transform& transform) {
     return {};
 }
 
+namespace {
+
+Status check_skin(const SkinComponent& skin) {
+    if (skin.bones.size() > geometry::max_bones) {
+        return make_error(ErrorCode::InvalidArgument, "An object can have {} bones at most",
+                          geometry::max_bones);
+    }
+    for (const SkinComponent::Bone& bone : skin.bones) {
+        const bool finite = std::ranges::all_of(bone.rest.elements,
+                                                [](float number) { return std::isfinite(number); });
+        if (!bone.bone.valid() || !finite || !affine_inverse(bone.rest)) {
+            return make_error(ErrorCode::InvalidArgument,
+                              "A bone of a skin has no valid ID or place");
+        }
+    }
+    if (skin.weights) {
+        for (const geometry::PointWeights& point : *skin.weights) {
+            for (std::size_t k = 0; k < geometry::bones_per_point; ++k) {
+                const float weight = point.weights.at(k);
+                if (!(weight >= 0.0F && weight <= 1.0F) ||
+                    (weight > 0.0F && point.bones.at(k) >= skin.bones.size())) {
+                    return make_error(ErrorCode::InvalidArgument,
+                                      "Weights have to be from 0 to 1, and of bones that exist");
+                }
+            }
+            if (point.sum() > 1.001F) {
+                return make_error(ErrorCode::InvalidArgument,
+                                  "The weights of a point add up to more than 1");
+            }
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 Status Components::check() const {
     const auto positive = [](Vec3 v) {
         return is_finite(v) && v.x >= 0.0F && v.y >= 0.0F && v.z >= 0.0F;
@@ -165,6 +201,13 @@ Status Components::check() const {
                               "The colours of particles cannot be negative, and their area has to "
                               "be from 0 to 10000 m");
         }
+    }
+    if (bone && !within(bone->length, min_bone_length, max_bone_length)) {
+        return make_error(ErrorCode::InvalidArgument, "A bone has to be from {} to {} m long",
+                          min_bone_length, max_bone_length);
+    }
+    if (skin) {
+        NF_RETURN_IF_ERROR(check_skin(*skin));
     }
     return animation ? animation->check() : Status();
 }

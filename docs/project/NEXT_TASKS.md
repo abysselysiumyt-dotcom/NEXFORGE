@@ -19,12 +19,13 @@ work can really be done.
 
 Done: tabs, the new look, Nex particles, and effects of one's own with templates, and
 materials made of nodes, also with
-the blend modes, shading models and inputs of Unreal.
+the blend modes, shading models and inputs of Unreal. Bones as entities, skinning on the GPU,
+ready-made skeletons, automatic weights and weight painting.
 
-1. **Skeletons and rigging.** Bones as entities, skinning on the GPU, skeletons and animations from
-   glTF. Done when an animated Khronos sample model matches a reference.
-2. **Weight painting.** A brush on the model, weights as colours, automatic first weights, mirror.
-3. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
+1. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
+2. **Characters from files.** Skeletons, weights and animations from glTF, so that animated characters
+   can be used. Done when an animated Khronos sample model matches a reference.
+3. **Easier posing.** Inverse kinematics, and keeping and mirroring poses.
 
 ## Afterwards: Foundation 0.1, step 12 (profiling, stability, release)
 

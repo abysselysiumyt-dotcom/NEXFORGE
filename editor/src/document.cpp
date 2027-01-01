@@ -4,6 +4,7 @@
 #include "commands.hpp"
 #include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/scene_file.hpp"
+#include "nexforge/scene/shape_mesh.hpp"
 #include "nexforge/scene/sky.hpp"
 
 #include <algorithm>
@@ -387,6 +388,67 @@ Status Document::set_animations(const std::vector<AnimationChange>& changes,
     return {};
 }
 
+Status Document::apply(const SceneEdit& edit, const std::string& label) {
+    std::vector<std::unique_ptr<Command>> commands;
+    // Each command needs the scene as the ones before left it. So they are applied while they are
+    // made, and taken back at the end.
+    const auto add = [&](std::unique_ptr<Command> command) {
+        command->apply(scene_);
+        commands.push_back(std::move(command));
+    };
+    const auto take_back = [&] {
+        for (auto command = commands.rbegin(); command != commands.rend(); ++command) {
+            (*command)->revert(scene_);
+        }
+    };
+    const auto make = [&]() -> Status {
+        for (const EntityId id : edit.destroy) {
+            const auto entity = find(id);
+            if (!entity) {
+                return entity.error();
+            }
+            add(make_destroy_command("", Subtree::copy_from(scene_, entity.value())));
+        }
+        for (const SceneEdit::New& item : edit.create) {
+            if (item.parent.valid()) {
+                if (const auto parent = find(item.parent); !parent) {
+                    return parent.error();
+                }
+            }
+            NF_RETURN_IF_ERROR(item.components.check());
+            if (!item.id.valid() || scene_.find(item.id) != Entity{} || !item.local.valid()) {
+                return make_error(ErrorCode::InvalidArgument, "'{}' cannot be created", item.name);
+            }
+            Subtree subtree = Subtree::single(item.name, item.local, item.components, item.parent,
+                                              std::numeric_limits<std::size_t>::max());
+            subtree.set_root(item.id);
+            add(make_create_command("", std::move(subtree)));
+        }
+        for (const SceneEdit::Change& item : edit.change) {
+            const auto entity = find(item.id);
+            if (!entity) {
+                return entity.error();
+            }
+            NF_RETURN_IF_ERROR(item.components.check());
+            if (!item.local.valid()) {
+                return make_error(ErrorCode::InvalidArgument,
+                                  "The position, rotation or scale is not valid");
+            }
+            EntityState before{scene_.components(entity.value()), scene_.local(entity.value())};
+            add(make_state_command("", item.id, std::move(before), {item.components, item.local}));
+        }
+        return {};
+    };
+    const Status made = make();
+    take_back();
+    if (made && !commands.empty()) {
+        const std::vector<EntityId> selected = selected_;
+        execute(make_group_command(label, std::move(commands)));
+        select_all(selected);
+    }
+    return made;
+}
+
 Status Document::add_keys(const std::vector<EntityId>& ids,
                           const std::vector<scene::Channel>& channels) {
     std::vector<AnimationChange> changes;
@@ -493,6 +555,8 @@ Status Document::set_components(EntityId id, const scene::Components& components
                            : components.clouds != before.clouds       ? "clouds"
                            : components.fog != before.fog             ? "fog"
                            : components.particles != before.particles ? "particles"
+                           : components.bone != before.bone           ? "bone"
+                           : components.skin != before.skin           ? "weights"
                                                                       : "model";
         const scene::Transform& local = scene_.local(entity.value());
         execute(
@@ -515,6 +579,12 @@ Status Document::set_mesh(EntityId id, scene::MeshRef mesh, const std::string& l
     scene::Components after = before;
     after.shape->shape = scene::Shape::Custom;
     after.shape->mesh = std::move(mesh);
+    if (after.skin && after.skin->weights && after.shape->mesh) {
+        NF_RETURN_IF_ERROR(geometry::validate(*after.shape->mesh));
+        after.skin->weights = scene::WeightsRef(geometry::transfer_weights(
+            geometry::surface_of(*scene::modeled(*before.shape)), *before.skin->weights,
+            geometry::surface_of(*after.shape->mesh)));
+    }
     NF_RETURN_IF_ERROR(after.check());
     const scene::Transform& local = scene_.local(entity.value());
     execute(make_state_command(label, id, {before, local}, {after, local}));

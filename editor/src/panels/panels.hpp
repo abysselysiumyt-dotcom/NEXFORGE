@@ -6,6 +6,7 @@
 #include "nexforge/editor/document.hpp"
 #include "nexforge/editor/gizmo.hpp"
 #include "nexforge/editor/mesh_editor.hpp"
+#include "nexforge/editor/rig_editor.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/project/asset_library.hpp"
 #include "nexforge/project/project.hpp"
@@ -13,6 +14,7 @@
 #include "nexforge/scene_renderer/model_cache.hpp"
 #include "nexforge/scene_renderer/scene_picker.hpp"
 #include "nexforge/scene_renderer/scene_renderer.hpp"
+#include "nexforge/scene_renderer/skinned_model.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -111,6 +113,8 @@ class InspectorPanel {
     bool draw_picture_choice(const scene::ParticlesComponent& particles, const ModelFiles& files);
     void draw_model(Document& document, scene::Entity entity, const ModelFiles& files);
     void draw_body(Document& document, scene::Entity entity);
+    /// A bone, or the bones that bend the entity.
+    void draw_bones(Document& document, scene::Entity entity);
     void draw_add_button(Document& document, scene::Entity entity);
 
     std::optional<PictureWish> picture_wish_;
@@ -208,7 +212,10 @@ class ViewportPanel {
   public:
     /// Both must outlive the panel.
     ViewportPanel(ray::Renderer& renderer, ModelCache& models)
-        : renderer_(renderer), picker_(&models) {}
+        : renderer_(renderer), picker_(&models),
+          rig_([&models](const scene::Scene& scene, scene::Entity entity) {
+              return skin_surface(scene, entity, &models);
+          }) {}
     ViewportPanel(const ViewportPanel&) = delete;
     ViewportPanel& operator=(const ViewportPanel&) = delete;
     ~ViewportPanel();
@@ -239,13 +246,29 @@ class ViewportPanel {
     [[nodiscard]] bool modeling() const { return mesh_editor_.active(); }
     /// A tool follows the mouse until a click.
     [[nodiscard]] bool tool_running() const {
-        return mesh_editor_.running() != MeshEditor::Tool::None || box_from_.has_value();
+        return mesh_editor_.running() != MeshEditor::Tool::None || box_from_.has_value() ||
+               rig_tool_running();
     }
     /// Starts with the selected entity, or stops.
     void toggle_modeling(Document& document);
     void stop_modeling(Document& document) { mesh_editor_.leave(document); }
     /// Handles the keys for modeling. Call only while modeling, and not while the user types.
     void modeling_keys(Document& document);
+
+    /// The entity whose shape is being modeled. Not valid if there is none.
+    [[nodiscard]] scene::EntityId modeled() const { return mesh_editor_.entity(); }
+
+    // --- Rigging the selected object.
+
+    /// The mouse places bones and paints weights.
+    bool rigging = false;
+    /// Shows all bones. Otherwise only those of a skeleton of which one is selected.
+    bool show_bones = false;
+    [[nodiscard]] RigEditor& rig() { return rig_; }
+    /// Handles the keys for that, like modeling_keys().
+    void rig_keys(Document& document);
+    /// Shows why something did not work, for some seconds.
+    void tell(const Status& status);
 
     /// Shows only what players would see.
     bool clean = false;
@@ -266,6 +289,8 @@ class ViewportPanel {
     [[nodiscard]] bool flying() const { return flying_; }
     /// Points the camera at an entity.
     void focus_on(const Document& document, scene::EntityId id);
+    /// Moves the camera so that the object with bones fills the picture.
+    void frame_rig(const Document& document);
     [[nodiscard]] bool focused() const { return focused_; }
 
     /// What Ray has to draw for this panel. Nothing while the panel is hidden.
@@ -298,8 +323,16 @@ class ViewportPanel {
     void draw_toolbar(Document& document);
     void draw_statistics();
 
-    /// Shows why something did not work, for some seconds.
-    void tell(const Status& status);
+    void sync_rig(const Document& document);
+    [[nodiscard]] bool rig_tool_running() const;
+    [[nodiscard]] scene::EntityId bone_at(const scene::Scene& scene, Vec2 point) const;
+    /// Where the mouse points to, as far away as this place.
+    [[nodiscard]] Vec3 beside_camera(Vec3 place) const;
+    /// Returns whether the mouse is busy with a joint.
+    bool place_joints(Document& document);
+    void paint_with_mouse(Document& document);
+    void draw_bones(const Document& document) const;
+    [[nodiscard]] const char* rig_hint() const;
     void draw_message() const;
     void model_with_mouse(Document& document);
     void draw_mesh();
@@ -325,12 +358,18 @@ class ViewportPanel {
     ScenePicker picker_;
     std::optional<Drop> drop_;
     MeshEditor mesh_editor_;
+    RigEditor rig_;
+    std::optional<RigEditor::Joint> joint_; ///< That is being dragged.
+    Vec3 joint_offset_;                     ///< From the mouse to it.
+    bool extending_ = false;                ///< The next click ends a new bone.
+    std::pair<scene::EntityId, RigEditor::Mode> last_rig_{{}, RigEditor::Mode::Build};
     std::optional<Vec2> box_from_;   ///< Where the user began to draw a box to select with.
     std::optional<Vec2> right_from_; ///< Where the right button went down.
     float statistics_width_ = 0.0F;  ///< With the space beside it.
     std::string message_;
     double message_until_ = 0.0;
     Gizmo gizmo_;
+    bool hide_gizmo_ = false;
     scene::OrbitCamera camera_{{0.0F, 0.9F, 0.0F}, 7.0F, radians(30.0F), radians(8.0F)};
 };
 

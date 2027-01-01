@@ -10,7 +10,7 @@ namespace nf::editor {
 
 /// What somebody is doing. Each has a tab, and its own panels, which stay where the user puts
 /// them.
-enum class Workspace { Scene, Modeling, Materials, Animation, Effects, Game };
+enum class Workspace { Scene, Modeling, Rigging, Materials, Animation, Effects, Game };
 
 struct WorkspaceLook {
     Workspace workspace;
@@ -24,6 +24,8 @@ inline constexpr std::array workspaces{
     WorkspaceLook{Workspace::Scene, icon::scene, "Scene", "Build your world", ""},
     WorkspaceLook{Workspace::Modeling, icon::modeling, "Modeling",
                   "Change points, edges and faces of a shape", "-modeling"},
+    WorkspaceLook{Workspace::Rigging, icon::bone, "Rigging",
+                  "Give something bones that bend it, and paint their weights", "-rigging"},
     WorkspaceLook{Workspace::Materials, icon::material, "Materials",
                   "Make surfaces out of connected nodes", "-materials"},
     WorkspaceLook{Workspace::Animation, icon::film, "Animation", "Make things move over time",

@@ -40,6 +40,10 @@ void OrbitCamera::look(float yaw_change, float pitch_change) {
     target_ = eye - back() * distance_;
 }
 
+void OrbitCamera::set_distance(float distance) {
+    distance_ = std::clamp(distance, min_distance, max_distance);
+}
+
 void OrbitCamera::zoom(float steps) {
     distance_ = std::clamp(distance_ * std::pow(0.9F, steps), min_distance, max_distance);
 }
