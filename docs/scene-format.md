@@ -46,6 +46,7 @@ line, so that Git can show and merge changes.
 | `body` | `type` is `fixed` or `moving`; `mass` in kg; `friction` and `bounce` from 0 to 1 | Not solid |
 | `animation` | Lists of keys for `position`, `rotation` and `scale`, in the order of their times. Until the next key, `easing` is `smooth`, `linear` or `hold`. | Not animated |
 | `model` | The ID of an imported file, see [project-format.md](project-format.md) | No model |
+| `material` | Only with a `model`: the ID of a [material](material-format.md) that replaces all of its own | Those of the model |
 
 `timeline` is the length in seconds, from 0.1 to 3600, and whether it repeats. Without it, it
 is 5 seconds and repeats. `position`, `rotation` and `scale` of an animated entity are its
@@ -57,6 +58,9 @@ reads any order. Unknown fields are errors, since they would be lost on the next
 Within `shape`, `light` and `body`, only `type` is needed. The others start as white, 0, 0.6, 0,
 a strength of 1, shadows, a mass of 1, a friction of 0.5 and a bounce of 0. No field of `sky`,
 `clouds` and `fog` is needed.
+
+The `material` of a shape is the ID of a [material made of nodes](material-format.md). Of the other
+fields, only `colour` counts then, and only if the material uses it.
 
 A shape of type `mesh` has a `mesh` with `points`, each of three numbers in metres, and `faces`,
 each a list of three or more numbers of points, counted from 0 and counter-clockwise as seen from
@@ -98,6 +102,7 @@ from 0 to 4 is how often the shape is made rounder and finer (Catmull-Clark) whe
 | 7 | Foundation 0.1, step 11 | Shapes of type `mesh` with `mesh`, `smooth` and `rounding` |
 | 8 | Foundation 0.1, step 12 | `particles` |
 | 9 | Foundation 0.1, step 12 | `enabled`, `picture`, `columns`, `rows` and `spin` of `particles`, and their type `picture` |
+| 10 | Foundation 0.1, step 12 | `material` of shapes and models |
 
 ## Effects
 

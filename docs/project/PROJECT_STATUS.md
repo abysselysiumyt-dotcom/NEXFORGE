@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-31. Foundation 0.1, steps 1 to 11 of 12 are done, and the measuring part
+Last updated: 2027-01-01. Foundation 0.1, steps 1 to 11 of 12 are done, and the measuring part
 of step 12. The founder then put a new look and effects first.
 
 ## What works
@@ -33,7 +33,9 @@ of step 12. The founder then put a new look and effects first.
 - The Nex Particle System, with nine templates such as fire, explosion and rain. Effects of one's own
   from any number of emitters, with pictures of one's own, kept as templates in the project. The
   tiles show what each effect looks like.
-- Tabs for scene, modeling, animation, effects and game, and the speed in the viewport.
+- Materials made of connected nodes, for shapes and models: more than 50 kinds of nodes, pictures, patterns,
+  a live preview, templates, and files in the project that several objects share.
+- Tabs for scene, modeling, materials, animation, effects and game, and the speed in the viewport.
 - Draws equal shapes together, and leaves out what cannot be seen.
 - Saves a frame as PNG.
 - Tests check the rendered pixels and fail on any Vulkan validation message.
@@ -46,6 +48,10 @@ Everything else. In particular: reflections of
 other objects, transparency, skeletons, scripting and plugins.
 
 ## Sessions
+
+**2027-01-01, sixteenth.** Materials made of nodes, after two pictures of Unreal that the founder sent.
+Using the real program found a crash that no test had: the interface still showed a picture that was
+replaced in the same frame. The renderer now keeps such pictures for one more frame.
 
 **2026-12-31, fifteenth.** The founder asked for particles that users can make themselves, with
 templates and pictures of them, as in Unreal. Materials made of nodes come next.

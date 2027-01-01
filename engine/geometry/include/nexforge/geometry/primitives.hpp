@@ -16,7 +16,7 @@ namespace nf::geometry {
 
 /// A globe-style grid. `segments` go around (at least 3), `rings` go from pole to
 /// pole (at least 2); smaller values are raised to these.
-/// It has no texture coordinates.
+/// A texture goes around it twice, so that it is not stretched.
 [[nodiscard]] MeshData make_sphere(float radius = 0.5F, std::uint32_t segments = 48,
                                    std::uint32_t rings = 24);
 

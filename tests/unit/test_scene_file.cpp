@@ -130,7 +130,7 @@ TEST_CASE("Fields with default values may be left out, and parents may come late
 TEST_CASE("Errors say what is wrong and where") {
     CHECK(contains(error_of("{\n  \"format\": oops\n}"), "line 2"));
     CHECK(contains(error_of("[]"), "not a NEXFORGE scene"));
-    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 10})"), "newer version"));
+    CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 99})"), "newer version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": "1"})"), "version"));
     CHECK(contains(error_of(R"({"format": "nexforge-scene", "version": 1})"), "entities"));
 
@@ -224,7 +224,8 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
     Components all;
     all.shape = ShapeComponent{Shape::Sphere, {0.1F, 0.2F, 0.3F}, 0.7F, 0.15F, 2.5F};
     all.light = LightComponent{LightComponent::Type::Point, {1.0F, 0.5F, 0.0F}, 12.0F};
-    all.model = ModelComponent{AssetId{1, 2}};
+    all.shape->material = AssetId{5, 6};
+    all.model = ModelComponent{AssetId{1, 2}, AssetId{7, 8}};
     all.body = BodyComponent{BodyComponent::Type::Moving, 2.5F, 0.25F, 0.75F};
     all.light->shadows = false;
     all.sky = SkyComponent{1.25F, 0.5F};
@@ -251,6 +252,8 @@ TEST_CASE("Materials, lights and models are kept, and wrong values are refused")
          {std::pair{R"(, "shape": {"type": "cube", "metallic": 2})", "entities[0]"},
           std::pair{R"(, "shape": {"type": "cube", "roughness": "x"})", "shape.roughness"},
           std::pair{R"(, "shape": {"type": "cube", "glow": -1})", "entities[0]"},
+          std::pair{R"(, "shape": {"type": "cube", "material": "x"})", "shape.material"},
+          std::pair{R"(, "material": "00000000000000050000000000000006")", "material"},
           std::pair{R"(, "light": {"type": "disco"})", "light.type"},
           std::pair{R"(, "light": {"type": "point", "strength": -1})", "entities[0]"},
           std::pair{R"(, "light": {"type": "point", "strength": 1e99})", "light.strength"},
@@ -441,6 +444,16 @@ TEST_CASE("Files of version 9 stay readable") {
     CHECK(particles.rows == 2.0F);
     CHECK(particles.spin == 90.0F);
     CHECK_FALSE(particles.enabled);
+}
+
+TEST_CASE("Files of version 10 stay readable") {
+    const auto old =
+        load_scene(std::filesystem::path(NEXFORGE_SOURCE_DIR) / "tests/data/version_10.nfscene");
+    REQUIRE(old.ok());
+    const auto entities = old.value().children({});
+    REQUIRE(entities.size() == 2);
+    CHECK(old.value().components(entities[0]).shape->material == AssetId{5, 6});
+    CHECK(old.value().components(entities[1]).model->material == AssetId{7, 8});
 }
 
 TEST_CASE("An effect is found from each of its parts") {

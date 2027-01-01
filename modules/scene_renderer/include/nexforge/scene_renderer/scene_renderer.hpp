@@ -3,6 +3,7 @@
 
 #include "nexforge/ray/renderer.hpp"
 #include "nexforge/scene/scene.hpp"
+#include "nexforge/scene_renderer/material_cache.hpp"
 #include "nexforge/scene_renderer/model_cache.hpp"
 #include "nexforge/scene_renderer/picture_cache.hpp"
 #include "nexforge/scene_renderer/shape_cache.hpp"
@@ -32,27 +33,32 @@ class SceneRenderer {
         /// that a scene without lights is not dark.
         std::optional<ray::Lighting> lighting;
         std::span<const ray::ParticleEmitter> particles;
+        float time = 0.0F;  ///< For materials that move.
+        bool moves = false; ///< Something looks different a moment later.
     };
     /// Everything that a scene shows. The wind has moved the clouds for so many seconds, and
-    /// particles have flown for `effect_seconds`. Valid until the next call.
+    /// particles and materials have moved for `effect_seconds`. Valid until the next call.
     [[nodiscard]] Picture collect(const scene::Scene& scene, float seconds = 0.0F,
                                   double effect_seconds = 0.0);
 
     /// Where the models come from. Without a finder, none are shown.
     [[nodiscard]] ModelCache& models() { return models_; }
+    [[nodiscard]] MaterialCache& materials() { return materials_; }
     /// The same for the pictures of particles.
     [[nodiscard]] PictureCache& pictures() { return pictures_; }
 
   private:
     /// Nothing if the mesh does not fit into the GPU's memory.
     [[nodiscard]] std::optional<ray::MeshHandle> mesh_for(const scene::ShapeComponent& shape);
-    void add_model(const ModelCache::Model& model, const Mat4& world);
+    void add_model(const ModelCache::Model& model, const Mat4& world,
+                   const MaterialCache::Material* material);
     explicit SceneRenderer(ray::Renderer& renderer)
-        : renderer_(renderer), models_(renderer), pictures_(renderer) {}
+        : renderer_(renderer), models_(renderer), materials_(renderer), pictures_(renderer) {}
 
     ray::Renderer& renderer_;
     std::array<ray::MeshHandle, 3> meshes_; ///< Indexed by scene::Shape.
     ModelCache models_;
+    MaterialCache materials_;
     PictureCache pictures_;
     ShapeCache<ray::MeshHandle> modeled_;
     std::vector<ray::DrawItem> draws_;

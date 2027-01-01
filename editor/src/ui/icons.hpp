@@ -96,6 +96,15 @@ inline constexpr const char* ring = "\xEE\x94\xAF";        // torus
 inline constexpr const char* see_through = "\xEE\x82\xBA"; // eye
 inline constexpr const char* subdivide = "\xEE\x93\xBF";   // grid-2x2
 
+// Materials.
+inline constexpr const char* arrange = "\xEE\x90\xA5";   // workflow
+inline constexpr const char* comment = "\xEE\x84\x97";   // message-square
+inline constexpr const char* frame_all = "\xEE\x84\x92"; // maximize
+inline constexpr const char* gallery = "\xEE\x83\xBF";   // layout-grid
+inline constexpr const char* material = "\xEE\x87\x9D";  // palette
+inline constexpr const char* nodes = "\xEE\x95\x82";     // waypoints
+inline constexpr const char* use_here = "\xEE\x96\x9E";  // paint-roller
+
 // Effects.
 inline constexpr const char* bomb = "\xEE\x8B\xBF";       // bomb
 inline constexpr const char* drops = "\xEE\x82\xB5";      // droplets

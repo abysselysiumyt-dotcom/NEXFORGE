@@ -28,23 +28,6 @@ void draw_heading(const char* text) {
     ImGui::TextDisabled("%s", text);
 }
 
-/// The picture of an effect, or its symbol until that is ready.
-void draw_picture(std::optional<ray::TextureHandle> texture, ImVec2 low, ImVec2 high,
-                  const char* symbol) {
-    ImDrawList& list = *ImGui::GetWindowDrawList();
-    if (texture) {
-        list.AddImageRounded(ImTextureRef(ImGuiLayer::texture_id(*texture)), low, high, {0, 0},
-                             {1, 1}, IM_COL32_WHITE, ui::px(6.0F));
-        return;
-    }
-    list.AddRectFilled(low, high, ui::packed(ui::colour::field), ui::px(6.0F));
-    const float large = ImGui::GetFontSize() * 1.8F;
-    const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(large, FLT_MAX, 0.0F, symbol);
-    list.AddText(ImGui::GetFont(), large,
-                 {(low.x + high.x - text.x) * 0.5F, (low.y + high.y - text.y) * 0.5F},
-                 ui::packed(ui::colour::symbol), symbol);
-}
-
 /// Places tiles in rows that end at `right`. Call before each one after the first.
 void next_tile(float width, float gap, float right) {
     if (ImGui::GetItemRectMax().x + gap + width <= right) {
@@ -97,6 +80,31 @@ void report_problem(const Status& status) {
 }
 
 } // namespace
+
+void draw_picture(std::optional<ray::TextureHandle> texture, ImVec2 low, ImVec2 high,
+                  const char* symbol) {
+    ImDrawList& list = *ImGui::GetWindowDrawList();
+    if (texture) {
+        // Whole and not stretched, on the same colour that it has behind it.
+        const Vec3 behind = srgb_from_linear({0.020F, 0.024F, 0.036F});
+        list.AddRectFilled(low, high, ui::packed({behind.x, behind.y, behind.z, 1.0F}),
+                           ui::px(6.0F));
+        const ImVec2 size{high.x - low.x, high.y - low.y};
+        const float width = std::min(size.x, size.y * EffectPreviews::aspect);
+        const float height = width / EffectPreviews::aspect;
+        low = {low.x + (size.x - width) * 0.5F, low.y + (size.y - height) * 0.5F};
+        high = {low.x + width, low.y + height};
+        list.AddImageRounded(ImTextureRef(ImGuiLayer::texture_id(*texture)), low, high, {0, 0},
+                             {1, 1}, IM_COL32_WHITE, ui::px(6.0F));
+        return;
+    }
+    list.AddRectFilled(low, high, ui::packed(ui::colour::field), ui::px(6.0F));
+    const float large = ImGui::GetFontSize() * 1.8F;
+    const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(large, FLT_MAX, 0.0F, symbol);
+    list.AddText(ImGui::GetFont(), large,
+                 {(low.x + high.x - text.x) * 0.5F, (low.y + high.y - text.y) * 0.5F},
+                 ui::packed(ui::colour::symbol), symbol);
+}
 
 std::uint64_t version_of(const fs::path& file) {
     std::error_code error;

@@ -2,11 +2,11 @@
 
 # The scene being edited, with undo, and the tools to change it. No interface, so it can be tested on its own.
 add_library(nexforge_editor_document STATIC
-  src/commands.cpp src/document.cpp src/frame_history.cpp src/gizmo.cpp src/keyframes.cpp src/mesh_editor.cpp src/recovery.cpp src/settings.cpp)
+  src/commands.cpp src/document.cpp src/frame_history.cpp src/gizmo.cpp src/keyframes.cpp src/material_editor.cpp src/mesh_editor.cpp src/recovery.cpp src/settings.cpp)
 add_library(nexforge::editor_document ALIAS nexforge_editor_document)
 target_include_directories(nexforge_editor_document PUBLIC include)
 target_link_libraries(nexforge_editor_document
-  PUBLIC nexforge::geometry nexforge::scene
+  PUBLIC nexforge::geometry nexforge::material nexforge::scene
   PRIVATE nlohmann_json::nlohmann_json)
 nexforge_configure_target(nexforge_editor_document)
 
@@ -22,6 +22,8 @@ add_library(nexforge_studio_ui STATIC
   src/panels/files_panel.cpp
   src/panels/hierarchy_panel.cpp
   src/panels/inspector_panel.cpp
+  src/panels/material_graph.cpp
+  src/panels/materials_panel.cpp
   src/panels/performance_panel.cpp
   src/panels/viewport_modeling.cpp
   src/panels/viewport_panel.cpp

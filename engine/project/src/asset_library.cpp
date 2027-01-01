@@ -45,6 +45,8 @@ bool is_picture_file(const fs::path& path) {
     return extension == ".png" || extension == ".jpg" || extension == ".jpeg";
 }
 
+bool is_material_file(const fs::path& path) { return lower_extension(path) == ".nfmaterial"; }
+
 AssetLibrary::AssetLibrary(const fs::path& folder) {
     std::error_code error;
     folder_ = fs::absolute(folder, error).lexically_normal();
@@ -147,6 +149,7 @@ Result<AssetLibrary::Fingerprint> AssetLibrary::fingerprint(const fs::path& file
 void AssetLibrary::scan() {
     std::set<fs::path> assets;
     pictures_.clear();
+    materials_.clear();
     std::set<fs::path> records;
     std::error_code error;
     for (fs::recursive_directory_iterator it(folder_, error), end; !error && it != end;
@@ -157,10 +160,13 @@ void AssetLibrary::scan() {
             if (hidden) { // Such as .git.
                 it.disable_recursion_pending();
             }
-        } else if (!hidden && (is_model_file(it->path()) || is_picture_file(it->path()))) {
+        } else if (!hidden && (is_model_file(it->path()) || is_picture_file(it->path()) ||
+                               is_material_file(it->path()))) {
             assets.insert(it->path());
             if (is_picture_file(it->path())) {
                 pictures_.insert(it->path());
+            } else if (is_material_file(it->path())) {
+                materials_.insert(it->path());
             }
         } else if (!hidden && it->path().extension() == fs::path(asset_file_extension)) {
             records.insert(it->path());

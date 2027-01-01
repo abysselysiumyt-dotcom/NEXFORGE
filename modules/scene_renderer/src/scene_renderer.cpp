@@ -47,6 +47,15 @@ ray::ParticleEmitter emitter_of(const scene::ParticlesComponent& from) {
     return to;
 }
 
+/// A material of its own replaces what the object looks like.
+void use(const MaterialCache::Material& material, ray::DrawItem& item) {
+    item.material = material.handle;
+    item.lit = true;
+    item.surface = {};
+    item.surface.alpha_cutoff = material.holes ? 0.5F : 0.0F;
+    item.surface.double_sided = material.double_sided;
+}
+
 } // namespace
 
 Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(ray::Renderer& renderer) {
@@ -93,6 +102,13 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
     ray::Lighting lighting;
     ray::Sky sky;
     bool has_sky = false;
+    bool moves = false;
+    const auto material_for =
+        [&](const std::optional<AssetId>& id) -> const MaterialCache::Material* {
+        const MaterialCache::Material* found = id ? materials_.get(*id) : nullptr;
+        moves |= found != nullptr && found->moves;
+        return found;
+    };
     scene.visit([&](scene::Entity entity, const Mat4& world) {
         const scene::Components& components = scene.components(entity);
         if (const auto& shape = components.shape) {
@@ -102,11 +118,14 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             surface.emission = shape->colour * shape->glow;
             if (const auto mesh = mesh_for(*shape)) {
                 draws_.push_back({*mesh, world, shape->colour, true, surface});
+                if (const auto* material = material_for(shape->material)) {
+                    use(*material, draws_.back());
+                }
             }
         }
         if (components.model) {
             if (const ModelCache::Model* model = models_.get(components.model->model)) {
-                add_model(*model, world);
+                add_model(*model, world, material_for(components.model->material));
             }
         }
         if (components.particles && components.particles->enabled) {
@@ -153,7 +172,8 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
             lighting.fog = ray::Fog{fog->colour, fog->density, 1.0F / fog->height};
         }
     });
-    Picture picture{draws_, std::nullopt, particles_};
+    Picture picture{draws_, std::nullopt, particles_, static_cast<float>(effect_seconds),
+                    moves || !particles_.empty()};
     modeled_.sweep([this](ray::MeshHandle mesh) { (void)renderer_.destroy_mesh(mesh); });
     if (has_sky) {
         lighting.sky = sky;
@@ -165,7 +185,8 @@ SceneRenderer::Picture SceneRenderer::collect(const scene::Scene& scene, float s
     return picture;
 }
 
-void SceneRenderer::add_model(const ModelCache::Model& model, const Mat4& world) {
+void SceneRenderer::add_model(const ModelCache::Model& model, const Mat4& world,
+                              const MaterialCache::Material* own) {
     for (const model::Part& part : model.data.parts) {
         const model::Material& material = model.data.materials[part.material];
         ray::DrawItem& item = draws_.emplace_back();
@@ -178,6 +199,9 @@ void SceneRenderer::add_model(const ModelCache::Model& model, const Mat4& world)
                         material.occlusion_strength, material.alpha_cutoff,
                         material.double_sided};
         item.material = model.materials[part.material];
+        if (own != nullptr) {
+            use(*own, item);
+        }
     }
 }
 

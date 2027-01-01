@@ -238,12 +238,26 @@ Status TextureStore::remove(TextureHandle handle, std::uint64_t last_submitted_f
         return make_error(ErrorCode::NotFound,
                           "The texture does not exist or was already destroyed");
     }
-    retired_.push_back({std::move(*texture), last_submitted_frame});
+    // The next frame may still show it.
+    retired_.push_back({std::move(*texture), last_submitted_frame + 1, handle});
     return {};
 }
 
+const GpuTexture* TextureStore::find_shown(TextureHandle handle) const {
+    if (const GpuTexture* texture = textures_.find(handle)) {
+        return texture;
+    }
+    for (const Retired& retired : retired_) {
+        if (retired.handle == handle && retired.frames <= 1) {
+            return &retired.texture;
+        }
+    }
+    return nullptr;
+}
+
 void TextureStore::collect(std::uint64_t last_finished_frame) {
-    std::erase_if(retired_, [&](const Retired& retired) {
+    std::erase_if(retired_, [&](Retired& retired) {
+        ++retired.frames;
         if (retired.last_frame > last_finished_frame) {
             return false;
         }

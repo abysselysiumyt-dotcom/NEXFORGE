@@ -22,14 +22,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
                                                    VkFormat colour_format,
                                                    VkSampleCountFlagBits samples) {
     const VolkDeviceTable& vk = device.vk();
-    std::unique_ptr<MeshPass> pass(new MeshPass(device, colour_format));
-
-    ShaderModule vertex(device);
-    ShaderModule fragment(device);
-    NF_RETURN_IF_ERROR(vertex.load(mesh_vert));
-    NF_RETURN_IF_ERROR(fragment.load(mesh_frag));
-    const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
-                            fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
+    std::unique_ptr<MeshPass> pass(new MeshPass(device, colour_format, samples));
 
     const VkPushConstantRange constants{constant_stages, 0, 2 * sizeof(std::uint32_t)};
     const std::array set_layouts{scene.descriptor_layout(), materials.descriptor_layout(),
@@ -43,6 +36,37 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
     NF_RETURN_IF_ERROR(
         check(vk.vkCreatePipelineLayout(device.handle(), &layout_info, nullptr, &pass->layout_),
               "vkCreatePipelineLayout"));
+    ShaderModule fragment(device);
+    NF_RETURN_IF_ERROR(fragment.load(mesh_frag));
+    const auto pipeline = pass->make_pipeline(fragment);
+    if (!pipeline) {
+        return pipeline.error();
+    }
+    pass->pipeline_ = pipeline.value();
+    return pass;
+}
+
+Status MeshPass::prepare(std::span<const Batch> batches) const {
+    for (const Batch& batch : batches) {
+        GpuShader* program = batch.material->program;
+        if (program == nullptr || program->find(colour_format_, samples_) != VK_NULL_HANDLE) {
+            continue;
+        }
+        const auto pipeline = make_pipeline(program->colour);
+        if (!pipeline) {
+            return pipeline.error();
+        }
+        program->pipelines.push_back({colour_format_, samples_, pipeline.value()});
+    }
+    return {};
+}
+
+Result<VkPipeline> MeshPass::make_pipeline(const ShaderModule& fragment) const {
+    const VolkDeviceTable& vk = device_.vk();
+    ShaderModule vertex(device_);
+    NF_RETURN_IF_ERROR(vertex.load(mesh_vert));
+    const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
+                            fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
 
     const VkVertexInputBindingDescription binding{0, sizeof(geometry::Vertex),
                                                   VK_VERTEX_INPUT_RATE_VERTEX};
@@ -76,7 +100,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
 
     VkPipelineMultisampleStateCreateInfo multisample{};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = samples;
+    multisample.rasterizationSamples = samples_;
 
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
@@ -104,7 +128,7 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
     VkPipelineRenderingCreateInfo rendering{};
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachmentFormats = &pass->colour_format_;
+    rendering.pColorAttachmentFormats = &colour_format_;
     rendering.depthAttachmentFormat = depth_format;
 
     VkGraphicsPipelineCreateInfo info{};
@@ -120,11 +144,12 @@ Result<std::unique_ptr<MeshPass>> MeshPass::create(const Device& device, const S
     info.pDepthStencilState = &depth;
     info.pColorBlendState = &blend;
     info.pDynamicState = &dynamic;
-    info.layout = pass->layout_;
-    NF_RETURN_IF_ERROR(check(vk.vkCreateGraphicsPipelines(device.handle(), VK_NULL_HANDLE, 1, &info,
-                                                          nullptr, &pass->pipeline_),
+    info.layout = layout_;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    NF_RETURN_IF_ERROR(check(vk.vkCreateGraphicsPipelines(device_.handle(), VK_NULL_HANDLE, 1,
+                                                          &info, nullptr, &pipeline),
                              "vkCreateGraphicsPipelines"));
-    return pass;
+    return pipeline;
 }
 
 MeshPass::~MeshPass() {
@@ -141,7 +166,6 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
         0.0F, 0.0F, static_cast<float>(extent.width), static_cast<float>(extent.height),
         0.0F, 1.0F};
     const VkRect2D scissor{{0, 0}, extent};
-    vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vk.vkCmdSetViewport(commands, 0, 1, &viewport);
     vk.vkCmdSetScissor(commands, 0, 1, &scissor);
     vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &scene, 0,
@@ -150,6 +174,7 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
                                &environment, 0, nullptr);
     vk.vkCmdPushConstants(commands, layout_, constant_stages, 0, sizeof(view), &view);
 
+    VkPipeline bound_pipeline = VK_NULL_HANDLE;
     const GpuMaterial* bound_material = nullptr;
     const GpuMesh* bound_mesh = nullptr;
     for (const Batch& draw : batches) {
@@ -157,6 +182,13 @@ void MeshPass::record(VkCommandBuffer commands, VkExtent2D extent, VkDescriptorS
                                                      : VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vk.vkCmdSetCullMode(commands,
                             draw.double_sided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
+        const GpuShader* program = draw.material->program;
+        const VkPipeline pipeline =
+            program != nullptr ? program->find(colour_format_, samples_) : pipeline_;
+        if (pipeline != bound_pipeline) {
+            bound_pipeline = pipeline;
+            vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        }
         if (draw.material != bound_material) {
             bound_material = draw.material;
             vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1,

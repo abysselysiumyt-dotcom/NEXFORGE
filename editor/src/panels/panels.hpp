@@ -67,9 +67,10 @@ class HierarchyPanel {
     std::function<void(Document&)> change_;
 };
 
-/// What the inspector shows about models and pictures.
+/// What the inspector shows about models, materials and pictures.
 struct ModelFiles {
     ModelCache& models;
+    MaterialCache& materials;
     PictureCache& pictures;
     const project::AssetLibrary* library; ///< Null without a project.
 };
@@ -83,6 +84,15 @@ class InspectorPanel {
         scene::EntityId entity;
         std::filesystem::path file; ///< In the project. Empty: import one first.
     };
+    /// The user wants another material for an entity.
+    struct MaterialWish {
+        enum class Kind { Use, None, New, Edit } kind;
+        scene::EntityId entity;
+        std::filesystem::path file = {}; ///< For Use.
+    };
+    [[nodiscard]] std::optional<MaterialWish> take_material_wish() {
+        return std::exchange(material_wish_, std::nullopt);
+    }
     /// Gives each one once.
     [[nodiscard]] std::optional<PictureWish> take_picture_wish() {
         return std::exchange(picture_wish_, std::nullopt);
@@ -90,7 +100,9 @@ class InspectorPanel {
 
   private:
     void draw_transform(Document& document, scene::Entity entity);
-    void draw_shape(Document& document, scene::Entity entity, ViewportPanel& viewport);
+    void draw_shape(Document& document, scene::Entity entity, const ModelFiles& files,
+                    ViewportPanel& viewport);
+    void draw_material_choice(const std::optional<AssetId>& material, const ModelFiles& files);
     void draw_light(Document& document, scene::Entity entity);
     /// Sky, clouds and fog.
     void draw_sky(Document& document, scene::Entity entity);
@@ -102,6 +114,7 @@ class InspectorPanel {
     void draw_add_button(Document& document, scene::Entity entity);
 
     std::optional<PictureWish> picture_wish_;
+    std::optional<MaterialWish> material_wish_;
     scene::EntityId edited_;
     std::string name_;
     /// The angles as the user typed them, and the rotation that they gave. Many angles
@@ -134,13 +147,20 @@ class FilesPanel {
   public:
     /// What the user wants done with a file.
     struct Request {
-        enum class Kind { OpenScene, SetStartScene, AddModel, AddEffect, ImportModel } kind;
+        enum class Kind {
+            OpenScene,
+            SetStartScene,
+            AddModel,
+            AddEffect,
+            OpenMaterial,
+            ImportModel
+        } kind;
         std::filesystem::path file; ///< Empty for ImportModel.
     };
 
     /// `project` is null when none is open.
-    [[nodiscard]] std::optional<Request> draw(const project::Project* project,
-                                              EffectPreviews& previews);
+    [[nodiscard]] std::optional<Request>
+    draw(const project::Project* project, EffectPreviews& previews, project::AssetLibrary* library);
     /// Shows new files right away instead of within a second.
     void refresh() { seconds_until_scan_ = 0.0F; }
     /// Goes to a folder of the project.
@@ -160,12 +180,14 @@ class FilesPanel {
         bool is_model = false;
         bool is_effect = false;
         bool is_picture = false;
-        std::uint64_t version = 0; ///< Of an effect.
+        bool is_material = false;
+        std::uint64_t version = 0; ///< Of an effect or a material.
     };
     void scan(const project::Project& project);
     void draw_path(const project::Project& project);
     /// Returns whether the item was double-clicked.
-    bool draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews);
+    bool draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews,
+                   project::AssetLibrary* library);
     void draw_new_dialog(const project::Project& project);
 
     std::filesystem::path root_;
@@ -194,11 +216,13 @@ class ViewportPanel {
     /// With `playing`, only the camera can be used.
     [[nodiscard]] Status draw(Document& document, bool playing);
 
-    /// A model file or an effect that the user let go over the picture.
+    /// A model file, an effect or a material that the user let go over the picture.
     struct Drop {
-        std::filesystem::path file; ///< Of a model. Empty if it is an effect.
+        std::filesystem::path file; ///< Of a model. Empty if it is something else.
         std::string effect;         ///< The key of an EffectSource.
         Vec3 place;
+        std::filesystem::path material = {};
+        scene::EntityId on = {}; ///< What is there.
     };
     /// Gives each one once.
     [[nodiscard]] std::optional<Drop> take_drop() { return std::exchange(drop_, std::nullopt); }

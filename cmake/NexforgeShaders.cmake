@@ -2,8 +2,8 @@
 #
 # The compiler is glslang. An installed copy is used when there is one (it is
 # part of the Vulkan SDK, and of the "glslang-tools" package on Debian/Ubuntu).
-# Otherwise a pinned version is downloaded and built, so the Vulkan SDK is not
-# required. SPIR-V is never committed to the repository.
+# Otherwise the pinned version that NEXFORGE contains is used, so the Vulkan SDK is
+# not required. SPIR-V is never committed to the repository.
 
 include_guard(GLOBAL)
 
@@ -19,9 +19,10 @@ elseif(CMAKE_CROSSCOMPILING)
   message(FATAL_ERROR "Cross-compiling needs glslang installed on the build machine.")
 else()
   message(STATUS "Shader compiler: not installed, building glslang from source")
-  include(NexforgeGlslang)
   set(NEXFORGE_GLSLANG_COMMAND "$<TARGET_FILE:glslang-standalone>" CACHE INTERNAL "")
 endif()
+
+include(NexforgeGlslang)
 
 # nexforge_embed_shaders(<target> <shader>...)
 #

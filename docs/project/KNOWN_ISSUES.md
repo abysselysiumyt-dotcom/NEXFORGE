@@ -75,7 +75,7 @@ These block a public launch, not development.
   supported. Studio says so when a model has them.
 - glTF files that keep their data in other files cannot be imported. GLB files can.
 - Loading a model stops Studio until it is done, for large ones for some seconds.
-- Models are outlined with a box, and materials of models cannot be edited.
+- Models are outlined with a box. Their own materials cannot be edited, only replaced as a whole.
 - Studio looks through the project's folder every two seconds. Measure this with a very large
   project.
 - World positions are recalculated for the whole scene in every frame. Measure this before
@@ -89,6 +89,14 @@ These block a public launch, not development.
   it did not happen again. Ask whoever sees it on a real PC for the log file.
 - Particles pass through objects. They can only land at a height of 0. When their emitter moves,
   they move along instead of leaving a trail. They throw no shadows.
+- Materials made of nodes: no transparency like glass, only holes. They cannot move the surface. All
+  objects with a material have the same settings; only "Object colour" can differ.
+- "Normal from height" compares neighbouring pixels. Its edges look jagged from far away or with the
+  quality Fast. A normal map is smoother.
+- A normal map that was turned with the node Rotate is lit from the wrong side.
+- The first time that a material is used, it is compiled, which can stop the picture for a moment.
+- A material can have 12 pictures at most.
+- After somebody deletes a material, its file is gone. There is no undo for that.
 - Size and opacity of particles change evenly over their life, and there are three colours. There are
   no curves, no trails, no shapes of particles other than flat pictures, and they begin in a box.
 - An effect in a scene is a copy. Changing its template later does not change it.

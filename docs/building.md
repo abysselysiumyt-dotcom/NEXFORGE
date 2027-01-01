@@ -46,7 +46,7 @@ similar names. If CMake is too old, `pip install cmake` gives you a current one.
 ## Shader compiler
 
 Shaders are compiled with glslang. If you have the Vulkan SDK or a `glslang-tools`
-package, CMake uses that. If not, it builds glslang from source, which adds about
+package, CMake uses that. If not, it also builds the program of glslang, which adds about
 two minutes to the first build on two CPU cores.
 
 ## Vulkan validation

@@ -17,16 +17,13 @@ number (step 5). Note where they hesitate.
 One after the other, each finished and tested before the next. A tab appears in Studio when its
 work can really be done.
 
-Done: tabs, the new look, Nex particles, and effects of one's own with templates.
+Done: tabs, the new look, Nex particles, and effects of one's own with templates, and
+materials made of nodes.
 
-1. **Materials from nodes.** Files of their own in the project, so that several objects share one.
-   Nodes for colour, pictures, numbers, noise, mixing and coordinates, connected in an editor and
-   turned into a shader. Done when a scene with several materials is saved, reopened and looks the
-   same, and an error in a graph is shown at its node.
-2. **Skeletons and rigging.** Bones as entities, skinning on the GPU, skeletons and animations from
+1. **Skeletons and rigging.** Bones as entities, skinning on the GPU, skeletons and animations from
    glTF. Done when an animated Khronos sample model matches a reference.
-3. **Weight painting.** A brush on the model, weights as colours, automatic first weights, mirror.
-4. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
+2. **Weight painting.** A brush on the model, weights as colours, automatic first weights, mirror.
+3. **Water.** A surface with waves for lakes and the sea first, then a small simulated volume.
 
 ## Afterwards: Foundation 0.1, step 12 (profiling, stability, release)
 
@@ -48,6 +45,8 @@ Done: tabs, the new look, Nex particles, and effects of one's own with templates
   models into shapes.
 - Animate colours, lights and glow. Copy and paste keys. Import animations from glTF.
 - Animate clouds and fog.
+- Materials: settings of a material that each object can change (instances), glass and other transparent
+  surfaces, moving the surface itself, and nodes that somebody puts together from others.
 - Particles: curves for size, colour and speed over their life, trails, shapes other than a box to
   begin in, and three-dimensional shapes as particles.
 - Show colliders in the viewport.

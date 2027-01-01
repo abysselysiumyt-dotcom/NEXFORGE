@@ -13,6 +13,7 @@ add_executable(nexforge_unit_tests
   unit/test_math.cpp
   unit/test_animation.cpp
   unit/test_asset_library.cpp
+  unit/test_material.cpp
   unit/test_model.cpp
   unit/test_modeling.cpp
   unit/test_orbit_camera.cpp
@@ -27,17 +28,17 @@ add_executable(nexforge_unit_tests
   unit/test_sky.cpp
   unit/test_swapchain_policy.cpp)
 target_link_libraries(nexforge_unit_tests
-  PRIVATE nexforge::model nexforge::project nexforge::scene_physics nexforge::scene_renderer volk doctest::doctest)
+  PRIVATE nexforge::material nexforge::model nexforge::project nexforge::scene_physics nexforge::scene_renderer volk doctest::doctest)
 target_include_directories(nexforge_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/modules/ray/src)
 target_compile_definitions(nexforge_unit_tests PRIVATE
   NEXFORGE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 nexforge_configure_target(nexforge_unit_tests)
 add_test(NAME unit COMMAND nexforge_unit_tests)
 
-add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_batches.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
-  gpu/test_particles.cpp gpu/test_profiler.cpp gpu/test_scene_renderer.cpp gpu/test_sky.cpp
+add_executable(nexforge_gpu_tests gpu/main.cpp gpu/test_batches.cpp gpu/test_material_cache.cpp gpu/test_materials.cpp gpu/test_meshes.cpp gpu/test_offscreen.cpp
+  gpu/test_particles.cpp gpu/test_profiler.cpp gpu/test_programmed_materials.cpp gpu/test_scene_renderer.cpp gpu/test_sky.cpp
   gpu/test_ui.cpp)
-target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::scene_renderer doctest::doctest)
+target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::material nexforge::scene_renderer doctest::doctest)
 nexforge_configure_target(nexforge_gpu_tests)
 add_test(NAME gpu COMMAND nexforge_gpu_tests)
 
@@ -48,7 +49,7 @@ nexforge_configure_target(nexforge_window_tests)
 add_test(NAME window COMMAND nexforge_window_tests)
 
 if(NEXFORGE_BUILD_EDITOR)
-  target_sources(nexforge_unit_tests PRIVATE unit/test_document.cpp unit/test_frame_history.cpp unit/test_gizmo.cpp unit/test_keyframes.cpp unit/test_mesh_editor.cpp unit/test_recovery.cpp)
+  target_sources(nexforge_unit_tests PRIVATE unit/test_document.cpp unit/test_frame_history.cpp unit/test_gizmo.cpp unit/test_keyframes.cpp unit/test_material_editor.cpp unit/test_mesh_editor.cpp unit/test_recovery.cpp)
   target_link_libraries(nexforge_unit_tests PRIVATE nexforge::editor_document)
   target_sources(nexforge_gpu_tests PRIVATE gpu/test_studio.cpp)
   target_link_libraries(nexforge_gpu_tests PRIVATE nexforge::studio)

@@ -7,6 +7,7 @@ My Game/
   project.nexforge     The project file
   scenes/              Scenes, see scene-format.md
   assets/              Models and pictures
+  materials/           Materials made of nodes, see material-format.md
   effects/             Particle effects of your own, see scene-format.md
 ```
 
@@ -25,7 +26,7 @@ All fields are needed, and unknown ones are errors.
 
 ## IDs of imported files
 
-The first time that a scene uses a model or a picture such as `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
+The first time that a scene uses a model, a picture or a material such as `rock.glb`, NEXFORGE writes `rock.glb.nfasset` next to it:
 
 ```json
 {

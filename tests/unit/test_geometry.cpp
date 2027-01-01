@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <tuple>
@@ -107,11 +108,20 @@ TEST_CASE("The sphere is closed, faces outwards and has the right size") {
         const MeshData sphere = make_sphere(2.0F, segments, rings);
         check_basics(sphere);
         CHECK(is_closed(sphere));
-        CHECK(sphere.vertices.size() == segments * (rings - 1) + 2);
+        CHECK(sphere.vertices.size() == (segments + 1) * (rings + 1));
         CHECK(volume(sphere) > 0.0F);
         for (const Vertex& vertex : sphere.vertices) {
             CHECK(length(vertex.position) == doctest::Approx(2.0));
         }
+    }
+    const MeshData fine = make_sphere(1.0F, 64, 32);
+    for (const Triangle& t : triangles_of(fine)) {
+        // No triangle goes back over the whole texture where its ends meet.
+        CHECK(length(t.a - t.b) < 0.2F);
+    }
+    for (std::size_t i = 0; i < fine.indices.size(); i += 3) {
+        const auto u = [&](std::size_t k) { return fine.vertices[fine.indices[i + k]].uv.x; };
+        CHECK(std::max({u(0), u(1), u(2)}) - std::min({u(0), u(1), u(2)}) < 0.05F);
     }
     // 4/3 pi r^3 = 33.51. A fine mesh lies just inside the true sphere.
     CHECK(volume(make_sphere(2.0F, 128, 64)) == doctest::Approx(33.51).epsilon(0.005));

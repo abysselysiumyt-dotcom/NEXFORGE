@@ -5,6 +5,7 @@
 function(nexforge_embed_file target file symbol)
   set(output_dir ${CMAKE_CURRENT_BINARY_DIR}/generated)
   set(header ${output_dir}/embedded/${symbol}.hpp)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${file})
   file(READ ${file} bytes HEX)
   string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
   file(CONFIGURE OUTPUT ${header}

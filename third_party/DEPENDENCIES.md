@@ -19,7 +19,7 @@ licence texts in `licenses/`.
 | [Inter](https://github.com/rsms/inter) font, Regular and SemiBold | npm `@expo-google-fonts/inter` 0.4.3 | release archive | OFL-1.1 | `editor` | In Studio |
 | [Lucide](https://github.com/lucide-icons/lucide) symbols | npm `lucide-static` 1.96.0 | release archive | ISC, some MIT | `editor` | In Studio |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | `2d0a9359` | MIT | `tests` | No |
-| [glslang](https://github.com/KhronosGroup/glslang) | SDK 1.4.363.0 | `e1b562a8` | Several, see `licenses/glslang.txt` | Build time, only if not installed | No |
+| [glslang](https://github.com/KhronosGroup/glslang) | SDK 1.4.363.0 | `e1b562a8` | Several, see `licenses/glslang.txt` | `modules/ray` for materials made of nodes, and at build time if it is not installed | Yes |
 
 GitHub Actions uses `actions/checkout` (MIT).
 

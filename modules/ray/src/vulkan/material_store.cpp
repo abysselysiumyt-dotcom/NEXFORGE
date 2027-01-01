@@ -3,18 +3,20 @@
 
 #include "vulkan/image_use.hpp"
 
+#include <algorithm>
+
 namespace nf::ray::vulkan {
 namespace {
 
 constexpr std::uint32_t max_materials = 8192;
-constexpr std::uint32_t pictures = 5;
+constexpr std::uint32_t pictures = max_material_pictures;
 
 } // namespace
 
-Result<std::unique_ptr<MaterialStore>> MaterialStore::create(const Device& device,
-                                                             TextureStore& textures) {
+Result<std::unique_ptr<MaterialStore>>
+MaterialStore::create(const Device& device, TextureStore& textures, const ShaderStore& shaders) {
     const VolkDeviceTable& vk = device.vk();
-    std::unique_ptr<MaterialStore> store(new MaterialStore(device, textures));
+    std::unique_ptr<MaterialStore> store(new MaterialStore(device, textures, shaders));
 
     std::array<VkDescriptorSetLayoutBinding, pictures> bindings{};
     for (std::uint32_t i = 0; i < pictures; ++i) {
@@ -48,7 +50,7 @@ Result<std::unique_ptr<MaterialStore>> MaterialStore::create(const Device& devic
         return white.error();
     }
     store->white_ = white.value();
-    const auto plain = store->add({});
+    const auto plain = store->add(MaterialTextures{});
     if (!plain) {
         return plain.error();
     }
@@ -67,6 +69,40 @@ Result<MaterialHandle> MaterialStore::add(const MaterialTextures& textures) {
     material.textures = {textures.colour, textures.metallic_roughness, textures.normal,
                          textures.occlusion, textures.emission};
     material.has_normal_map = textures.normal != TextureHandle{};
+    return insert(std::move(material));
+}
+
+Result<MaterialHandle> MaterialStore::add(const ProgrammedMaterial& from) {
+    GpuMaterial material;
+    material.shader = from.shader;
+    material.program = shaders_.find(from.shader);
+    if (material.program == nullptr) {
+        return make_error(ErrorCode::NotFound, "The material uses a shader that does not exist");
+    }
+    if (from.pictures.size() > pictures || from.values.size() > max_material_values) {
+        return make_error(ErrorCode::InvalidArgument,
+                          "A material can have {} pictures and {} numbers at most", pictures,
+                          max_material_values);
+    }
+    std::ranges::copy(from.pictures, material.textures.begin());
+    material.values.assign(from.values.begin(), from.values.end());
+    return insert(std::move(material));
+}
+
+Status MaterialStore::set_values(MaterialHandle handle, std::span<const Vec4> values) {
+    GpuMaterial* material = materials_.find(handle);
+    if (material == nullptr || material->program == nullptr) {
+        return make_error(ErrorCode::NotFound, "The material does not exist or has no numbers");
+    }
+    if (values.size() != material->values.size()) {
+        return make_error(ErrorCode::InvalidArgument, "The material has {} numbers, not {}",
+                          material->values.size(), values.size());
+    }
+    std::ranges::copy(values, material->values.begin());
+    return {};
+}
+
+Result<MaterialHandle> MaterialStore::insert(GpuMaterial material) {
     std::array<VkDescriptorImageInfo, pictures> images{};
     for (std::size_t i = 0; i < pictures; ++i) {
         const TextureHandle handle = material.textures[i];
@@ -101,7 +137,10 @@ Result<MaterialHandle> MaterialStore::add(const MaterialTextures& textures) {
             ++texture->users;
         }
     }
-    return materials_.insert(material);
+    if (material.program != nullptr) {
+        ++material.program->users;
+    }
+    return materials_.insert(std::move(material));
 }
 
 Status MaterialStore::remove(MaterialHandle handle, std::uint64_t last_submitted_frame) {
@@ -114,6 +153,9 @@ Status MaterialStore::remove(MaterialHandle handle, std::uint64_t last_submitted
         if (GpuTexture* texture = textures_.find(used)) {
             --texture->users;
         }
+    }
+    if (material->program != nullptr) {
+        --material->program->users;
     }
     retired_.push_back({material->descriptor, last_submitted_frame});
     return {};

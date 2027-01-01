@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Studio: a tab for materials made of connected nodes, with a live preview, more than 50 kinds of nodes,
+  pictures from the project, eight templates, comments, automatic arranging and undo. Materials are
+  files that objects share, and are dragged onto shapes and models. Scene format 10.
+- Balls have texture coordinates, so that pictures fit on them.
 - Studio: particle effects of one's own. Build them from emitters in the new Emitters panel, switch
   parts off, use PNG and JPEG pictures and sheets of drawings, let particles spin, and keep the result
   as a template in the project. All effects show rendered pictures that move under the mouse, and can

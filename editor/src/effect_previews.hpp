@@ -14,8 +14,8 @@
 
 namespace nf::editor {
 
-/// Draws small pictures of effects, so that one sees what is behind a name. Each is drawn once,
-/// and again when the effect changes or while it moves.
+/// Draws small pictures of effects and materials, so that one sees what is behind a name. Each is
+/// drawn once, and again when the effect changes or while it moves.
 class EffectPreviews {
   public:
     static constexpr ray::Extent size{240, 168};
@@ -52,6 +52,7 @@ class EffectPreviews {
         double time = 0.0;
         bool moving = false;
         bool drawn = false;
+        bool moves = true; ///< It can.
         std::uint64_t last_shown = 0;
         // What the renderer reads until the frame is drawn.
         std::vector<ray::DrawItem> draws;

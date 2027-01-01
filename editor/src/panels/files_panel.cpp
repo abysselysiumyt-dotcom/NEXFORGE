@@ -2,6 +2,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/scene/scene_file.hpp"
 #include "panels/effects_panel.hpp"
+#include "panels/materials_panel.hpp"
 #include "panels/panels.hpp"
 #include "ui/widgets.hpp"
 
@@ -36,7 +37,8 @@ void FilesPanel::scan(const project::Project& project) {
         item.is_model = !item.is_folder && project::is_model_file(item.path);
         item.is_effect = !item.is_folder && item.path.extension() == scene::effect_file_extension;
         item.is_picture = !item.is_folder && project::is_picture_file(item.path);
-        item.version = item.is_effect ? version_of(item.path) : 0;
+        item.is_material = !item.is_folder && project::is_material_file(item.path);
+        item.version = item.is_effect || item.is_material ? version_of(item.path) : 0;
         item.inner_path = project.inner_path(item.path).value_or("");
         items_.push_back(std::move(item));
     }
@@ -79,7 +81,8 @@ void FilesPanel::draw_path(const project::Project& project) {
     }
 }
 
-bool FilesPanel::draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews) {
+bool FilesPanel::draw_tile(const Item& item, bool is_start, float width, EffectPreviews& previews,
+                           project::AssetLibrary* library) {
     const char* symbol = item.is_folder    ? icon::folder
                          : item.is_scene   ? icon::scene
                          : item.is_model   ? icon::model
@@ -96,6 +99,11 @@ bool FilesPanel::draw_tile(const Item& item, bool is_start, float width, EffectP
     if (item.is_effect) {
         ImGui::InvisibleButton("tile", size);
         draw_effect_tile(previews, {std::nullopt, item.path}, item.version, size, false);
+        return ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    }
+    if (item.is_material && library != nullptr) {
+        ImGui::InvisibleButton("tile", size);
+        draw_material_tile(previews, *library, item.path, item.version, size);
         return ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     }
     ImGui::Selectable("##tile", false, ImGuiSelectableFlags_AllowDoubleClick, size);
@@ -117,7 +125,8 @@ bool FilesPanel::draw_tile(const Item& item, bool is_start, float width, EffectP
 }
 
 std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* project,
-                                                    EffectPreviews& previews) {
+                                                    EffectPreviews& previews,
+                                                    project::AssetLibrary* library) {
     std::optional<Request> request;
     if (ImGui::Begin("Project")) {
         if (project == nullptr) {
@@ -152,8 +161,10 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
             }
         }
         ImGui::SameLine();
-        if (ui::text_button(icon::import, "Import", "Copies a GLB or glTF model into the project",
-                            false, ui::px(104.0F))) {
+        if (ui::text_button(
+                icon::import, "Import",
+                "Copies a model (GLB, glTF) or, in the tab Materials, a picture into the project",
+                false, ui::px(104.0F))) {
             request = Request{Request::Kind::ImportModel, {}};
         }
 
@@ -176,13 +187,18 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                 column = (column + 1) % static_cast<int>(columns);
                 ImGui::PushID(shown++);
                 const bool start = item.is_scene && item.inner_path == project->start_scene();
-                const bool twice = draw_tile(item, start, width, previews);
+                const bool twice = draw_tile(item, start, width, previews, library);
                 if (item.is_model && ImGui::BeginDragDropSource()) {
                     const std::string text = display_path(item.path);
                     ImGui::SetDragDropPayload(model_payload, text.data(), text.size());
                     ImGui::Text("%s  %s", icon::model, item.name.c_str());
                     ImGui::EndDragDropSource();
-                } else if (!item.is_effect) { // Those have done it already.
+                } else if (item.is_picture && ImGui::BeginDragDropSource()) {
+                    const std::string text = display_path(item.path);
+                    ImGui::SetDragDropPayload(picture_payload, text.data(), text.size());
+                    ImGui::Text("%s  %s", icon::image, item.name.c_str());
+                    ImGui::EndDragDropSource();
+                } else if (!item.is_effect && !item.is_material) { // Those have done it already.
                     ImGui::SetItemTooltip("%s%s", item.name.c_str(),
                                           start           ? "\nThe project begins with this scene"
                                           : item.is_model ? "\nDouble-click, or drag it into the "
@@ -197,6 +213,8 @@ std::optional<FilesPanel::Request> FilesPanel::draw(const project::Project* proj
                     request = Request{Request::Kind::AddModel, item.path};
                 } else if (twice && item.is_effect) {
                     request = Request{Request::Kind::AddEffect, item.path};
+                } else if (twice && item.is_material) {
+                    request = Request{Request::Kind::OpenMaterial, item.path};
                 }
                 if (item.is_scene && ImGui::BeginPopupContextItem("scene menu")) {
                     if (ImGui::MenuItem("Open")) {

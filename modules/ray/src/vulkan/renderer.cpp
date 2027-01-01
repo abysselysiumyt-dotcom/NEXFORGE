@@ -17,6 +17,7 @@
 #include "vulkan/profiler.hpp"
 #include "vulkan/readback.hpp"
 #include "vulkan/scene_buffers.hpp"
+#include "vulkan/shader_store.hpp"
 #include "vulkan/swapchain.hpp"
 #include "vulkan/texture_store.hpp"
 #include "vulkan/ui_pass.hpp"
@@ -27,6 +28,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
 
 namespace nf::ray {
 namespace {
@@ -81,13 +83,14 @@ struct Picture {
     DrawLists lists;
     std::span<const ParticleEmitter> particles;
     std::vector<ParticleDraw> particle_draws;
+    float time = 0.0F; ///< For materials.
     std::optional<Vec3> grid_eye;
     float grid_line_width = 1.0F;
     const UiDrawData* ui = nullptr;
 };
 
 /// What the shaders read about an object.
-ObjectData object_data(const ResolvedDraw& draw) {
+ObjectData object_data(const ResolvedDraw& draw, std::size_t first_value) {
     const DrawItem& item = *draw.item;
     const ray::Surface& surface = item.surface;
     const auto normals = normal_matrix(item.transform);
@@ -98,7 +101,8 @@ ObjectData object_data(const ResolvedDraw& draw) {
     }
     object.normal_columns[0].w = item.lit ? 1.0F : 0.0F;
     object.colour = {item.colour.x, item.colour.y, item.colour.z, surface.alpha_cutoff};
-    object.emission = {surface.emission.x, surface.emission.y, surface.emission.z, 0.0F};
+    object.emission = {surface.emission.x, surface.emission.y, surface.emission.z,
+                       static_cast<float>(first_value)};
     object.surface = {surface.metallic, surface.roughness,
                       draw.material->has_normal_map ? surface.normal_strength : 0.0F,
                       surface.occlusion_strength};
@@ -189,6 +193,18 @@ class Renderer::Impl {
     [[nodiscard]] Result<MaterialHandle> create_material(const MaterialTextures& textures) {
         return materials_->add(textures);
     }
+    [[nodiscard]] Result<MaterialHandle> create_material(const ProgrammedMaterial& material) {
+        return materials_->add(material);
+    }
+    [[nodiscard]] Status set_values(MaterialHandle material, std::span<const Vec4> values) {
+        return materials_->set_values(material, values);
+    }
+    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code, bool holes) {
+        return shaders_->add(code, holes);
+    }
+    [[nodiscard]] Status destroy_shader(ShaderHandle shader) {
+        return shaders_->remove(shader, submitted_frames_);
+    }
     [[nodiscard]] Status destroy_material(MaterialHandle material) {
         return materials_->remove(material, submitted_frames_);
     }
@@ -226,6 +242,8 @@ class Renderer::Impl {
     [[nodiscard]] Status upload_scene(std::span<Picture* const> pictures);
     /// Makes sure that there are passes that draw to images like this.
     [[nodiscard]] Status prepare_passes(VkFormat format, VkSampleCountFlagBits samples);
+    /// The same for the materials in these pictures, after upload_scene().
+    [[nodiscard]] Status prepare_materials(std::span<Picture* const> pictures);
     void record_picture(VkCommandBuffer commands, const Picture& picture);
     [[nodiscard]] Status record(const Frame& frame, std::span<const Picture> views,
                                 const Picture& main, const ReadbackBuffer* readback);
@@ -239,6 +257,7 @@ class Renderer::Impl {
     std::unique_ptr<Uploader> uploader_;
     std::unique_ptr<MeshStore> meshes_;
     std::unique_ptr<TextureStore> textures_;
+    std::unique_ptr<ShaderStore> shaders_;
     std::unique_ptr<MaterialStore> materials_;
     std::unique_ptr<SceneBuffers> scene_;
     std::unique_ptr<Profiler> profiler_;
@@ -310,7 +329,8 @@ Status Renderer::Impl::initialise(const RendererDesc& desc) {
         return textures.error();
     }
     textures_ = std::move(textures).value();
-    auto materials = MaterialStore::create(*device_, *textures_);
+    shaders_ = std::make_unique<ShaderStore>(*device_);
+    auto materials = MaterialStore::create(*device_, *textures_, *shaders_);
     if (!materials) {
         return materials.error();
     }
@@ -536,6 +556,7 @@ Renderer::Impl::resolve_views(std::span<const OffscreenView> views) const {
         picture.draws = std::move(draws).value();
         picture.lighting = &view.lighting;
         picture.particles = view.particles;
+        picture.time = view.time;
         picture.grid_eye = view.grid_eye;
         picture.grid_line_width = view.grid_line_width;
     }
@@ -676,7 +697,7 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
         const Vec3 above = lighting.ambient_sky;
         const Vec3 below = lighting.ambient_ground;
         view.sky = {above.x, above.y, above.z, lighting.exposure};
-        view.ground = {below.x, below.y, below.z, 0.0F};
+        view.ground = {below.x, below.y, below.z, picture->time};
         const Colour& clear = picture->clear_colour;
         view.background = {clear.r, clear.g, clear.b, clear.a};
         view.lights = {static_cast<std::uint32_t>(lights.size()),
@@ -708,10 +729,38 @@ Status Renderer::Impl::upload_scene(std::span<Picture* const> pictures) {
     }
     std::vector<ObjectData> objects;
     objects.reserve(builder.objects().size());
+    // Each material hands over its numbers once, for all objects that have it.
+    std::vector<Vec4> values;
+    std::unordered_map<const GpuMaterial*, std::size_t> places;
     for (const ResolvedDraw* draw : builder.objects()) {
-        objects.push_back(object_data(*draw));
+        std::size_t first = 0;
+        if (draw->material->program != nullptr) {
+            const auto [place, is_new] = places.try_emplace(draw->material, values.size());
+            if (is_new) {
+                const std::vector<Vec4>& own = draw->material->values;
+                values.insert(values.end(), own.begin(), own.end());
+            }
+            first = place->second;
+        }
+        objects.push_back(object_data(*draw, first));
     }
-    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters);
+    return scene_->upload(frame_index_, views, objects, lights, builder.numbers(), emitters,
+                          values);
+}
+
+Status Renderer::Impl::prepare_materials(std::span<Picture* const> pictures) {
+    for (const Picture* picture : pictures) {
+        const auto samples = picture->samples != nullptr ? smooth_samples : VK_SAMPLE_COUNT_1_BIT;
+        for (const Passes& passes : passes_) {
+            if (passes.format == picture->target.format && passes.samples == samples) {
+                NF_RETURN_IF_ERROR(passes.meshes->prepare(picture->lists.visible));
+            }
+        }
+        for (const std::vector<Batch>& shadows : picture->lists.shadows) {
+            NF_RETURN_IF_ERROR(environment_->prepare_shadows(shadows));
+        }
+    }
+    return {};
 }
 
 Status Renderer::Impl::prepare_passes(VkFormat format, VkSampleCountFlagBits samples) {
@@ -948,12 +997,14 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
     }
     meshes_->collect(frame.number);
     materials_->collect(frame.number);
+    shaders_->collect(frame.number);
     textures_->collect(frame.number);
 
     Picture main;
     main.view_projection = &input.view_projection;
     main.lighting = &input.lighting;
     main.particles = input.particles;
+    main.time = input.time;
     main.extent = {input.extent.width, input.extent.height};
     main.clear_colour = input.clear_colour;
     main.draws = std::move(draws).value();
@@ -976,6 +1027,8 @@ Result<FrameOutcome> Renderer::Impl::render(const FrameInput& input,
         if (!prepared.value()) {
             return FrameOutcome::Skipped;
         }
+        main.target = current_target();
+        NF_RETURN_IF_ERROR(prepare_materials(pictures));
         // What can fail because of the input comes before an image is acquired,
         // since an acquired image has to be presented.
         NF_RETURN_IF_ERROR(ui_pass_->validate(input.ui));
@@ -1111,6 +1164,20 @@ Status Renderer::destroy_texture(TextureHandle texture) { return impl_->destroy_
 
 Result<MaterialHandle> Renderer::create_material(const MaterialTextures& textures) {
     return impl_->create_material(textures);
+}
+
+Result<ShaderHandle> Renderer::create_shader(std::string_view code, bool holes) {
+    return impl_->create_shader(code, holes);
+}
+
+Status Renderer::destroy_shader(ShaderHandle shader) { return impl_->destroy_shader(shader); }
+
+Result<MaterialHandle> Renderer::create_material(const ProgrammedMaterial& material) {
+    return impl_->create_material(material);
+}
+
+Status Renderer::set_values(MaterialHandle material, std::span<const Vec4> values) {
+    return impl_->set_values(material, values);
 }
 
 Status Renderer::destroy_material(MaterialHandle material) {

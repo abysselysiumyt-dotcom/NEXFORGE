@@ -230,6 +230,17 @@ Result<Id> read_id(const Json& object, const char* field, const std::string& whe
     return problem(where + "." + field, "should be an ID of 32 hexadecimal digits");
 }
 
+Status read_material(const Json& object, const std::string& where, std::optional<AssetId>& out) {
+    if (object.contains("material")) {
+        const auto id = read_id<AssetId>(object, "material", where);
+        if (!id) {
+            return id.error();
+        }
+        out = id.value();
+    }
+    return {};
+}
+
 /// Finds the entry of a table with `name` whose field is the object's "type".
 template <typename Table>
 const typename Table::value_type* find_type(const Json& object, const Table& table) {
@@ -414,15 +425,16 @@ Result<geometry::PolyMesh> read_mesh(const Json& object, const std::string& wher
 Status read_components(const Json& object, const std::string& where, Components& out) {
     if (const auto found = object.find("shape"); found != object.end()) {
         const std::string place = where + ".shape";
-        NF_RETURN_IF_ERROR(check_fields(
-            *found, place,
-            {"type", "colour", "metallic", "roughness", "glow", "smooth", "rounding", "mesh"}));
+        NF_RETURN_IF_ERROR(check_fields(*found, place,
+                                        {"type", "colour", "metallic", "roughness", "glow",
+                                         "smooth", "rounding", "mesh", "material"}));
         const ShapeName* type = find_type(*found, shape_names);
         if (type == nullptr) {
             return problem(place + ".type", R"(should be "cube", "sphere", "plane" or "mesh")");
         }
         ShapeComponent& shape = out.shape.emplace();
         shape.shape = type->shape;
+        NF_RETURN_IF_ERROR(read_material(*found, place, shape.material));
         NF_RETURN_IF_ERROR(read_numbers(*found, "colour", place,
                                         {&shape.colour.x, &shape.colour.y, &shape.colour.z}));
         NF_RETURN_IF_ERROR(read_number(*found, "metallic", place, shape.metallic));
@@ -465,6 +477,9 @@ Status read_components(const Json& object, const std::string& where, Components&
             return id.error();
         }
         out.model = ModelComponent{id.value()};
+        NF_RETURN_IF_ERROR(read_material(object, where, out.model->material));
+    } else if (object.contains("material")) {
+        return problem(where + ".material", "needs a model. Shapes have one of their own");
     }
     if (const auto found = object.find("body"); found != object.end()) {
         const std::string place = where + ".body";
@@ -507,10 +522,10 @@ struct EntityRecord {
 };
 
 Result<EntityRecord> read_entity(const Json& object, std::string where) {
-    NF_RETURN_IF_ERROR(
-        check_fields(object, where,
-                     {"id", "name", "parent", "position", "rotation", "scale", "shape", "light",
-                      "model", "body", "animation", "sky", "clouds", "fog", "particles"}));
+    NF_RETURN_IF_ERROR(check_fields(object, where,
+                                    {"id", "name", "parent", "position", "rotation", "scale",
+                                     "shape", "light", "model", "material", "body", "animation",
+                                     "sky", "clouds", "fog", "particles"}));
     EntityRecord record;
     const auto id = read_id<EntityId>(object, "id", where);
     if (!id) {
@@ -668,6 +683,9 @@ Result<std::string> scene_to_text(const Scene& scene) {
                             "\"metallic\": {}, \"roughness\": {}, \"glow\": {}",
                             name_of(shape->shape), text_of(shape->colour), text_of(shape->metallic),
                             text_of(shape->roughness), text_of(shape->glow));
+            if (shape->material) {
+                text += std::format(", \"material\": \"{}\"", shape->material->to_string());
+            }
             if (shape->shape == Shape::Custom && shape->mesh) {
                 text += std::format(", \"smooth\": {}, \"rounding\": {}, \"mesh\": {} }}",
                                     shape->smooth, shape->rounding, text_of(*shape->mesh));
@@ -684,6 +702,9 @@ Result<std::string> scene_to_text(const Scene& scene) {
         }
         if (const auto& model = components.model) {
             text += std::format(",\n      \"model\": \"{}\"", model->model.to_string());
+            if (model->material) {
+                text += std::format(",\n      \"material\": \"{}\"", model->material->to_string());
+            }
         }
         if (const auto& body = components.body) {
             const bool moving = body->type == BodyComponent::Type::Moving;

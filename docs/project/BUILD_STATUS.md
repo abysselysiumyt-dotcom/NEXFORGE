@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 2026-12-31. Add a row when you test another configuration. Do not remove
+Last updated: 2027-01-01. Add a row when you test another configuration. Do not remove
 "not tested" rows until someone has tested them.
 
 ## Tested
 
-All with warnings as errors. "All" means the unit (205 cases), GPU (83), window (4) and
+All with warnings as errors. "All" means the unit (224 cases), GPU (96), window (4) and
 architecture tests.
 
 | Configuration | GPU | Tests | Validation layer |

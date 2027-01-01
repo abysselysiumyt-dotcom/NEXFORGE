@@ -23,8 +23,9 @@ MODULES = {
     "scene": ("engine/scene", ["nexforge/core/", "nexforge/geometry/"]),
     "scene_renderer": (
         "modules/scene_renderer",
-        ["nexforge/core/", "nexforge/geometry/", "nexforge/model/", "nexforge/ray/", "nexforge/scene/"],
+        ["nexforge/core/", "nexforge/geometry/", "nexforge/material/", "nexforge/model/", "nexforge/ray/", "nexforge/scene/"],
     ),
+    "material": ("engine/material", ["nexforge/core/"]),
     "model": ("engine/model", ["nexforge/core/", "nexforge/geometry/"]),
     "project": ("engine/project", ["nexforge/core/"]),
     "platform": ("engine/platform", ["nexforge/core/"]),

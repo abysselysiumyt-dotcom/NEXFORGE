@@ -9,6 +9,7 @@ put them.
 | --- | --- |
 | Scene | Building the world. The files of the project are at the bottom |
 | Modeling | Changing a shape. Starts right away if one is selected |
+| Materials | Making surfaces out of connected nodes |
 | Animation | The timeline, with more space |
 | Effects | Fire, explosions, rain and more with Nex particles |
 | Game | Seeing and playing it without the tools |
@@ -53,7 +54,7 @@ the viewport hides it.
 | Make the picture finer or faster | The button with the stars above the viewport, or View > Picture quality: Fast, Smooth, or Best (4K) |
 | Let clouds darken the ground | Select Clouds and raise Shadows |
 | Hide sky, clouds and fog while working | The button with the sun and cloud above the viewport, or View |
-| Change a material | Select a shape: colour, metallic, roughness and glow |
+| Change how a shape looks | Select it: colour, metallic, roughness and glow. Or give it a material made of nodes, see below |
 | Make something fall | Select it and set Physics to Moving |
 | Create | The Create menu, or the Create button in the hierarchy |
 | Change the parent | Drag an entry onto another in the hierarchy |
@@ -94,6 +95,46 @@ undoes it.
 faces, while you go on modeling the few that you made. Create has a cylinder, a cone and a ring to
 start from. Imported models cannot be modeled yet.
 
+## Materials
+
+The tab "Materials" has the preview at the top left, the details of what is selected below it, and the
+nodes in the large area. Without an open material, it shows all that there are, and templates to
+begin with: Bricks, Tech tiles, Brushed gold, Rusty metal, Marble, Car paint and Lava.
+
+From your own pictures:
+
+1. Click "Plain", then "Import" in the Project panel below, for each picture. Studio sees from names
+   such as `wall_normal.png` or `wall_roughness.png` what they are for. "Meaning" in the details
+   changes that. If dents look like bumps, the normal map is one for DirectX.
+2. Drag a line from RGB of each picture to Base colour, Roughness and Normal.
+3. Drag from UV into the empty space and choose TexCoord. Its tiling makes the texture smaller. For
+   floors and walls, take World coordinates instead: it is measured in metres, so that the size of the
+   object does not matter.
+4. Select an object in the tab Scene, come back, and click "Use on selected object". Or drag the
+   material from the Project panel onto an object, or choose it in the inspector.
+
+| Action | How |
+| --- | --- |
+| Add a node | Right click, and type a part of its name. Or click while holding a key: 1 number, 2 two numbers, 3 colour, T texture, U TexCoord, A add, M multiply, D divide, L lerp, E power, O one minus, P panner |
+| Connect | Drag from a dot to another one. Into the empty space, it asks for a new node |
+| Take a line away | Drag its end off the input, or Alt + click the dot |
+| Move the view, zoom | Right or middle drag, mouse wheel |
+| Show all nodes, or the selected ones | Home, F |
+| Select several | Drag a box, or Ctrl + click. Ctrl+A for all |
+| Copy, cut, paste, duplicate, delete | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Del. Also into another material |
+| A frame with a title around the selected nodes | C. It takes them along when it is moved |
+| Put the nodes in order | The button beside the one for comments |
+| Undo | Ctrl+Z. In this tab it only concerns the material |
+
+The colour of a dot says how many numbers it has: green one, blue two, yellow three, purple four,
+white any. A node with a red frame has a problem, which is written below it. The rest keeps working.
+
+Changes are seen at once, also in the scene, and are saved by themselves after a moment.
+
+"Object colour" gives the colour from the inspector, so that one material fits objects of many colours.
+"Object position" and "World position" let patterns go around corners without a seam. What uses Time
+or Panner moves.
+
 ## Animation
 
 1. Select an object and press K. The timeline now remembers where it is.
@@ -115,7 +156,8 @@ pass through them. A fixed object inside a moving one becomes a part of it, such
 of a table.
 
 A scene without lights gets a neutral light, so that it is not dark. It goes away with the
-first light of your own. Materials of models come from their files and cannot be changed yet.
+first light of your own. Materials of models come from their files. A
+material made of nodes can replace them, for the whole model.
 
 ## Effects
 

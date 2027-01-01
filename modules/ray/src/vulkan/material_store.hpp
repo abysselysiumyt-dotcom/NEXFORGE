@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "vulkan/shader_store.hpp"
 #include "vulkan/texture_store.hpp"
 
 #include <array>
@@ -11,15 +12,19 @@ namespace nf::ray::vulkan {
 
 struct GpuMaterial {
     VkDescriptorSet descriptor = VK_NULL_HANDLE;
-    std::array<TextureHandle, 5> textures; ///< The default handle where there is none.
+    /// The default handle where there is none.
+    std::array<TextureHandle, max_material_pictures> textures;
     bool has_normal_map = false;
+    ShaderHandle shader;
+    GpuShader* program = nullptr; ///< Null for an ordinary material.
+    std::vector<Vec4> values;     ///< For the program.
 };
 
 /// Owns all materials. Removed ones are kept as long as MeshStore keeps meshes.
 class MaterialStore {
   public:
-    [[nodiscard]] static Result<std::unique_ptr<MaterialStore>> create(const Device& device,
-                                                                       TextureStore& textures);
+    [[nodiscard]] static Result<std::unique_ptr<MaterialStore>>
+    create(const Device& device, TextureStore& textures, const ShaderStore& shaders);
 
     MaterialStore(const MaterialStore&) = delete;
     MaterialStore& operator=(const MaterialStore&) = delete;
@@ -27,6 +32,8 @@ class MaterialStore {
     ~MaterialStore();
 
     [[nodiscard]] Result<MaterialHandle> add(const MaterialTextures& textures);
+    [[nodiscard]] Result<MaterialHandle> add(const ProgrammedMaterial& material);
+    [[nodiscard]] Status set_values(MaterialHandle handle, std::span<const Vec4> values);
     /// The default handle gives a material without pictures.
     [[nodiscard]] const GpuMaterial* find(MaterialHandle handle) const {
         return materials_.find(handle == MaterialHandle{} ? plain_ : handle);
@@ -38,7 +45,7 @@ class MaterialStore {
     [[nodiscard]] TextureHandle white() const { return white_; }
     /// Without the plain one.
     [[nodiscard]] std::size_t size() const { return materials_.size() - 1; }
-    /// Pictures at bindings 0 to 4, in the order of MaterialTextures.
+    /// Pictures at the first bindings, in the order of MaterialTextures or ProgrammedMaterial.
     [[nodiscard]] VkDescriptorSetLayout descriptor_layout() const { return layout_; }
 
   private:
@@ -47,11 +54,13 @@ class MaterialStore {
         std::uint64_t last_frame;
     };
 
-    MaterialStore(const Device& device, TextureStore& textures)
-        : device_(device), textures_(textures) {}
+    MaterialStore(const Device& device, TextureStore& textures, const ShaderStore& shaders)
+        : device_(device), textures_(textures), shaders_(shaders) {}
+    [[nodiscard]] Result<MaterialHandle> insert(GpuMaterial material);
 
     const Device& device_;
     TextureStore& textures_;
+    const ShaderStore& shaders_;
     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     TextureHandle white_; ///< Stands in for missing pictures.

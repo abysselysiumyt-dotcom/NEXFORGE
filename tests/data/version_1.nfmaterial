@@ -1,0 +1,55 @@
+{
+  "format": "nexforge-material",
+  "version": 1,
+  "double_sided": true,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "output",
+      "place": [0, 0],
+      "inputs": {
+        "colour": { "node": 3, "output": "out" },
+        "metallic": 0.25,
+        "roughness": { "node": 2, "output": "g" },
+        "glow": [0, 0.5, 0],
+        "occlusion": 1,
+        "opacity": 1
+      }
+    },
+    {
+      "id": 2,
+      "type": "picture",
+      "place": [-500, 40],
+      "use": "numbers",
+      "picture": "d3b2e655ae588e56f1fd5f8fd04215c1",
+      "inputs": {
+        "uv": { "node": 4, "output": "out" }
+      }
+    },
+    {
+      "id": 3,
+      "type": "multiply",
+      "place": [-250, 0],
+      "inputs": {
+        "a": { "node": 2, "output": "rgb" },
+        "b": 0.5
+      }
+    },
+    {
+      "id": 4,
+      "type": "coordinates",
+      "place": [-750, 40],
+      "inputs": {
+        "u": 2,
+        "v": 3
+      }
+    },
+    {
+      "id": 5,
+      "type": "comment",
+      "place": [-520, 0],
+      "text": "Worn",
+      "size": [500, 200]
+    }
+  ]
+}

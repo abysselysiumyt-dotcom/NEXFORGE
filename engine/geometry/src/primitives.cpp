@@ -51,42 +51,42 @@ MeshData make_sphere(float radius, std::uint32_t segments, std::uint32_t rings) 
     constexpr float pi = std::numbers::pi_v<float>;
 
     MeshData mesh;
-    const auto add_vertex = [&](Vec3 normal) {
-        mesh.vertices.push_back({normal * radius, normal});
-    };
-    add_vertex({0.0F, 1.0F, 0.0F});
-    for (std::uint32_t ring = 1; ring < rings; ++ring) {
-        const float polar = pi * static_cast<float>(ring) / static_cast<float>(rings);
-        for (std::uint32_t segment = 0; segment < segments; ++segment) {
-            const float around =
-                2.0F * pi * static_cast<float>(segment) / static_cast<float>(segments);
-            // Rounding would otherwise leave the length slightly off 1.
-            add_vertex(normalise(Vec3{std::sin(polar) * std::sin(around), std::cos(polar),
-                                      std::sin(polar) * std::cos(around)}));
+    const float columns = static_cast<float>(segments);
+    for (std::uint32_t ring = 0; ring <= rings; ++ring) {
+        const float down = static_cast<float>(ring) / static_cast<float>(rings);
+        const bool pole = ring == 0 || ring == rings;
+        // One more than there are segments, because a texture ends where it began.
+        for (std::uint32_t segment = 0; segment <= segments; ++segment) {
+            const float around = 2.0F * pi * static_cast<float>(segment % segments) / columns;
+            Vec3 normal{0.0F, ring == 0 ? 1.0F : -1.0F, 0.0F};
+            if (!pole) {
+                // Rounding would otherwise leave the length slightly off 1.
+                normal = normalise(Vec3{std::sin(pi * down) * std::sin(around), std::cos(pi * down),
+                                        std::sin(pi * down) * std::cos(around)});
+            }
+            // At a pole, each triangle has the middle of its part of the texture.
+            const float column = static_cast<float>(segment) + (pole ? 0.5F : 0.0F);
+            // Around it is twice as far as from pole to pole.
+            mesh.vertices.push_back(
+                {normal * radius, normal, {1.0F, 1.0F, 1.0F}, {2.0F * column / columns, down}});
         }
     }
-    add_vertex({0.0F, -1.0F, 0.0F});
-
-    const std::uint32_t top = 0;
-    const auto bottom = static_cast<std::uint32_t>(mesh.vertices.size() - 1);
-    // Rings are numbered from 1. The last segment joins up with the first.
     const auto vertex = [&](std::uint32_t ring, std::uint32_t segment) {
-        return 1 + (ring - 1) * segments + segment % segments;
-    };
-    const auto add_triangle = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) {
-        mesh.indices.insert(mesh.indices.end(), {a, b, c});
+        return ring * (segments + 1) + segment;
     };
     for (std::uint32_t segment = 0; segment < segments; ++segment) {
-        add_triangle(top, vertex(1, segment), vertex(1, segment + 1));
-        for (std::uint32_t ring = 1; ring + 1 < rings; ++ring) {
-            const std::uint32_t upper_left = vertex(ring, segment);
-            const std::uint32_t upper_right = vertex(ring, segment + 1);
-            const std::uint32_t lower_left = vertex(ring + 1, segment);
-            const std::uint32_t lower_right = vertex(ring + 1, segment + 1);
-            add_triangle(upper_left, lower_left, lower_right);
-            add_triangle(upper_left, lower_right, upper_right);
+        for (std::uint32_t ring = 0; ring < rings; ++ring) {
+            const std::uint32_t upper = vertex(ring, segment);
+            const std::uint32_t lower = vertex(ring + 1, segment);
+            if (ring + 1 < rings) {
+                mesh.indices.insert(mesh.indices.end(), {upper, lower, lower + 1});
+            } else {
+                mesh.indices.insert(mesh.indices.end(), {upper, lower, upper + 1});
+            }
+            if (ring > 0 && ring + 1 < rings) {
+                mesh.indices.insert(mesh.indices.end(), {upper, lower + 1, upper + 1});
+            }
         }
-        add_triangle(vertex(rings - 1, segment), bottom, vertex(rings - 1, segment + 1));
     }
     return mesh;
 }

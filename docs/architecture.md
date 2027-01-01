@@ -97,7 +97,8 @@ completely. The format is described in [scene-format.md](scene-format.md).
 | `allocator` | Buffers and images; the only user of the memory library |
 | `mesh_store` | Uploading, finding and safely freeing meshes |
 | `texture_store` | Textures, including ones that views are drawn into |
-| `material_store` | Sets of textures that surfaces use |
+| `material_store` | Sets of textures and numbers that surfaces use |
+| `shader_compiler`, `shader_store` | Turn the code of materials made of nodes into shaders, and keep them |
 | `atmosphere` | What the CPU works out about sky and shadows. Needs no GPU, so unit tests cover it |
 | `environment` | Paints sky, clouds and shadows into images, and the background |
 | `scene_buffers` | Views, objects and lights of a frame, for the shaders |
@@ -138,6 +139,19 @@ screen with the Khronos PBR Neutral tone mapper. Every object is lit by every li
 
 The tests compare this with physics. The most useful one is the "white furnace": a white
 object in even light must be invisible, whatever its roughness.
+
+### Materials made of nodes
+
+`lighting.glsl` calculates the light on a `Surface`, wherever that comes from: `mesh.frag` fills it from
+the textures of a model, and `material.glsl` from the code of a graph.
+
+`engine/material` knows nothing about GPUs. `Graph` has the nodes, `make_program()` turns it into GLSL,
+a list of pictures and a list of numbers. Each number that somebody can change is an entry of that
+list and not a part of the code. So only the list changes while a slider is dragged, and the
+shader stays. Only other connections need a new one, which takes some hundredths of a second.
+`MaterialCache` loads files and pictures and lets materials with the same code share a shader.
+
+A wrong graph still gives code that works, and a list of what is wrong with which node.
 
 ### Nex particles
 

@@ -5,6 +5,7 @@
 #include "nexforge/core/file.hpp"
 #include "nexforge/editor/settings.hpp"
 #include "nexforge/editor/studio.hpp"
+#include "nexforge/material/material_file.hpp"
 #include "nexforge/scene/scene_file.hpp"
 
 #include <algorithm>
@@ -694,7 +695,7 @@ TEST_CASE("Keys are set, previewed, moved and deleted in the timeline") {
             platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
         session.frames(1);
     };
-    move(480.0F, 18.0F); // The tab for animation, with its larger timeline.
+    move(575.0F, 18.0F); // The tab for animation, with its larger timeline.
     button(true);
     button(false);
     session.frames(3);
@@ -993,7 +994,7 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     };
     const Mat4 before = view().view_projection;
     CHECK(view().grid_eye.has_value());
-    click(645.0F, 18.0F); // Game: a wider picture without the grid.
+    click(745.0F, 18.0F); // Game: a wider picture without the grid.
     CHECK_FALSE(view().grid_eye.has_value());
     CHECK(view().view_projection != before);
     click(290.0F, 18.0F); // Scene.
@@ -1003,23 +1004,23 @@ TEST_CASE("Tabs show other panels, and an effect is added, runs and is undone") 
     // The panel that was in front is there again. The one for speed keeps pictures coming.
     session.press({Key::F8});
     CHECK(session.studio->animating());
-    click(565.0F, 18.0F);
+    click(668.0F, 18.0F);
     session.frames(8);
     CHECK_FALSE(session.studio->animating());
     click(290.0F, 18.0F);
     CHECK(session.studio->animating());
     click(40.0F, 597.0F); // The tab of the project.
     CHECK_FALSE(session.studio->animating());
-    click(565.0F, 18.0F);
+    click(668.0F, 18.0F);
     session.frames(8); // The pictures of the templates are drawn.
     click(290.0F, 18.0F);
     CHECK_FALSE(session.studio->animating());
 
     const std::size_t entities = session.entity_count();
-    click(565.0F, 18.0F);     // Effects.
+    click(668.0F, 18.0F);     // Effects.
     session.press({Key::F8}); // Goes to where that panel is.
     CHECK(session.studio->animating());
-    click(565.0F, 18.0F);
+    click(668.0F, 18.0F);
     session.frames(8);
     CHECK_FALSE(session.studio->animating());
     const auto window = session.studio->frame(session.extent, 0.1F);
@@ -1082,7 +1083,7 @@ TEST_CASE("An effect of one's own is built, kept as a template, and used again")
     };
     const scene::Scene& scene = session.document().scene();
     const std::size_t entities = scene.size();
-    click(565.0F, 18.0F); // Effects.
+    click(668.0F, 18.0F); // Effects.
     click(60.0F, 593.0F); // New effect.
     REQUIRE(scene.size() == entities + 2);
     const scene::EntityId effect = session.document().selection();
@@ -1112,5 +1113,96 @@ TEST_CASE("An effect of one's own is built, kept as a template, and used again")
     session.frames(70);
     click(60.0F, 690.0F);
     CHECK(scene.size() == entities + 4);
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("A material is made from a template, changed, and used on an object") {
+    const TemporaryFolder folder("nexforge_material_tab");
+    REQUIRE(project::Project::create(folder.path / "Game", "Game").ok());
+    Session session;
+    REQUIRE(session.studio->open(folder.path / "Game").ok());
+    const auto click = [&](float x, float y) {
+        session.studio->on_event(platform::MouseMoved{x, y});
+        session.frames(2);
+        for (const bool pressed : {true, false}) {
+            session.studio->on_event(
+                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+            session.frames(1);
+        }
+        session.frames(4);
+    };
+    scene::Components components;
+    components.shape.emplace();
+    const auto cube = session.document().create("Thing", components);
+    REQUIRE(cube.ok());
+    const std::size_t entities = session.document().scene().size();
+    const auto material = [&] {
+        const scene::Scene& scene = session.document().scene();
+        return scene.components(scene.find(cube.value())).shape->material;
+    };
+    session.document().select(cube.value());
+
+    click(458.0F, 18.0F); // Materials.
+    session.frames(8);
+    click(572.0F, 150.0F); // Bricks.
+    const auto file = folder.path / "Game" / "materials" / "Bricks.nfmaterial";
+    REQUIRE(std::filesystem::exists(file));
+    const auto nodes = [&] { return material::load_material(file).value().nodes().size(); };
+    const std::size_t all = nodes();
+    CHECK(all > 5);
+    session.frames(8);
+    CHECK_FALSE(session.studio->animating()); // It rests, although it shows a preview.
+    click(900.0F, 79.0F);                     // Use on selected object.
+    REQUIRE(material().has_value());
+
+    // Keys change the material and not the scene, and it saves itself.
+    session.press({Key::LeftControl, Key::A});
+    session.press({Key::Delete});
+    CHECK(session.studio->animating());
+    session.frames(40);
+    CHECK_FALSE(session.studio->animating());
+    CHECK(nodes() == 1);
+    CHECK(session.document().scene().size() == entities);
+    session.press({Key::LeftControl, Key::Z});
+    session.frames(40);
+    CHECK(nodes() == all);
+    CHECK(material().has_value());
+
+    // The preview gets another texture while the interface still shows the old one.
+    session.extent = {1100, 700};
+    session.frames(4);
+
+    // The scene shows it, and so does the inspector.
+    click(290.0F, 18.0F);
+    session.frames(8);
+    CHECK_FALSE(session.studio->animating());
+    session.press({Key::LeftControl, Key::Z});
+    CHECK_FALSE(material().has_value());
+    session.press({Key::LeftControl, Key::Y});
+    REQUIRE(material().has_value());
+
+    // Somebody else deletes the file.
+    click(458.0F, 18.0F);
+    std::filesystem::remove(file);
+    session.frames(130);
+    click(290.0F, 18.0F);
+    session.frames(4);
+    check_no_validation_messages(*session.renderer);
+}
+
+TEST_CASE("Every tab can be shown without a project") {
+    Session session;
+    for (const float x : {290.0F, 372.0F, 458.0F, 575.0F, 668.0F, 745.0F, 458.0F, 290.0F}) {
+        session.studio->on_event(platform::MouseMoved{x, 18.0F});
+        session.frames(2);
+        for (const bool pressed : {true, false}) {
+            session.studio->on_event(
+                platform::MouseButtonChanged{platform::MouseButton::Left, pressed});
+            session.frames(1);
+        }
+        session.frames(4);
+        session.press({Key::LeftControl, Key::Z});
+        session.press({Key::Delete});
+    }
     check_no_validation_messages(*session.renderer);
 }

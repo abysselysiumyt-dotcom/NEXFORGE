@@ -157,7 +157,7 @@ UiPass::~UiPass() {
 Status UiPass::validate(const UiDrawData& ui) const {
     for (const UiDrawList& list : ui.lists) {
         for (const UiCommand& command : list.commands) {
-            if (textures_.find(command.texture) == nullptr) {
+            if (textures_.find_shown(command.texture) == nullptr) {
                 return make_error(ErrorCode::NotFound,
                                   "The interface uses a texture that does not exist");
             }
@@ -232,7 +232,7 @@ void UiPass::record(VkCommandBuffer commands, VkExtent2D extent, const UiDrawDat
                 continue;
             }
             vk.vkCmdSetScissor(commands, 0, 1, &scissor);
-            const VkDescriptorSet texture = textures_.find(command.texture)->descriptor;
+            const VkDescriptorSet texture = textures_.find_shown(command.texture)->descriptor;
             vk.vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1,
                                        &texture, 0, nullptr);
             vk.vkCmdDrawIndexed(commands, command.index_count, 1, first_index + command.first_index,

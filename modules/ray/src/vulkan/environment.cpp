@@ -5,6 +5,7 @@
 #include "shaders/cloud_noise_comp.hpp"
 #include "shaders/clouds_frag.hpp"
 #include "shaders/fullscreen_vert.hpp"
+#include "shaders/material_shadow_vert.hpp"
 #include "shaders/shadow_frag.hpp"
 #include "shaders/shadow_vert.hpp"
 #include "shaders/sky_frag.hpp"
@@ -559,18 +560,57 @@ Status Environment::prepare_background(VkFormat format, VkSampleCountFlagBits sa
 }
 
 Status Environment::create_shadow_pipelines() {
-    ShaderModule vertex(device_);
     ShaderModule fragment(device_);
-    NF_RETURN_IF_ERROR(vertex.load(shadow_vert));
     NF_RETURN_IF_ERROR(fragment.load(shadow_frag));
-    const std::array stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT),
-                            fragment.stage(VK_SHADER_STAGE_FRAGMENT_BIT)};
+    const auto solid = shadow_pipeline(shadow_vert, nullptr);
+    if (!solid) {
+        return solid.error();
+    }
+    shadow_pipeline_ = solid.value();
+    const auto cutout = shadow_pipeline(shadow_vert, &fragment);
+    if (!cutout) {
+        return cutout.error();
+    }
+    cutout_pipeline_ = cutout.value();
+    return {};
+}
+
+Status Environment::prepare_shadows(std::span<const Batch> batches) {
+    for (const Batch& batch : batches) {
+        GpuShader* program = batch.material->program;
+        if (!batch.holes || program == nullptr || !program->shadow ||
+            program->shadow_pipeline != VK_NULL_HANDLE) {
+            continue;
+        }
+        const auto pipeline = shadow_pipeline(material_shadow_vert, &*program->shadow);
+        if (!pipeline) {
+            return pipeline.error();
+        }
+        program->shadow_pipeline = pipeline.value();
+    }
+    return {};
+}
+
+Result<VkPipeline> Environment::shadow_pipeline(std::span<const std::uint32_t> vertex_code,
+                                                const ShaderModule* fragment) const {
+    ShaderModule vertex(device_);
+    NF_RETURN_IF_ERROR(vertex.load(vertex_code));
+    std::vector stages{vertex.stage(VK_SHADER_STAGE_VERTEX_BIT)};
+    if (fragment != nullptr) {
+        stages.push_back(fragment->stage(VK_SHADER_STAGE_FRAGMENT_BIT));
+    }
     const VkVertexInputBindingDescription binding{0, sizeof(geometry::Vertex),
                                                   VK_VERTEX_INPUT_RATE_VERTEX};
-    const std::array<VkVertexInputAttributeDescription, 2> attributes{{
+    std::vector<VkVertexInputAttributeDescription> attributes{
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::Vertex, position)},
         {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(geometry::Vertex, uv)},
-    }};
+    };
+    if (vertex_code.data() == material_shadow_vert) {
+        attributes.push_back(
+            {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::Vertex, normal)});
+        attributes.push_back(
+            {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(geometry::Vertex, colour)});
+    }
     PipelineParts parts;
     parts.vertex_input.vertexBindingDescriptionCount = 1;
     parts.vertex_input.pVertexBindingDescriptions = &binding;
@@ -586,19 +626,8 @@ Status Environment::create_shadow_pipelines() {
     parts.rendering.depthAttachmentFormat = depth_format;
     parts.info.pStages = stages.data();
     parts.info.layout = shadow_layout_;
-    parts.info.stageCount = 1;
-    auto solid = parts.create(device_);
-    if (!solid) {
-        return solid.error();
-    }
-    shadow_pipeline_ = solid.value();
-    parts.info.stageCount = 2;
-    auto cutout = parts.create(device_);
-    if (!cutout) {
-        return cutout.error();
-    }
-    cutout_pipeline_ = cutout.value();
-    return {};
+    parts.info.stageCount = static_cast<std::uint32_t>(stages.size());
+    return parts.create(device_);
 }
 
 void Environment::record_fullscreen(VkCommandBuffer commands, VkPipeline pipeline,
@@ -687,7 +716,12 @@ void Environment::record_shadows(VkCommandBuffer commands, const Job& job,
                               &constants);
         const GpuMesh* bound_mesh = nullptr;
         for (const Batch& draw : job.shadows->at(i)) {
-            const VkPipeline pipeline = draw.holes ? cutout_pipeline_ : shadow_pipeline_;
+            const GpuShader* program = draw.holes ? draw.material->program : nullptr;
+            const VkPipeline pipeline =
+                program != nullptr && program->shadow_pipeline != VK_NULL_HANDLE
+                    ? program->shadow_pipeline
+                : draw.holes && program == nullptr ? cutout_pipeline_
+                                                   : shadow_pipeline_;
             if (pipeline != bound) {
                 bound = pipeline;
                 vk.vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

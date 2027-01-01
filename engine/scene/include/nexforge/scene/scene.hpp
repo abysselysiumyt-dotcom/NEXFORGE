@@ -64,6 +64,9 @@ struct ShapeComponent {
     bool smooth = false; ///< Edges look round, unless they are sharp.
     /// How often the shape is made rounder and finer when it is drawn, from 0 to 4.
     int rounding = 0;
+    // --- For all shapes.
+    /// Made of nodes, from a file. Then colour is the only number above that it can use.
+    std::optional<AssetId> material = {};
 
     friend bool operator==(const ShapeComponent&, const ShapeComponent&) = default;
 };
@@ -163,6 +166,7 @@ struct ParticlesComponent {
 /// Shows an imported model.
 struct ModelComponent {
     AssetId model;
+    std::optional<AssetId> material = {}; ///< Instead of all materials that it brings along.
 
     friend bool operator==(const ModelComponent&, const ModelComponent&) = default;
 };

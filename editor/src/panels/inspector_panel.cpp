@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "imgui_layer.hpp"
+#include "nexforge/core/file.hpp"
 #include "nexforge/scene/effects.hpp"
 #include "nexforge/scene/sky.hpp"
+#include "panels/materials_panel.hpp"
 #include "panels/panels.hpp"
 #include "ui/widgets.hpp"
 
@@ -156,7 +158,7 @@ void InspectorPanel::draw(Document& document, const ModelFiles& files, ViewportP
             draw_transform(document, entity);
             // Each asks again what is there, since the one before may have changed it.
             draw_model(document, entity, files);
-            draw_shape(document, entity, viewport);
+            draw_shape(document, entity, files, viewport);
             draw_light(document, entity);
             draw_sky(document, entity);
             draw_particles(document, entity, files);
@@ -203,7 +205,60 @@ void InspectorPanel::draw_transform(Document& document, Entity entity) {
     ui::end_card();
 }
 
-void InspectorPanel::draw_shape(Document& document, Entity entity, ViewportPanel& viewport) {
+void InspectorPanel::draw_material_choice(const std::optional<AssetId>& material,
+                                          const ModelFiles& files) {
+    row("Material", material ? ui::px(34.0F) : 0.0F);
+    if (files.library == nullptr) {
+        ImGui::TextDisabled("Needs a project");
+        return;
+    }
+    using Kind = MaterialWish::Kind;
+    const auto path = material ? files.library->find(*material) : std::nullopt;
+    const std::string name = path ? display_path(path->stem()) : material ? "Missing" : "None";
+    if (ImGui::BeginCombo("##material", name.c_str())) {
+        if (ImGui::Selectable("New...")) {
+            material_wish_ = MaterialWish{Kind::New, edited_};
+        }
+        if (ImGui::Selectable("None", !material)) {
+            material_wish_ = MaterialWish{Kind::None, edited_};
+        }
+        ImGui::Separator();
+        for (const std::filesystem::path& file : files.library->materials()) {
+            if (ImGui::Selectable(display_path(file.stem()).c_str(), path == file)) {
+                material_wish_ = MaterialWish{Kind::Use, edited_, file};
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(material_payload)) {
+            material_wish_ =
+                MaterialWish{Kind::Use, edited_,
+                             path_from_utf8({static_cast<const char*>(payload->Data),
+                                             static_cast<std::size_t>(payload->DataSize)})};
+        }
+        ImGui::EndDragDropTarget();
+    }
+    ImGui::SetItemTooltip("Made of nodes, in the tab Materials. Or drag one here");
+    if (material) {
+        ImGui::SameLine();
+        if (ui::icon_button({.icon = icon::rename,
+                             .id = "edit material",
+                             .help = "Opens it in the tab Materials",
+                             .enabled = path.has_value(),
+                             .size = 24.0F})) {
+            material_wish_ = MaterialWish{Kind::Edit, edited_};
+        }
+        if (const std::string problem = files.materials.problem(*material); !problem.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::error);
+            ImGui::TextWrapped("%s", problem.c_str());
+            ImGui::PopStyleColor();
+        }
+    }
+}
+
+void InspectorPanel::draw_shape(Document& document, Entity entity, const ModelFiles& files,
+                                ViewportPanel& viewport) {
     std::optional<scene::ShapeComponent> shape = document.scene().shape(entity);
     if (!shape) {
         return;
@@ -243,7 +298,10 @@ void InspectorPanel::draw_shape(Document& document, Entity entity, ViewportPanel
                             "Change points, edges and faces. Key: Tab", modeling, -0.001F)) {
             viewport.toggle_modeling(document);
         }
+        draw_material_choice(shape->material, files);
         changed |= edit_colour(shape->colour);
+        // The nodes say everything else.
+        ImGui::BeginDisabled(shape->material.has_value());
         changed |= edit_fraction("Metallic", "##metallic", shape->metallic,
                                  "0 for plastic, wood or stone, 1 for metals");
         changed |= edit_fraction("Roughness", "##roughness", shape->roughness,
@@ -252,6 +310,7 @@ void InspectorPanel::draw_shape(Document& document, Entity entity, ViewportPanel
         changed |= ImGui::DragFloat("##glow", &shape->glow, 0.02F, 0.0F, 1000.0F, "%.2f",
                                     ImGuiSliderFlags_AlwaysClamp);
         ImGui::SetItemTooltip("Shines by itself. It does not light up other things.");
+        ImGui::EndDisabled();
         if (changed) {
             report(document.set_shape(edited_, shape));
         }
@@ -460,6 +519,7 @@ void InspectorPanel::draw_model(Document& document, Entity entity, const ModelFi
                         static_cast<double>(size.y), static_cast<double>(size.z));
             row("Triangles");
             ImGui::Text("%zu", triangles);
+            draw_material_choice(components.model->material, files);
             ImGui::PushStyleColor(ImGuiCol_Text, ui::colour::warning);
             for (const std::string& warning : model->data.warnings) {
                 ImGui::TextWrapped("%s", warning.c_str());

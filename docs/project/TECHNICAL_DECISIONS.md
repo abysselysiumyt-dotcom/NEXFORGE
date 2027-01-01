@@ -353,3 +353,20 @@ Build both together.
 
 The pictures of effects are rendered when they are needed. So they always show what the effect looks
 like now, no picture files clutter the project, and one that the user changed is right at once.
+
+## ADR-0043: Graphs become GLSL, and glslang is part of Studio
+
+Materials made of nodes could also be interpreted by one large shader, which needs no compiler. But that
+is slow on the GPU in every frame, for every pixel. So each graph becomes a shader of its own.
+Writing SPIR-V ourselves would save a dependency and cost a lot of work and mistakes. glslang was
+already used for building, is made by Khronos, and adds about 3 MB. It is used in one file.
+
+Numbers are data and not code, so dragging a slider compiles nothing. Games that are exported later
+can contain the finished shaders instead of the compiler.
+
+## ADR-0044: Materials save themselves
+
+A scene is saved when the user says so. A material is used by many scenes and shows everywhere at
+once, so a version that is seen but not saved would be confusing, and a second kind of unsaved
+changes would need its own questions when closing. So changes go into the file after a moment of
+rest. Undo brings everything back, also after another material was open. Git keeps older versions.

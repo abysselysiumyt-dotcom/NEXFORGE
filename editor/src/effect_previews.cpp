@@ -78,7 +78,7 @@ EffectBounds bounds_of(const scene::Scene& scene, double time) {
         }
     });
     if (places[0].empty()) {
-        return {};
+        return {{}, 0.47F}; // A ball that shows a material.
     }
     // Without the few that fly farthest.
     const auto middle = [](std::vector<float>& all, float& half) {
@@ -164,7 +164,7 @@ void EffectPreviews::collect(float seconds, std::vector<ray::OffscreenView>& vie
     });
     for (auto& [key, entry] : entries_) {
         const bool visible = entry.last_shown == frame_;
-        if (!visible || !entry.scene || (entry.drawn && !entry.moving)) {
+        if (!visible || !entry.scene || (entry.drawn && !(entry.moving && entry.moves))) {
             continue;
         }
         busy_ = true;
@@ -184,6 +184,7 @@ void EffectPreviews::collect(float seconds, std::vector<ray::OffscreenView>& vie
         const auto picture =
             scenes_->collect(*entry.scene, 0.0F, entry.moving ? entry.time : entry.still_time);
         // The next scene overwrites what was collected.
+        entry.moves = picture.moves;
         entry.draws.assign(picture.draws.begin(), picture.draws.end());
         entry.particles.assign(picture.particles.begin(), picture.particles.end());
         entry.lights.clear();
@@ -198,6 +199,7 @@ void EffectPreviews::collect(float seconds, std::vector<ray::OffscreenView>& vie
         view.view_projection = entry.camera;
         view.draws = entry.draws;
         view.particles = entry.particles;
+        view.time = picture.time;
         view.lighting.emplace().lights = entry.lights;
         entry.drawn = true;
     }

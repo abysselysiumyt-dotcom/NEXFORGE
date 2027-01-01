@@ -37,6 +37,8 @@ class Environment {
     };
     /// Makes the images that are still missing. Waits for the GPU if it has to.
     [[nodiscard]] Status prepare(const Needs& needs);
+    /// Makes what is needed for the shadows of these, after prepare().
+    [[nodiscard]] Status prepare_shadows(std::span<const Batch> batches);
     /// Makes the background pass for images like this.
     [[nodiscard]] Status prepare_background(VkFormat format, VkSampleCountFlagBits samples);
 
@@ -86,6 +88,9 @@ class Environment {
     [[nodiscard]] Status create_images(VkExtent2D sky, std::uint32_t noise, std::uint32_t shadow,
                                        VkExtent2D clouds);
     [[nodiscard]] Status create_shadow_pipelines();
+    /// Without a fragment shader, it leaves no holes.
+    [[nodiscard]] Result<VkPipeline> shadow_pipeline(std::span<const std::uint32_t> vertex,
+                                                     const ShaderModule* fragment) const;
     [[nodiscard]] Status paint_noise();
     void write_descriptors() const;
     [[nodiscard]] Result<VkPipeline>

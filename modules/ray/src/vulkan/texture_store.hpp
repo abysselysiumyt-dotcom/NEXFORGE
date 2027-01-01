@@ -43,6 +43,9 @@ class TextureStore {
         return textures_.find(handle);
     }
     [[nodiscard]] GpuTexture* find(TextureHandle handle) { return textures_.find(handle); }
+    /// Also finds what was removed since the last frame, because the interface may have been
+    /// put together before that. Call it after collect().
+    [[nodiscard]] const GpuTexture* find_shown(TextureHandle handle) const;
     [[nodiscard]] Status remove(TextureHandle handle, std::uint64_t last_submitted_frame);
     void collect(std::uint64_t last_finished_frame);
 
@@ -54,6 +57,8 @@ class TextureStore {
     struct Retired {
         GpuTexture texture;
         std::uint64_t last_frame;
+        TextureHandle handle;
+        int frames = 0; ///< That began since then.
     };
 
     TextureStore(const Device& device, const Uploader& uploader)

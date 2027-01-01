@@ -165,6 +165,10 @@ TEST_CASE("Mistakes in interface data are errors, and rendering continues") {
     rectangle.commands[0].index_count = 6;
     CHECK(renderer->render({{32, 32}, {}, {}, {}, {}, rectangle.data()}).ok());
     REQUIRE(renderer->destroy_texture(texture).ok());
+    // The interface may have been put together before, but only once.
+    const auto last = renderer->render_and_capture({{32, 32}, {}, {}, {}, {}, rectangle.data()});
+    REQUIRE(last);
+    CHECK(last.value()->at(16, 16) == std::array<std::uint8_t, 4>{1, 2, 3, 255});
     CHECK_FALSE(renderer->render({{32, 32}, {}, {}, {}, {}, rectangle.data()}).ok());
     CHECK(renderer->render({{32, 32}, {}, {}, {}}).ok());
     check_no_validation_messages(*renderer);

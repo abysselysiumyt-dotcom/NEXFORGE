@@ -77,7 +77,7 @@ static_assert(sizeof(LightData) == 32);
 [[nodiscard]] Vec4 eye_from(const Mat4& clip_from_world);
 
 /// Hands all views, objects and lights of a frame to the shaders. `numbers` says for each
-/// instance that is drawn which object it is.
+/// instance that is drawn which object it is, and `values` are the numbers of materials.
 class SceneBuffers {
   public:
     [[nodiscard]] static Result<std::unique_ptr<SceneBuffers>> create(const Device& device);
@@ -88,11 +88,10 @@ class SceneBuffers {
     ~SceneBuffers();
 
     /// `frame` must have finished its previous use.
-    [[nodiscard]] Status upload(std::size_t frame, std::span<const ViewData> views,
-                                std::span<const ObjectData> objects,
-                                std::span<const LightData> lights,
-                                std::span<const std::uint32_t> numbers,
-                                std::span<const EmitterData> emitters);
+    [[nodiscard]] Status
+    upload(std::size_t frame, std::span<const ViewData> views, std::span<const ObjectData> objects,
+           std::span<const LightData> lights, std::span<const std::uint32_t> numbers,
+           std::span<const EmitterData> emitters, std::span<const Vec4> values);
 
     [[nodiscard]] VkDescriptorSet descriptor(std::size_t frame) const {
         return frames_[frame].descriptor;
@@ -101,7 +100,7 @@ class SceneBuffers {
 
   private:
     struct PerFrame {
-        std::array<std::optional<Buffer>, 5> buffers;
+        std::array<std::optional<Buffer>, 6> buffers;
         VkDescriptorSet descriptor = VK_NULL_HANDLE;
     };
 

@@ -75,6 +75,10 @@ struct MaterialTag;
 /// Refers to a set of textures that a Renderer owns. Use it only with that renderer.
 using MaterialHandle = Handle<MaterialTag>;
 
+struct ShaderTag;
+/// Refers to the code of a material that a Renderer owns. Use it only with that renderer.
+using ShaderHandle = Handle<ShaderTag>;
+
 struct TextureOptions {
     /// Colours are sRGB. Everything else, such as normals and roughness, is plain numbers.
     bool srgb = true;
@@ -93,6 +97,19 @@ struct MaterialTextures {
     TextureHandle normal = {};             ///< In tangent space, with +Y up.
     TextureHandle occlusion = {};          ///< In red.
     TextureHandle emission = {};           ///< sRGB.
+};
+
+/// The most pictures that one ProgrammedMaterial can have.
+inline constexpr std::size_t max_material_pictures = 12;
+/// The same for numbers.
+inline constexpr std::size_t max_material_values = 1024;
+
+/// A material that calculates its surface itself. Of a DrawItem's Surface, only alpha_cutoff
+/// and double_sided count then.
+struct ProgrammedMaterial {
+    ShaderHandle shader;
+    std::span<const TextureHandle> pictures; ///< picture_0 and so on. White where there is none.
+    std::span<const Vec4> values;            ///< What value(0) and so on give.
 };
 
 /// How a surface reacts to light.
@@ -240,6 +257,7 @@ struct OffscreenView {
     std::optional<Lighting> lighting = {}; ///< See FrameInput.
     float grid_line_width = 1.0F;          ///< In pixels.
     std::span<const ParticleEmitter> particles = {};
+    float time = 0.0F; ///< In seconds, for materials that move.
 };
 
 struct UiVertex {
@@ -283,6 +301,7 @@ struct FrameInput {
     /// Without this, a fixed light makes shapes readable.
     std::optional<Lighting> lighting = {};
     std::span<const ParticleEmitter> particles = {};
+    float time = 0.0F; ///< In seconds, for materials that move.
 };
 
 enum class FrameOutcome {
@@ -353,10 +372,21 @@ class Renderer {
     /// and need about five times the memory.
     [[nodiscard]] Result<TextureHandle> create_render_texture(Extent extent,
                                                               bool smooth_edges = false);
-    /// Works like destroy_mesh(). Fails while a material uses the texture.
+    /// Works like destroy_mesh(). Fails while a material uses the texture. The interface of the
+    /// next frame may still show it, since it was perhaps put together before.
     [[nodiscard]] Status destroy_texture(TextureHandle texture);
 
     [[nodiscard]] Result<MaterialHandle> create_material(const MaterialTextures& textures);
+    /// Makes a program for materials out of GLSL that defines
+    ///     void material(inout Surface surface)
+    /// shaders/material.glsl says what it can use. `holes`: it also sets the opacity, and
+    /// points below the alpha_cutoff are left out. Takes some hundredths of a second.
+    [[nodiscard]] Result<ShaderHandle> create_shader(std::string_view code, bool holes);
+    /// Works like destroy_mesh(). Fails while a material uses the shader.
+    [[nodiscard]] Status destroy_shader(ShaderHandle shader);
+    [[nodiscard]] Result<MaterialHandle> create_material(const ProgrammedMaterial& material);
+    /// Gives a programmed material other numbers, as many as it had, from the next frame on.
+    [[nodiscard]] Status set_values(MaterialHandle material, std::span<const Vec4> values);
     /// Works like destroy_mesh(). The textures stay.
     [[nodiscard]] Status destroy_material(MaterialHandle material);
 

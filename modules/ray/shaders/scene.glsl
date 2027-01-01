@@ -6,7 +6,7 @@ struct View {
     vec4 rays[3]; // The camera sees x and y, from -1 to 1, in the direction [0]x + [1]y + [2].
     vec4 eye; // w is 0 for a parallel projection; then this is the direction to the viewer.
     vec4 sky; // w is the exposure.
-    vec4 ground;
+    vec4 ground; // w is the time in seconds, for materials that move.
     uvec4 lights; // The first one, how many, and which one has shadows (or no_light).
     vec4 background;    // Behind everything, without a sky.
     vec4 sun_direction; // To the sun. w is 1 if there is one.
@@ -28,7 +28,7 @@ struct Object {
     mat4 world_from_object;
     vec4 normal_columns[3]; // The first w is 1 for lit objects, 0 for unlit ones.
     vec4 colour;            // w is the alpha cutoff.
-    vec4 emission;
+    vec4 emission; // w is the first of its numbers in Values.
     vec4 surface; // Metallic, roughness, normal strength, occlusion strength.
 };
 

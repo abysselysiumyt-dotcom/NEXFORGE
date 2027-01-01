@@ -17,6 +17,9 @@ namespace nf::editor {
 /// Drags an effect, given as the key of an EffectSource.
 inline constexpr const char* effect_payload = "NEXFORGE_EFFECT";
 
+/// Draws a preview, or a symbol until that is ready.
+void draw_picture(std::optional<ray::TextureHandle> texture, ImVec2 low, ImVec2 high,
+                  const char* symbol);
 /// Draws the last item as a picture of an effect with its name below, and lets it be dragged.
 /// Give the size of the whole tile.
 void draw_effect_tile(EffectPreviews& previews, const EffectSource& source, std::uint64_t version,

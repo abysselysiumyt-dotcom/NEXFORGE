@@ -23,6 +23,9 @@ inline constexpr int asset_format_version = 1;
 /// The same for a picture.
 [[nodiscard]] bool is_picture_file(const std::filesystem::path& path);
 
+/// The same for a material made of nodes.
+[[nodiscard]] bool is_material_file(const std::filesystem::path& path);
+
 /// Knows which file has which AssetId, so that scenes still find files that were moved or
 /// renamed.
 ///
@@ -43,6 +46,9 @@ class AssetLibrary {
 
     /// All pictures in the project as of the last scan(), whether they have an ID or not.
     [[nodiscard]] const std::set<std::filesystem::path>& pictures() const { return pictures_; }
+
+    /// The same for materials.
+    [[nodiscard]] const std::set<std::filesystem::path>& materials() const { return materials_; }
 
     /// Copies a file into the project's assets folder. Adds a number to the name if it is
     /// taken. Returns the copy.
@@ -80,6 +86,7 @@ class AssetLibrary {
     std::filesystem::path folder_;
     std::map<AssetId, std::filesystem::path> files_;
     std::set<std::filesystem::path> pictures_;
+    std::set<std::filesystem::path> materials_;
     std::map<std::filesystem::path, std::pair<Stamp, Fingerprint>> fingerprints_;
     std::set<std::filesystem::path> reported_; ///< Damaged records, so as to warn only once.
 };
