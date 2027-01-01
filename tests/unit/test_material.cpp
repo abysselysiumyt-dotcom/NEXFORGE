@@ -5,6 +5,7 @@
 #include "nexforge/material/templates.hpp"
 
 #include <doctest/doctest.h>
+#include <ostream>
 
 #include <random>
 #include <set>

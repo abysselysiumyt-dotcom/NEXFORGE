@@ -3,6 +3,7 @@
 #include "nexforge/material/templates.hpp"
 
 #include <doctest/doctest.h>
+#include <ostream>
 
 using namespace nf;
 using namespace nf::editor;

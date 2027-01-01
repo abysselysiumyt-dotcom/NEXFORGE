@@ -7,6 +7,7 @@
 #include "nexforge/scene/orbit_camera.hpp"
 
 #include <array>
+#include <ostream>
 
 using namespace nf;
 using test::check_no_validation_messages;

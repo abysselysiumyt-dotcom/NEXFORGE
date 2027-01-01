@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <map>
+#include <ostream>
 
 using namespace nf;
 using namespace nf::material;
