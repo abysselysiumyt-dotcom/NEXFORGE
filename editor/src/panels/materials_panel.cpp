@@ -786,9 +786,9 @@ void MaterialsPanel::draw_settings() {
             flag("Dither mask", settings.dither_mask,
                  "Leaves out more or fewer single points, which looks half see-through");
         }
-        flag("Cast shadow", settings.casts_shadow,
-             settings.transparent() ? "See-through materials never throw a shadow"
-                                    : "Throws a shadow on other things");
+        if (!settings.transparent()) { // The others never throw one.
+            flag("Cast shadow", settings.casts_shadow, "Throws a shadow on other things");
+        }
         flag("Fully rough", settings.fully_rough, "Ignores the roughness, and is faster");
         flag("World normals", settings.tangent_normals,
              "Off: normals are seen from the surface, as in normal maps. On: they are directions "
